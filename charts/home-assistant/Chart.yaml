@@ -1,0 +1,30 @@
+apiVersion: v2
+
+name: home-assistant
+
+version: 0.1.0
+
+appVersion: "2026.11.3"
+
+description: "Home Assistant — open-source local home automation (Home Assistant Container) with persistent /config, ClusterIP service, and Vigilant-octo-waffle TLS ingress"
+
+type: application
+
+keywords:
+  - home-automation
+  - iot
+  - smart-home
+  - mqtt
+  - home-assistant
+
+icon: "https://www.home-assistant.io/images/favicon-192x192.png"
+
+home: "https://www.home-assistant.io"
+
+sources:
+  - "https://github.com/home-assistant/core"
+  - "https://github.com/DeployCoop/vigilant-octo-waffle/tree/main/charts/home-assistant"
+
+maintainers:
+  - name: "Vigilant Octo Waffle Team"
+    email: "team@webhosting.coop"
