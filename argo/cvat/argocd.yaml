@@ -13,9 +13,9 @@ spec:
     syncOptions:
     - ServerSideApply=false
   source:
-    path: charts/cvat
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    repoURL: https://github.com/cvat-ai/cvat
+    path: helm-chart
+    targetRevision: v2.84.0
     helm:
       values: |
         # Default values for cvat.

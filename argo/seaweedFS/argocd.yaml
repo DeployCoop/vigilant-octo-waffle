@@ -13,9 +13,9 @@ spec:
     syncOptions:
     - ServerSideApply=false
   source:
-    path: charts/seaweedFS
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    repoURL: https://seaweedfs.github.io/seaweedfs/helm
+    chart: seaweedfs
+    targetRevision: 4.56.0
     helm:
       values: |
         global:
@@ -806,7 +806,7 @@ spec:
             host: "${THIS_SEAWEEDFS_HOST}.${THIS_DOMAIN}"
             path: "/sw-filer/?(.*)"
             pathType: ImplementationSpecific
-            annotations: {}
+            annotations:
               nginx.ingress.kubernetes.io/rewrite-target: /
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
               spec.ingressClassName: ${THIS_CLUSTER_INGRESS}

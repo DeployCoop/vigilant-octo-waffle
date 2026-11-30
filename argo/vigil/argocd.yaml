@@ -13,9 +13,9 @@ spec:
     syncOptions:
     - ServerSideApply=false
   source:
-    path: charts/vigil
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    path: infra/helm/vigil
+    repoURL: https://github.com/Vigil-SOC/vigil.git
+    targetRevision: d7d15dd4f6f10e7683b72c42dae2f3cfb40c0930
     helm:
       values: |
         # Default values for the Vigil SOC Helm chart.

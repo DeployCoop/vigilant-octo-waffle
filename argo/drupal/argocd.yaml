@@ -14,8 +14,8 @@ spec:
     - ServerSideApply=false
   source:
     path: charts/drupal
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    repoURL: https://github.com/drupalwxt/helm-drupal.git
+    targetRevision: af07ae80b647443123c5bea8be0cdf8657942322
     helm:
       values: |
         ## Configure Ingress resource that allow you to access the Drupal installation
@@ -189,7 +189,7 @@ spec:
           migrate: true
         
           # Reconfigure on upgrade
-          reconfigure: true
+          reconfigure: {enabled: true}
           cacheRebuildBeforeDatabaseMigration: true
           updateDBBeforeDatabaseMigration: true
         

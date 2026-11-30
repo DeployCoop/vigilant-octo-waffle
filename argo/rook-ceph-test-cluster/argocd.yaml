@@ -13,11 +13,28 @@ spec:
     syncOptions:
     - ServerSideApply=false
   source:
-    path: charts/rook-ceph-test-cluster
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    repoURL: https://charts.rook.io/release
+    chart: rook-ceph-cluster
+    targetRevision: 1.21.2
     helm:
       values: |
-        global:
-          extraEnv:
-            ENV_VAR1: ${THIS_ENV_VAR1}
+        # Structural conversion from the broken charts/rook-ceph-test-cluster
+        # pointer (that path never existed in urban-disco). The old 4-line
+        # global.extraEnv placeholder is dropped: rook-ceph-cluster has no
+        # `global` key, so it was inert.
+        # operatorNamespace must be the namespace the rook-ceph operator app
+        # deploys into; the CephCluster CR must live in the operator's
+        # namespace, which is also this app's destination namespace.
+        # NOTE: Rook allows one CephCluster per namespace — the prod and
+        # test cluster apps are alternative cluster definitions for
+        # different deployments, not two clusters in one namespace.
+        operatorNamespace: ${THIS_NAMESPACE}
+        # CephCluster CR name (defaults to the release namespace if unset).
+        clusterName: rook-ceph-test-cluster
+        cephClusterSpec:
+          storage:
+            # SAFETY FLOOR: the chart default claims every node and every
+            # device (useAllNodes/useAllDevices: true). No disks are claimed
+            # until device selection is scoped by the operator.
+            useAllNodes: false
+            useAllDevices: false
