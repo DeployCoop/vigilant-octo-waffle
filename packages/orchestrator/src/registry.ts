@@ -371,7 +371,7 @@ export const APP_CATALOG: AppDefinition[] = [
     enablerVar: 'VIGIL_ENABLED',
     argoPath: 'argo/vigil',
     subdomain: 'vigil',
-    docsUrl: 'https://github.com/valeriansaliou/vigil',
+    docsUrl: 'https://github.com/Vigil-SOC/vigil',
     icon: 'BellRing',
     estimatedMemoryMb: 128,
   },

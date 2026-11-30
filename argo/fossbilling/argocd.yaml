@@ -13,9 +13,9 @@ spec:
     syncOptions:
     - ServerSideApply=false
   source:
-    path: charts/FOSSBilling
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    path: .
+    repoURL: https://github.com/joshuacox/FOSSBilling-charts.git
+    targetRevision: 41ad141745cf06fe9f33ff7230068cb408c92839
     helm:
       values: |
         # fossbilling configuration
