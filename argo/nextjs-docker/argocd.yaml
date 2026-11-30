@@ -13,9 +13,9 @@ spec:
     syncOptions:
     - ServerSideApply=false
   source:
-    path: charts/nextjs-docker
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    repoURL: https://icoretech.github.io/helm
+    chart: nextjs
+    targetRevision: 1.2.0
     helm:
       values: |
         web:
@@ -61,5 +61,4 @@ spec:
             hosts:
               - host: ${THIS_NEXTJS_DOCKER_HOST}.${THIS_DOMAIN}
                 paths:
-                  - path: /
-                    pathType: Prefix
+                  - /
