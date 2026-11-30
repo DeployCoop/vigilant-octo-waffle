@@ -189,7 +189,7 @@ spec:
           migrate: true
         
           # Reconfigure on upgrade
-          reconfigure: true
+          reconfigure: {enabled: true}
           cacheRebuildBeforeDatabaseMigration: true
           updateDBBeforeDatabaseMigration: true
         
