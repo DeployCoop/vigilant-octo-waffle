@@ -14,8 +14,8 @@ spec:
     - ServerSideApply=false
   source:
     path: charts/supabase
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    repoURL: https://github.com/supabase-community/supabase-kubernetes.git
+    targetRevision: c78acffdaf6f9cab5f50a4557ddfffac15059a90
     helm:
       values: |
         secret:
