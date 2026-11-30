@@ -31,6 +31,13 @@ spec:
         operatorNamespace: ${THIS_NAMESPACE}
         # CephCluster CR name (defaults to the release namespace if unset).
         clusterName: rook-ceph-prod-cluster
+        # Wave 6: the toolbox folds in here (it was the standalone
+        # rook-ceph-tools app, whose chart path never existed in
+        # urban-disco). The chart names the Deployment rook-ceph-tools,
+        # so the resource name is unchanged. Alternatives considered:
+        # a plain-manifests app, or dropping the toolbox outright.
+        toolbox:
+          enabled: true
         cephClusterSpec:
           storage:
             # SAFETY FLOOR: the chart default claims every node and every

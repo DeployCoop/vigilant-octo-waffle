@@ -333,9 +333,9 @@ spec:
     syncOptions:
       - ServerSideApply=false
   source:
-    path: velero
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    repoURL: https://vmware-tanzu.github.io/helm-charts
+    chart: velero
+    targetRevision: 12.2.5
     helm:
       values: |
         configuration:
