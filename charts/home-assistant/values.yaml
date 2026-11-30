@@ -1,0 +1,114 @@
+# Default values for home-assistant.
+# Home Assistant Container (official image, no Supervisor / add-ons).
+# Configuration lives in /config on the persistent volume and survives
+# upgrades; first boot is the normal Home Assistant onboarding in the UI.
+
+replicaCount: 1
+
+# Home Assistant is stateful and single-instance: always Recreate, so a
+# new pod can attach the ReadWriteOnce /config volume.
+strategy:
+  type: Recreate
+
+image:
+  repository: ghcr.io/home-assistant/home-assistant
+  pullPolicy: IfNotPresent
+  # Pinned on purpose — "stable" would move a whole monthly release on a
+  # plain pull. Bump together with Chart.yaml appVersion.
+  tag: "2026.11.3"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  automount: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels:
+  app.kubernetes.io/part-of: vigilant-octo-waffle
+
+podSecurityContext: {}
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: false
+
+# Host networking gives Home Assistant full device discovery (mDNS, SSDP,
+# Bluetooth via /run/dbus) as the upstream docs recommend, but it bypasses
+# the Service/Ingress and binds port 8123 on the node. Default is off:
+# ClusterIP + Ingress works for the UI and for integrations that talk over
+# the network (MQTT, REST, etc.). Set to true only on a node you control.
+hostNetwork: false
+
+# Timezone passed to the container as TZ.
+timezone: "America/Chicago"
+
+service:
+  type: ClusterIP
+  port: 8123
+  targetPort: 8123
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "mkcert-issuer"
+  host: "home-assistant.example.com"
+  tls:
+    enabled: true
+    secretName: "home-assistant-tls"
+
+persistence:
+  enabled: true
+  # Set to the name of an existing PVC to reuse it instead of creating one.
+  existingClaim: ""
+  accessMode: ReadWriteOnce
+  size: 5Gi
+  # Default storage class for this cluster (local-path, openebs-hostpath,
+  # or openebs-lvmpv). Leave empty ("") to use the cluster default.
+  storageClass: "local-path"
+  mountPath: /config
+
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1024Mi
+  requests:
+    cpu: 250m
+    memory: 512Mi
+
+# Home Assistant can take 30-60s to become ready on first boot while it
+# builds its config, so the delays below are deliberately generous.
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 60
+  periodSeconds: 30
+  failureThreshold: 5
+
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+extraEnv: []
+# e.g.
+# - name: TZ
+#   value: "America/Chicago"
+
+extraVolumes: []
+extraVolumeMounts: []

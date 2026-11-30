@@ -1,0 +1,24 @@
+Thank you for deploying {{ .Chart.Name }} {{ .Chart.AppVersion }}!
+
+Your release is named {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+To learn more about the release:
+  helm status {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+{{- if .Values.ingress.enabled }}
+Access Home Assistant via Ingress:
+  https://{{ .Values.ingress.host }}
+{{- else }}
+Access Home Assistant via port-forward:
+  kubectl port-forward svc/{{ include "home-assistant.fullname" . }} 8123:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+  Visit: http://localhost:8123
+{{- end }}
+
+First boot runs the normal Home Assistant onboarding in the UI — create
+your admin user there. Your config lives on the persistent volume at
+{{ .Values.persistence.mountPath }} and survives upgrades, so back it up
+(Settings > System > Backups) before upgrading the image tag.
+
+MQTT: this chart does not bundle a broker. The repo already has one at
+argo/urban-mosquitto — point the MQTT integration at that broker once
+both are running.
