@@ -57,7 +57,7 @@ node you control — it binds port 8123 on the host.
 
 This chart does not bundle a broker, and Home Assistant Container has no
 add-ons. The repo already has a Mosquitto broker at
-`argo/urban-mosquitto`; point the MQTT integration at that broker once
+`argo/ar80-mosquitto`; point the MQTT integration at that broker once
 both are running.
 
 ## Key values

@@ -1124,7 +1124,7 @@ spec:
         solr:
           enabled: false
     path: charts/drupal
-    repoURL: https://github.com/DeployCoop/urban-disco.git
+    repoURL: https://github.com/DeployCoop/vigilant-octo-waffle.git
     targetRevision: HEAD
   syncPolicy:
     automated:

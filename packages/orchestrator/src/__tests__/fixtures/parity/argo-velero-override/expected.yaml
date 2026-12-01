@@ -23,7 +23,7 @@ spec:
               s3ForcePathStyle: /testpath
               s3Url: s3.example.com
     path: charts/velero
-    repoURL: https://github.com/DeployCoop/urban-disco.git
+    repoURL: https://github.com/DeployCoop/vigilant-octo-waffle.git
     targetRevision: HEAD
   syncPolicy:
     automated:

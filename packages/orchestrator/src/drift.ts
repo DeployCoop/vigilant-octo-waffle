@@ -17,9 +17,12 @@
  *    (`argo/<dir>/argocd.yaml` via `ArgoManager.prepareAppManifest`,
  *    `flux/<dir>/flux.yaml` via `FluxManager.prepareAppManifest`).
  *    The live application name and the local dir name are often
- *    different (dir `nextcloud`, CR name `examplenc`; dir
- *    `ar80-mosquitto`, path `charts/mosquitto`), so the match is by
- *    `spec.source.path` first, live name second.
+ *    different (dir `nextcloud`, CR name `examplenc`; dir `bao`,
+ *    path `charts/openbao`), so the match is by `spec.source.path`
+ *    first, live name second. Helm-repo sources carry `source.chart`
+ *    instead of a path, so drift cannot resolve them from git and
+ *    skips them — never fabricated (pre-existing: most of the fleet
+ *    is Helm-repo since the Waves 1-6 cutover).
  * 4. Load the desired objects: plain-YAML manifests are parsed
  *    directly; a Helm chart directory is rendered with `helm template`
  *    (plus the Application's inline helm values, if any).

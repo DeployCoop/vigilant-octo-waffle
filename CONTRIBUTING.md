@@ -66,11 +66,21 @@ unnecessary (e.g. `unrs-resolver`).
 
 Join our [matrix](https://matrix.to/#/#vigilant-octo-waffle:matrix.org) to chat with us directly.
 
-## Updating charts in the urban-disco repo
+## Updating charts (upstream pins)
 
-Visit the sister [repo urban-disco](https://github.com/DeployCoop/urban-disco), and help add additional charts and update old ones.
+Charts live upstream, pinned in VOW — there is no vendored chart
+repo any more (the old urban-disco chart copies were cut over in
+Waves 1–6). To update a chart:
 
-Then those values must be updated in the `argo` directory as well.
+1. Find the upstream Helm repo and the latest stable release
+   (`helm search repo <repo>/<chart> --versions`).
+2. Bump `targetRevision` in `argo/<app>/argocd.yaml` to the new pin
+   — never `HEAD`.
+3. `helm template` the new chart with the app's values and check the
+   render still makes sense (new required values, renamed keys).
+4. If the app is covered by the parity fixtures, regenerate the
+   goldens (`VOW_PARITY_UPDATE=1`) and check the diff is only the
+   cutover.
 
 ## useful regex
 
@@ -95,10 +105,10 @@ Perhaps the easiest way to contribute is to add more applications.
 
 Here are the steps to add another helm chart:
 
-1. Fetch and untar a chart e.g. `helm fetch --repo https://jp-gouin.github.io/helm-openldap/ openldap --untar`
-1. Add the chart to [urban-disco](https://github.com/DeployCoop/urban-disco) or your own chart repo.
-1. Create a directory with your apps name in the `argo` directory.  Take the values.yaml and place it here. e.g. [argo/bao](https://github.com/DeployCoop/vigilant-octo-waffle/tree/main/argo/bao)
-1. Take the values.yaml from your chart and place it in the `argo/YOURAPP` directory. e.g. bao [argo/bao/values.yaml](https://github.com/DeployCoop/vigilant-octo-waffle/blob/main/argo/bao/values.yaml)
+1. Find the chart's upstream Helm repo and verify the latest stable release (`helm search repo <repo>/<chart> --versions`).
+1. Create a directory with your apps name in the `argo` directory and add `argocd.yaml` pointing at the upstream repo with the version pinned in `targetRevision` — never `HEAD`. e.g. [argo/kubeshark](https://github.com/DeployCoop/vigilant-octo-waffle/tree/main/argo/kubeshark)
+1. Take the values you need from the upstream chart's values.yaml and inline them under `helm.values` in the `argocd.yaml`. Do not keep a separate `values.yaml` file.
+1. Verify with `helm template` against the pinned chart version before opening the PR.
 1. Add the argo yaml file `argocd.yaml`in the `argo/YOURAPP` directory. e.g. [argo/bao/argocd.yaml](https://github.com/DeployCoop/vigilant-octo-waffle/blob/main/argo/bao/argocd.yaml)
 1. Add any more yaml like ingresses to the `init/YOURAPP` directory. e.g. [init/argo](https://github.com/DeployCoop/vigilant-octo-waffle/tree/main/init/bao)
 1. Add host for your application to [src/hosts](https://github.com/DeployCoop/vigilant-octo-waffle/blob/main/src/hosts).

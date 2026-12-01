@@ -94,6 +94,40 @@ spec:
       assert.ok(synthesized.includes('name: demo-helm-app'));
       assert.ok(synthesized.includes('replicaCount: 3'));
       assert.ok(synthesized.includes('tag: latest'));
+      // Helm-repo sources (S5-M1) synthesize a HelmRepository, never a
+      // GitRepository with an empty chart.
+      assert.ok(synthesized.includes('kind: HelmRepository'));
+      assert.ok(!synthesized.includes('kind: GitRepository'));
+      assert.ok(synthesized.includes('chart: demo-chart'));
+      assert.ok(synthesized.includes('version: 1.2.3'));
+      assert.ok(synthesized.includes('kind: HelmRepository'));
+      assert.ok(synthesized.includes('url: https://charts.example.com'));
+    });
+
+    it('keeps the GitRepository shape for git-path ArgoCD specs', () => {
+      const flux = new FluxManager(projectRoot);
+      const sampleArgo = `
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-git-app
+spec:
+  source:
+    repoURL: https://github.com/example/charts.git
+    targetRevision: HEAD
+    path: charts/demo-git-app
+    helm:
+      valuesObject:
+        replicaCount: 1
+  destination:
+    namespace: demo-namespace
+`;
+      const synthesized = flux.synthesizeFluxFromArgo(sampleArgo, 'demo-git-app', 'flux-system');
+      assert.ok(synthesized.includes('kind: GitRepository'));
+      assert.ok(!synthesized.includes('kind: HelmRepository'));
+      assert.ok(synthesized.includes('kind: HelmRelease'));
+      assert.ok(synthesized.includes('chart: charts/demo-git-app'));
+      assert.ok(synthesized.includes('replicaCount: 1'));
     });
 
     it('supports THIS_CD_RUNNER configuration mapping in config parser', () => {

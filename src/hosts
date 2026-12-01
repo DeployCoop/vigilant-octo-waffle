@@ -42,7 +42,6 @@
 127.0.0.1 resourcespace.${THIS_DOMAIN}
 127.0.0.1 rook-ceph-prod-cluster.${THIS_DOMAIN}
 127.0.0.1 rook-ceph-test-cluster.${THIS_DOMAIN}
-127.0.0.1 rook-ceph-tools.${THIS_DOMAIN}
 127.0.0.1 seaweedfs.${THIS_DOMAIN}
 127.0.0.1 sloth.${THIS_DOMAIN}
 127.0.0.1 spegel.${THIS_DOMAIN}
@@ -50,5 +49,4 @@
 127.0.0.1 supa.${THIS_DOMAIN}
 127.0.0.1 traefik.${THIS_DOMAIN}
 127.0.0.1 trino.${THIS_DOMAIN}
-127.0.0.1 urban-mosquitto.${THIS_DOMAIN}
 127.0.0.1 vigil.${THIS_DOMAIN}

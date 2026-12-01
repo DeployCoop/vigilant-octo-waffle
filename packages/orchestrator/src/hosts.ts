@@ -45,7 +45,6 @@ export const DEFAULT_SUBDOMAINS = [
   'resourcespace',
   'rook-ceph-prod-cluster',
   'rook-ceph-test-cluster',
-  'rook-ceph-tools',
   'seaweedfs',
   'sloth',
   'spegel',
@@ -53,7 +52,6 @@ export const DEFAULT_SUBDOMAINS = [
   'supa',
   'traefik',
   'trino',
-  'urban-mosquitto',
   'vigil',
 ];
 

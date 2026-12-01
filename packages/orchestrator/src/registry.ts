@@ -446,7 +446,7 @@ export const APP_CATALOG: AppDefinition[] = [
     port: 443,
     docsUrl: 'https://docs.opencti.io/',
     icon: 'ShieldAlert',
-    estimatedMemoryMb: 1024,
+    estimatedMemoryMb: 8192,
     dependencies: ['opensearch', 'minio-tenant'],
   },
   {
@@ -465,18 +465,6 @@ export const APP_CATALOG: AppDefinition[] = [
   },
 
   // AI, ML & GPU
-  {
-    id: 'kubeflow',
-    name: 'Kubeflow',
-    category: 'AI, ML & GPU',
-    description: 'Complete cloud-native machine learning toolkit for Kubernetes',
-    enablerVar: 'KUBEFLOW_ENABLED',
-    argoPath: 'argo/kubeflow',
-    initPath: 'init/kubeflow',
-    docsUrl: 'https://www.kubeflow.org/docs/',
-    icon: 'Sparkles',
-    estimatedMemoryMb: 4096,
-  },
   {
     id: 'gpu-operator',
     name: 'NVIDIA GPU Operator',
@@ -570,18 +558,6 @@ export const APP_CATALOG: AppDefinition[] = [
     estimatedMemoryMb: 128,
   },
   {
-    id: 'vmq-operator',
-    name: 'VerneMQ Operator',
-    category: 'Messaging & IoT',
-    description: 'High-performance, distributed MQTT broker operator with clustering',
-    enablerVar: 'VMQ_OPERATOR_ENABLED',
-    argoPath: 'argo/vmq-operator',
-    initPath: 'init/vmq-operator',
-    docsUrl: 'https://vernemq.com/docs/',
-    icon: 'Share2',
-    estimatedMemoryMb: 256,
-  },
-  {
     id: 'airflow',
     name: 'Apache Airflow',
     category: 'Messaging & IoT',
@@ -622,9 +598,9 @@ export const DEPLOYMENT_PRESETS: DeploymentPreset[] = [
   {
     id: 'ai',
     name: 'AI & Machine Learning',
-    description: 'Core + Kubeflow, CVAT, NVIDIA GPU Operator, Node Feature Discovery, Ollama, vLLM, Multica',
+    description: 'Core + CVAT, NVIDIA GPU Operator, Node Feature Discovery, Ollama, vLLM, Multica',
     estimatedMemoryMb: 13312,
-    apps: ['argocd', 'certmanager', 'kubegres', 'kubeflow', 'cvat', 'gpu-operator', 'node-feature-discovery', 'ollama', 'vllm', 'multica'],
+    apps: ['argocd', 'certmanager', 'kubegres', 'cvat', 'gpu-operator', 'node-feature-discovery', 'ollama', 'vllm', 'multica'],
   },
   {
     id: 'collaboration',

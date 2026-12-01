@@ -12,6 +12,9 @@ interface ArgoApplicationYaml {
     source?: {
       repoURL?: string;
       path?: string;
+      // Helm-repo sources (Waves 1-6 repoints) carry these instead of path.
+      chart?: string;
+      targetRevision?: string;
       helm?: { valuesObject?: unknown; values?: unknown };
     };
     destination?: { namespace?: string };
@@ -81,7 +84,11 @@ export class FluxManager {
   }
 
   /**
-   * Synthesizes a FluxCD GitRepository + HelmRelease (or Kustomization) from an Argo Application CRD
+   * Synthesizes a FluxCD GitRepository + HelmRelease (or Kustomization) from an Argo Application CRD.
+   * Helm-repo sources (spec.source.chart set) synthesize a HelmRepository
+   * + HelmRelease with chart.spec.chart = <name> (+ version =
+   * targetRevision), matching flux/traefik/flux.yaml — never a
+   * GitRepository with an empty chart (bug-hunt S5-M1).
    */
   public synthesizeFluxFromArgo(
     argoContent: string,
@@ -112,6 +119,9 @@ export class FluxManager {
     const targetNs = destination.namespace || '${THIS_NAMESPACE}';
     const repoUrl = source.repoURL || '${THIS_REPO_URL}';
     const chartPath = source.path || '';
+    const chartName = source.chart || '';
+    const chartVersion = source.targetRevision || '';
+    const isHelmRepo = Boolean(chartName);
     const isHelm = Boolean(source.helm);
 
     const gitRepoDoc = {
@@ -141,6 +151,48 @@ export class FluxManager {
         } catch {
           helmValues = {};
         }
+      }
+
+      if (isHelmRepo) {
+        const helmRepoDoc = {
+          apiVersion: 'source.toolkit.fluxcd.io/v1',
+          kind: 'HelmRepository',
+          metadata: {
+            name: `${appName}-repo`,
+            namespace: fluxNs,
+          },
+          spec: {
+            interval,
+            url: repoUrl,
+          },
+        };
+
+        const helmReleaseDoc = {
+          apiVersion: 'helm.toolkit.fluxcd.io/v2',
+          kind: 'HelmRelease',
+          metadata: {
+            name: appName,
+            namespace: targetNs,
+          },
+          spec: {
+            interval,
+            targetNamespace: targetNs,
+            chart: {
+              spec: {
+                chart: chartName,
+                ...(chartVersion ? { version: chartVersion } : {}),
+                sourceRef: {
+                  kind: 'HelmRepository',
+                  name: `${appName}-repo`,
+                  namespace: fluxNs,
+                },
+              },
+            },
+            values: helmValues,
+          },
+        };
+
+        return `${yaml.stringify(helmRepoDoc).trim()}\n---\n${yaml.stringify(helmReleaseDoc).trim()}\n`;
       }
 
       const helmReleaseDoc = {

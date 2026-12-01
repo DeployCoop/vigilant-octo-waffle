@@ -20,5 +20,5 @@ your admin user there. Your config lives on the persistent volume at
 (Settings > System > Backups) before upgrading the image tag.
 
 MQTT: this chart does not bundle a broker. The repo already has one at
-argo/urban-mosquitto — point the MQTT integration at that broker once
+argo/ar80-mosquitto — point the MQTT integration at that broker once
 both are running.

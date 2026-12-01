@@ -13,9 +13,9 @@ spec:
     syncOptions:
     - ServerSideApply=false
   source:
-    path: charts/REPLACEME_THING_REPLACEME
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    repoURL: https://REPLACEME-CHART-REPO
+    chart: REPLACEME_CHART
+    targetRevision: 0.0.0
     helm:
       values: |
         global:

@@ -13,11 +13,90 @@ spec:
     syncOptions:
     - ServerSideApply=false
   source:
-    path: charts/opencti
-    repoURL: ${THIS_REPO_URL}
-    targetRevision: HEAD
+    repoURL: https://devops-ia.github.io/helm-opencti
+    chart: opencti
+    targetRevision: 4.0.8
     helm:
       values: |
-        global:
-          extraEnv:
-            ENV_VAR1: ${THIS_ENV_VAR1}
+        # devops-ia/helm-opencti 4.0.8 (app 7.261127.0). There is no
+        # official OpenCTI chart; this community chart is the de-facto
+        # one (bus-factor-1 — a trust call, see the PR body). The old
+        # values block was a 4-line placeholder for a chart path that
+        # never existed in urban-disco.
+        #
+        # Bundled OpenSearch + RustFS are DISABLED: VOW already runs
+        # opensearch and minio-tenant, and the server + worker are
+        # rewired to them via env below. RabbitMQ + Dragonfly (redis)
+        # stay bundled: VOW has no equivalent.
+        #
+        # The chart renders .Values.env verbatim and its
+        # "release-name-*" defaults are literal placeholders, so every
+        # service hostname is set explicitly here. The Helm release
+        # name is opencti-${THIS_NAMESPACE} (the Application name).
+        #
+        # ELASTICSEARCH__SSL__REJECT_UNAUTHORIZED is false because
+        # VOW's opensearch serves HTTPS with the chart's demo
+        # self-signed certificate; the platform default (true) would
+        # reject it. If opensearch ever gets a real certificate, flip
+        # this back to true.
+        #
+        # MINIO__ACCESS_KEY / MINIO__SECRET_KEY are new operator
+        # credentials: the operator must create the matching MinIO user
+        # in minio-tenant, or point these vars at the MinIO root
+        # credentials. The root credentials live inside the
+        # ${THIS_NAME}-minio-env-configuration secret's config.env,
+        # not as discrete keys, so they cannot be referenced directly.
+        #
+        # The worker does NOT inherit .Values.env — its connection
+        # variables are duplicated under worker.env below.
+        opensearch:
+          enabled: false
+        rustfs:
+          enabled: false
+        rabbitmq:
+          auth:
+            password: ${THIS_OPENCTI_RABBITMQ_PASSWORD}
+            erlangCookie: ${THIS_OPENCTI_RABBITMQ_ERLANG_COOKIE}
+        ingress:
+          enabled: true
+          className: ${THIS_CLUSTER_INGRESS}
+          hosts:
+            - host: ${THIS_OPENCTI_HOST}.${THIS_DOMAIN}
+              paths:
+                - path: /
+                  pathType: Prefix
+          tls:
+            - secretName: ${THIS_NAME}-opencti-ingress-tls
+              hosts:
+                - ${THIS_OPENCTI_HOST}.${THIS_DOMAIN}
+        env:
+          APP__ADMIN__PASSWORD: ${THIS_OPENCTI_ADMIN_PASSWORD}
+          APP__ADMIN__TOKEN: ${THIS_OPENCTI_ADMIN_TOKEN}
+          APP__ENCRYPTION_KEY: ${THIS_OPENCTI_ENCRYPTION_KEY}
+          APP__HEALTH_ACCESS_KEY: ${THIS_OPENCTI_HEALTH_ACCESS_KEY}
+          ELASTICSEARCH__URL: https://opensearch-cluster-master:9200
+          ELASTICSEARCH__USERNAME: admin
+          ELASTICSEARCH__PASSWORD: ${THIS_OPENSEARCH_ADMIN_PASSWORD}
+          ELASTICSEARCH__SSL__REJECT_UNAUTHORIZED: false
+          MINIO__ENDPOINT: ${THIS_NAME}-minio
+          MINIO__PORT: 9000
+          MINIO__ACCESS_KEY: ${THIS_OPENCTI_MINIO_ACCESS_KEY}
+          MINIO__SECRET_KEY: ${THIS_OPENCTI_MINIO_SECRET_KEY}
+          RABBITMQ__HOSTNAME: opencti-${THIS_NAMESPACE}-rabbitmq
+          RABBITMQ__USERNAME: user
+          RABBITMQ__PASSWORD: ${THIS_OPENCTI_RABBITMQ_PASSWORD}
+          REDIS__HOSTNAME: opencti-${THIS_NAMESPACE}-redis
+        worker:
+          env:
+            ELASTICSEARCH__URL: https://opensearch-cluster-master:9200
+            ELASTICSEARCH__USERNAME: admin
+            ELASTICSEARCH__PASSWORD: ${THIS_OPENSEARCH_ADMIN_PASSWORD}
+            ELASTICSEARCH__SSL__REJECT_UNAUTHORIZED: false
+            MINIO__ENDPOINT: ${THIS_NAME}-minio
+            MINIO__PORT: 9000
+            MINIO__ACCESS_KEY: ${THIS_OPENCTI_MINIO_ACCESS_KEY}
+            MINIO__SECRET_KEY: ${THIS_OPENCTI_MINIO_SECRET_KEY}
+            RABBITMQ__HOSTNAME: opencti-${THIS_NAMESPACE}-rabbitmq
+            RABBITMQ__USERNAME: user
+            RABBITMQ__PASSWORD: ${THIS_OPENCTI_RABBITMQ_PASSWORD}
+            REDIS__HOSTNAME: opencti-${THIS_NAMESPACE}-redis

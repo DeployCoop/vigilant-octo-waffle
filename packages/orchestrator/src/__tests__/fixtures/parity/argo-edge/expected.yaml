@@ -14,5 +14,5 @@ spec:
   project: default
   source:
     path: charts/edge
-    repoURL: https://github.com/DeployCoop/urban-disco.git
+    repoURL: https://github.com/DeployCoop/vigilant-octo-waffle.git
     targetRevision: HEAD
