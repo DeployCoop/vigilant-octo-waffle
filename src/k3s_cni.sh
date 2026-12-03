@@ -34,7 +34,7 @@ Actions:
   uninstall                     Revert to standard flannel CNI
 
 Options:
-      --hubble                  Enable Hubble Relay and Hubble UI visualizer
+      --hubble                  Enable Hubble Relay and Hubble UI visualizer (and install the Hubble CLI)
       --tetragon                Deploy Tetragon eBPF kernel security sensor
       --kube-proxy-replacement  Replace kube-proxy with pure eBPF routing (default: true)
       --version <tag>           Cilium version tag (default: 1.16.2)
@@ -129,12 +129,61 @@ EOF
   echo "============================================================"
 }
 
+# Install the Hubble CLI matching the Cilium version, so the orchestrator's
+# eBPF studio can query Hubble Relay (Phase 2). Hubble CLI releases track
+# Cilium versions: v<version> at github.com/cilium/hubble/releases.
+# Idempotent: skips when a hubble binary is already on PATH. The tarball
+# is sha256-verified against the release's published checksum before it
+# is installed. Installs to /usr/local/bin, or ~/.local/bin when that
+# directory is not writable.
+install_hubble_cli() {
+  local version="${1}"
+  if command -v hubble >/dev/null 2>&1; then
+    echo "==> Hubble CLI already installed: $(hubble version 2>/dev/null | head -n 1 || true)"
+    return 0
+  fi
+
+  local arch
+  case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *)
+      echo "Error: unsupported architecture '$(uname -m)' for Hubble CLI download." >&2
+      return 1
+      ;;
+  esac
+
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "Error: curl is required to download the Hubble CLI." >&2
+    return 1
+  fi
+
+  local install_dir="/usr/local/bin"
+  if [[ ! -w "${install_dir}" ]]; then
+    install_dir="${HOME}/.local/bin"
+    mkdir -p "${install_dir}"
+    echo "  NOTE: /usr/local/bin is not writable; installing to ${install_dir} (add it to PATH if needed)."
+  fi
+
+  local url="https://github.com/cilium/hubble/releases/download/v${version}/hubble-linux-${arch}.tar.gz"
+  local tmp_dir
+  tmp_dir="$(mktemp -d)"
+  trap 'rm -rf "${tmp_dir}"' RETURN
+
+  echo "==> Downloading Hubble CLI v${version} (${arch})..."
+  curl -fsSL -o "${tmp_dir}/hubble.tar.gz" "${url}"
+  curl -fsSL -o "${tmp_dir}/hubble.tar.gz.sha256sum" "${url}.sha256sum"
+  (cd "${tmp_dir}" && sha256sum -c hubble.tar.gz.sha256sum)
+  tar -xzf "${tmp_dir}/hubble.tar.gz" -C "${tmp_dir}"
+  install -m 755 "${tmp_dir}/hubble" "${install_dir}/hubble"
+  echo "✓ Hubble CLI installed to ${install_dir}/hubble"
+}
+
 cmd_install_cilium() {
   local version="${VERSION:-$CILIUM_VERSION}"
   local enable_hubble="${WITH_HUBBLE:-false}"
   local enable_tetragon="${WITH_TETRAGON:-false}"
   local dry_run="${DRY_RUN:-false}"
-
   echo "============================================================"
   echo "Deploying Cilium eBPF CNI & Security Suite"
   echo "============================================================"
@@ -154,6 +203,7 @@ cmd_install_cilium() {
     echo "  --set k8sServicePort=6443 \\"
     if [[ "${enable_hubble}" == "true" ]]; then
       echo "  --set hubble.enabled=true --set hubble.relay.enabled=true --set hubble.ui.enabled=true \\"
+      echo "  [Hubble CLI] download v${version} tarball, sha256-verify, install to /usr/local/bin (or ~/.local/bin)"
     fi
     if [[ "${enable_tetragon}" == "true" ]]; then
       echo "--- [Dry-Run] Planned Tetragon Deployment ---"
@@ -192,6 +242,11 @@ cmd_install_cilium() {
 
   echo "==> Applying Cilium Helm deployment..."
   helm "${helm_args[@]}"
+
+  if [[ "${enable_hubble}" == "true" ]]; then
+    echo "==> Installing Hubble CLI (for the eBPF studio's relay queries)..."
+    install_hubble_cli "${version}"
+  fi
 
   if [[ "${enable_tetragon}" == "true" ]]; then
     echo "==> Deploying Tetragon real-time kernel eBPF security sensor..."

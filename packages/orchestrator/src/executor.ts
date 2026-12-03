@@ -26,6 +26,7 @@ export const ALLOWED_EXECUTABLES = new Set([
   'ssh',
   'scp',
   'git',
+  'hubble',
 ]);
 
 /**
@@ -84,6 +85,15 @@ const KUBECTL_VALUE_FLAGS: ReadonlySet<string> = new Set([
 const DOCKER_GLOBAL_VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--config', '--host', '-H', '--context', '-c', '--log-level', '-l',
   '--tlskey', '--tlscert', '--tlscacert',
+]);
+
+/** hubble observe flags that take a separate value (see `hubble observe --help`). */
+const HUBBLE_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  '--server', '--output', '--last', '--namespace', '--protocol', '--verdict',
+  '--since', '--until', '--request-timeout', '--to-port', '--from-port',
+  '--from-pod', '--to-pod', '--from-namespace', '--to-namespace',
+  '--from-ip', '--to-ip', '--http-method', '--http-status', '--label',
+  '--pod', '--type', '--node-name',
 ]);
 
 export function validateBinaryArgs(binary: string, args: string[]): string | null {
@@ -176,6 +186,80 @@ export function validateBinaryArgs(binary: string, args: string[]): string | nul
       const subcommand = firstSubcommand(args, KUBECTL_VALUE_FLAGS);
       if (subcommand && ['exec', 'cp', 'port-forward'].includes(subcommand)) {
         return `kubectl ${subcommand} is forbidden through the generic task executor (use the dedicated exec route, which is permission-gated separately)`;
+      }
+      return null;
+    }
+    case 'hubble': {
+      // Phase 2 (eBPF studio): the only permitted invocation is a
+      // read-only `hubble observe` against a Hubble Relay. The policy
+      // is a whitelist: anything else — another subcommand, a streaming
+      // flag (--follow), a replay (--input-file), a config file
+      // (--config), TLS credential flags (--tls-*), or a socket server
+      // (--server unix://…) — is rejected. Values are validated
+      // because the relay address is operator-controlled input.
+      // A bare --help/-h is allowed: it prints help text and nothing else.
+      if (args.length > 0 && args.every((a) => a === '--help' || a === '-h')) {
+        return null;
+      }
+      const subcommand = firstSubcommand(args, HUBBLE_VALUE_FLAGS);
+      if (subcommand !== 'observe') {
+        return `hubble subcommand "${subcommand ?? '(none)'}" is forbidden through the task executor (only "observe" is allowed: a read-only relay query)`;
+      }
+      const isInt = (v: string, min: number, max: number): boolean => {
+        const n = Number(v);
+        return Number.isInteger(n) && n >= min && n <= max;
+      };
+      const isDuration = (v: string): boolean => /^\d+[smhd]$/.test(v);
+      const isHostPort = (v: string): boolean =>
+        /^[A-Za-z0-9.-]+:\d{1,5}$/.test(v) || /^\[[0-9a-fA-F:]+\]:\d{1,5}$/.test(v);
+      const checks: Record<string, (v: string) => string | null> = {
+        '--server': (v) => (isHostPort(v) ? null : 'must be host:port (no scheme, no unix:// socket)'),
+        '--output': (v) => (v === 'json' || v === 'jsonpb' ? null : 'must be json or jsonpb'),
+        '--last': (v) => (isInt(v, 1, 1000) ? null : 'must be an integer from 1 to 1000'),
+        '--to-port': (v) => (isInt(v, 1, 65535) ? null : 'must be a port from 1 to 65535'),
+        '--from-port': (v) => (isInt(v, 1, 65535) ? null : 'must be a port from 1 to 65535'),
+        '--protocol': (v) =>
+          ['dns', 'http', 'tcp', 'udp', 'kafka', 'grpc'].includes(v.toLowerCase())
+            ? null
+            : 'must be dns, http, tcp, udp, kafka or grpc',
+        '--verdict': (v) =>
+          ['FORWARDED', 'DROPPED', 'ERROR', 'AUDIT', 'REDIRECTED', 'TRACED'].includes(v)
+            ? null
+            : 'must be FORWARDED, DROPPED, ERROR, AUDIT, REDIRECTED or TRACED',
+        '--since': (v) => (isDuration(v) ? null : 'must be a duration like 60s'),
+        '--until': (v) => (isDuration(v) ? null : 'must be a duration like 60s'),
+        '--request-timeout': (v) => (isDuration(v) ? null : 'must be a duration like 10s'),
+      };
+      let positionals = 0;
+      for (let i = 0; i < args.length; i++) {
+        const arg = args[i];
+        if (arg === '--') {
+          return 'hubble "--" (flag terminator) is forbidden: it would let a later token be read as a positional';
+        }
+        if (arg.startsWith('-')) {
+          const eq = arg.indexOf('=');
+          const name = eq >= 0 ? arg.slice(0, eq) : arg;
+          const attached = eq >= 0 ? arg.slice(eq + 1) : undefined;
+          if (!HUBBLE_VALUE_FLAGS.has(name)) {
+            return `hubble flag "${name}" is forbidden (only the small read-only observe flag set is allowed)`;
+          }
+          const value = attached ?? args[++i];
+          if (value === undefined) {
+            return `hubble flag "${name}" requires a value`;
+          }
+          const check = checks[name];
+          if (check) {
+            const bad = check(value);
+            if (bad) return `hubble flag "${name}" ${bad}`;
+          } else if (value.startsWith('-')) {
+            return `hubble flag "${name}" requires a value`;
+          }
+          continue;
+        }
+        positionals++;
+        if (positionals > 1) {
+          return `hubble positional argument "${arg}" is forbidden (only the "observe" subcommand is allowed)`;
+        }
       }
       return null;
     }
