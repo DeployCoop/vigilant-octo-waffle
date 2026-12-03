@@ -15,7 +15,7 @@ spec:
   source:
     path: infra/helm/vigil
     repoURL: https://github.com/Vigil-SOC/vigil.git
-    targetRevision: d7d15dd4f6f10e7683b72c42dae2f3cfb40c0930
+    targetRevision: 1189f575632dd8c74109fd1b247fdd54b1b43cba
     helm:
       values: |
         # Default values for the Vigil SOC Helm chart.
@@ -272,6 +272,12 @@ spec:
             limits:
               cpu: 500m
               memory: 768Mi
+          auth:
+            password: "${THIS_VIGIL_REDIS_PASSWORD}"
+            # A pre-created Secret holding the credential under existingSecretKey; the
+            # chart then renders none.
+            existingSecret: ""
+            existingSecretKey: REDIS_PASSWORD
           external:
             # Full Redis URL (e.g. redis://:password@redis.example.com:6379/0).
             # If set, this wins over in-chart Redis.
@@ -300,42 +306,15 @@ spec:
                 size: 5Gi
         
         # -----------------------------------------------------------------------------
-        # Database init Job
+        # Upgrade acknowledgement (chart 1.2.0)
         # -----------------------------------------------------------------------------
-        # Runs the SQL files under database/init/ in an explicit order to avoid the
-        # 003_* filename collision. Uses helm hooks to run on install + upgrade.
-        dbInit:
+        # The 1.2.0 chart runs pre-upgrade Jobs that refuse unless
+        # upgrade.acknowledgeVersion equals the chart appVersion and
+        # upgrade.acknowledgeReason is non-blank. Fresh installs are unaffected.
+        upgrade:
           enabled: true
-          image:
-            # Uses the same image as Postgres so psql is available.
-            repository: postgres
-            tag: "16-alpine"
-            pullPolicy: IfNotPresent
-          # Explicit ordering — files added under database/init/ will NOT auto-run.
-          # Update this list when new init SQL lands.
-          sqlFiles:
-            - 01_init_schema.sql
-            - 04_config_tables.sql
-            - 05_case_management_extended.sql
-            - 06_auth_tables.sql
-            - 07_custom_agents.sql
-            - 07_skills.sql
-            - 08_custom_workflows.sql
-            - 09_llm_providers.sql
-            - 10_ai_model_configs.sql
-            - 11_custom_agent_component_category.sql
-            - 12_workflow_runs.sql
-            - 13_approval_actions.sql
-            - 14_threat_indicators.sql
-            - 15_federation.sql
-            - 16_llm_budgets.sql
-          resources:
-            requests:
-              cpu: 50m
-              memory: 128Mi
-            limits:
-              cpu: 500m
-              memory: 512Mi
+          acknowledgeVersion: "1.2.0"
+          acknowledgeReason: "Vigil 0.6.0 to 1.2.0 chart upgrade in the monitoring stack-gaps batch; no Vigil restore point is recorded in the repo - verify backup state before syncing."
         
         # -----------------------------------------------------------------------------
         # Ingress
@@ -422,12 +401,17 @@ spec:
           # Required (at least one of these must be set for the backend to do useful work).
           anthropicApiKey: ""
         
-          # DB. Used by dbInit and DATABASE_URL assembly.
-          postgresPassword: "change-me-before-production"
+          # DB owner. Used by DATABASE_URL assembly.
+          postgresPassword: "${THIS_VIGIL_POSTGRES_PASSWORD}"
         
           # Required when DEV_MODE=false (see env.example). Generate with:
           #   python -c "import secrets; print(secrets.token_urlsafe(64))"
           jwtSecretKey: "${THIS_VIGIL_JWT_SECRET_KEY}"
+          vigilAppPassword: "${THIS_VIGIL_APP_PASSWORD}"
+          vigilAgentPassword: "${THIS_VIGIL_AGENT_PASSWORD}"
+          bifrostAdminPassword: "${THIS_VIGIL_BIFROST_ADMIN_PASSWORD}"
+          agentShellToken: "${THIS_VIGIL_AGENT_SHELL_TOKEN}"
+          mcpRunnerToken: "${THIS_VIGIL_MCP_RUNNER_TOKEN}"
         
           # Optional data-source integrations.
           splunkPassword: ""
@@ -435,7 +419,6 @@ spec:
           crowdstrikeClientSecret: ""
           elasticApiKey: ""
           elasticPassword: ""
-          timesketchPassword: ""
           criblPassword: ""
           darktraceWebhookSecret: ""
           vstrikeApiKey: ""
@@ -519,11 +502,11 @@ spec:
           SPLUNK_URL: ""
           SPLUNK_USERNAME: ""
           CROWDSTRIKE_BASE_URL: "https://api.crowdstrike.com"
-          ELASTIC_HOST: ""
-          ELASTIC_KIBANA_URL: ""
-          ELASTIC_USERNAME: ""
-          ELASTIC_VERIFY_SSL: "true"
-          ELASTIC_INDEX_PATTERN: ".alerts-security.alerts-default"
+          ELASTIC_SIEM_ELASTICSEARCH_URL: ""
+          ELASTIC_SIEM_KIBANA_URL: ""
+          ELASTIC_SIEM_USERNAME: ""
+          ELASTIC_SIEM_VERIFY_SSL: "true"
+          ELASTIC_SIEM_INDEX_PATTERN: ".alerts-security.alerts-default"
           TIMESKETCH_URL: ""
           TIMESKETCH_USERNAME: ""
           CRIBL_URL: ""
@@ -582,7 +565,7 @@ spec:
           # Autonomous orchestrator
           ORCHESTRATOR_ENABLED: "false"
           ORCHESTRATOR_LOOP_INTERVAL: "60"
-          ORCHESTRATOR_MAX_CONCURRENT_AGENTS: "3"
+          ORCHESTRATOR_MAX_AGENTS: "3"
           ORCHESTRATOR_MAX_ITERATIONS: "50"
           ORCHESTRATOR_MAX_COST: "5.0"
           ORCHESTRATOR_MAX_RUNTIME: "3600"
@@ -600,10 +583,8 @@ spec:
           ORCHESTRATOR_REVIEW_MODEL: "claude-sonnet-4-5-20250929"
         
           # OTEL — disabled by default; turn on when an OTEL collector is reachable.
-          VIGIL_OTEL_ENABLED: "false"
           OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
           OTEL_TRACES_SAMPLER: "parentbased_always_on"
-          VIGIL_OTEL_LOG_LLM_CONTENT: "false"
         
           # Kafka — disabled by default
           KAFKA_ENABLED: "false"
@@ -771,10 +752,3 @@ spec:
               cpu: 500m
               memory: 512Mi
         
-        # -----------------------------------------------------------------------------
-        # Tests (helm test)
-        # -----------------------------------------------------------------------------
-        tests:
-          image:
-            repository: curlimages/curl
-            tag: "8.10.1"
