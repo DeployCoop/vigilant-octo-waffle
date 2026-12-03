@@ -25,22 +25,26 @@ interface NetworkFlowRecord {
   targetPod: string;
   targetIp: string;
   port: number;
-  protocol: 'HTTP/1.1' | 'HTTP/2' | 'gRPC' | 'PostgreSQL' | 'Redis' | 'DNS' | 'TCP';
+  protocol: 'HTTP/1.1' | 'HTTP/2' | 'gRPC' | 'PostgreSQL' | 'Redis' | 'DNS' | 'TCP' | 'UDP';
   packetRate: number;
-  throughputKbps: number;
-  latencyMs: number;
+  /** Null: throughput is not measurable from Hubble flow records (no byte counts). */
+  throughputKbps: number | null;
+  /** Null: per-flow latency is not measurable from Hubble flow records. */
+  latencyMs: number | null;
   status: 'ESTABLISHED' | 'SYN_SENT' | 'RESET' | 'DROPPED' | 'TIMED_OUT';
   dropReason?: string;
 }
 
 interface DnsTelemetry {
-  avgLatencyMs: number;
-  p95LatencyMs: number;
+  /** Null when only the Hubble fallback is available (no per-query latency in flow records). */
+  avgLatencyMs: number | null;
+  /** Null when only the Hubble fallback is available. */
+  p95LatencyMs: number | null;
   totalQueries: number;
   successRate: number;
   nxdomainCount: number;
   servfailCount: number;
-  topDomains: Array<{ domain: string; count: number; latencyMs: number; status: string }>;
+  topDomains: Array<{ domain: string; count: number; latencyMs: number | null; status: string }>;
 }
 
 export default function EbpfFlowsPage() {
@@ -120,7 +124,7 @@ export default function EbpfFlowsPage() {
             <div>
               <h1 className="text-2xl font-bold text-slate-100">OctoLens: eBPF Network Flow & DNS Sniffer</h1>
               <p className="text-sm text-slate-400">
-                Kernel-level socket tracing, inter-pod throughput, and CoreDNS latency radar without sidecars
+                Hubble flow observability and CoreDNS latency radar, without sidecars
               </p>
             </div>
           </div>
@@ -161,8 +165,14 @@ export default function EbpfFlowsPage() {
               <span>Avg DNS Latency</span>
               <Activity className="w-4 h-4 text-emerald-400" />
             </div>
-            <div className="text-2xl font-bold text-slate-100">{dns.avgLatencyMs} ms</div>
-            <div className="text-xs text-emerald-400 mt-1">P95: {dns.p95LatencyMs} ms (Sub-millisecond local)</div>
+            <div className="text-2xl font-bold text-slate-100">
+              {dns.avgLatencyMs != null ? `${dns.avgLatencyMs} ms` : '—'}
+            </div>
+            <div className="text-xs text-emerald-400 mt-1">
+              {dns.p95LatencyMs != null
+                ? `P95: ${dns.p95LatencyMs} ms`
+                : 'P95: unavailable (CoreDNS metrics unreachable)'}
+            </div>
           </div>
 
           <div className="bg-slate-900/60 border border-slate-800 p-5 rounded-xl">
@@ -185,11 +195,11 @@ export default function EbpfFlowsPage() {
 
           <div className="bg-slate-900/60 border border-slate-800 p-5 rounded-xl">
             <div className="flex justify-between items-center text-slate-400 text-xs mb-1">
-              <span>Active Kernel Socket Probes</span>
+              <span>Flows Observed</span>
               <Zap className="w-4 h-4 text-amber-400" />
             </div>
-            <div className="text-2xl font-bold text-slate-100">6 Cgroup Tracers</div>
-            <div className="text-xs text-amber-400 mt-1">Zero-overhead BPF hook</div>
+            <div className="text-2xl font-bold text-slate-100">{flows.length} Hubble Flows</div>
+            <div className="text-xs text-amber-400 mt-1">Last 500 flows from Hubble Relay</div>
           </div>
         </div>
       )}
@@ -249,10 +259,20 @@ export default function EbpfFlowsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 font-mono text-slate-300">{flow.packetRate} pps</td>
-                    <td className="px-4 py-3 font-mono text-slate-300">{flow.throughputKbps} KB/s</td>
+                    <td className="px-4 py-3 font-mono text-slate-300">
+                      {flow.throughputKbps != null ? `${flow.throughputKbps} KB/s` : '—'}
+                    </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <span className={`font-mono ${flow.latencyMs > 5 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                        {flow.latencyMs} ms
+                      <span
+                        className={`font-mono ${
+                          flow.latencyMs == null
+                            ? 'text-slate-500'
+                            : flow.latencyMs > 5
+                            ? 'text-amber-400'
+                            : 'text-emerald-400'
+                        }`}
+                      >
+                        {flow.latencyMs != null ? `${flow.latencyMs} ms` : '—'}
                       </span>
                     </td>
                   </tr>

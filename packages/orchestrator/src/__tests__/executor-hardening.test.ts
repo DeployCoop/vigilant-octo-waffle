@@ -450,3 +450,48 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
     assert.equal(validateCommand('curl', ['-fsS', 'http://localhost:5001/v2/']).allowed, false);
   });
 });
+
+describe('hubble argv policy (Phase 2, eBPF studio)', () => {
+  const cwd = process.cwd();
+  const allowed: Array<[string, string[]]> = [
+    ['hubble', ['observe', '--server', '10.244.0.5:80', '--output', 'json', '--last', '500', '--request-timeout', '10s']],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--output', 'json', '--last', '100']],
+    ['hubble', ['observe', '--server', '10.244.0.5:80', '--output', 'jsonpb', '--last', '500', '--namespace', 'nextcloud', '--protocol', 'dns', '--since', '60s']],
+    ['hubble', ['observe', '--server', '10.244.0.5:80', '--output', 'json', '--last', '500', '--verdict', 'DROPPED', '--to-port', '5432']],
+    // A bare --help prints help text only (the smoke test requires every
+    // allowlisted binary to accept --help).
+    ['hubble', ['--help']],
+  ];
+  for (const [binary, args] of allowed) {
+    it(`allows ${binary} ${args.join(' ')}`, () => {
+      const result = validateCommand(binary, args, cwd);
+      assert.equal(result.allowed, true, `${binary} ${args.join(' ')}: ${result.reason ?? 'ok'}`);
+    });
+  }
+
+  const denied: Array<[string, string[], string]> = [
+    ['hubble', ['status'], 'only observe is allowed'],
+    ['hubble', ['list', 'nodes'], 'only observe is allowed'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--follow'], '--follow (streaming) is forbidden'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--input-file', '/tmp/cap.pcap'], '--input-file (replay) is forbidden'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--config', '/tmp/h.yaml'], '--config is forbidden'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--tls-server-name', 'x'], '--tls-* flags are forbidden'],
+    ['hubble', ['observe', '--server', 'unix:///var/run/cilium/hubble.sock'], 'unix:// server is forbidden'],
+    ['hubble', ['observe', '--server', 'localhost'], 'server must be host:port'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--output', 'compact'], 'output must be json/jsonpb'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--last', '0'], '--last must be 1..1000'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--last', '5000'], '--last must be 1..1000'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--protocol', 'smtp'], 'protocol must be a known L7/L4 type'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--verdict', 'MAYBE'], 'verdict must be a Hubble verdict'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--since', 'yesterday'], '--since must be a duration'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--to-port', '70000'], '--to-port must be 1..65535'],
+    ['hubble', ['observe', '--server', 'localhost:4245', 'extra-positional'], 'extra positionals are forbidden'],
+    ['hubble', ['observe', '--server', 'localhost:4245', '--', 'status'], '"--" terminator is forbidden'],
+  ];
+  for (const [binary, args, why] of denied) {
+    it(`denies ${binary} ${args.join(' ')} (${why})`, () => {
+      const result = validateCommand(binary, args, cwd);
+      assert.equal(result.allowed, false, `${binary} ${args.join(' ')} should be denied`);
+    });
+  }
+});

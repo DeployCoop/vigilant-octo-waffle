@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { requireFound } from '../studio-store.js';
+import { ClusterUnavailableError } from '../errors.js';
 import { executeSyntheticLoad } from '../keda.js';
 import { calculateBurnRates } from '../slo.js';
 import { deployWasmMicroservice } from '../wasm.js';
@@ -45,9 +46,11 @@ describe('studio store[0] fallbacks (C4)', () => {
 
   it('slo: unknown service returns null instead of keycloak burn rates', async () => {
     assert.equal(await calculateBurnRates('no-such-service'), null);
-    const known = await calculateBurnRates('slo-keycloak');
-    assert.ok(known);
-    assert.equal(known.serviceId, 'slo-keycloak');
+    // Phase 2: a KNOWN service's burn rates are computed live from the
+    // cluster — with no cluster they are unavailable (503), never
+    // fabricated from a hardcoded store. (The old test asserted a
+    // hardcoded keycloak record here; that was the fabrication.)
+    await assert.rejects(calculateBurnRates('slo-keycloak'), ClusterUnavailableError);
   });
 
   it('wasm: unknown service returns success:false with an empty manifest', async () => {

@@ -15,7 +15,8 @@ interface ServiceSloRecord {
   availabilityTarget: number;
   currentAvailability: number;
   latencyTargetP99Ms: number;
-  currentLatencyP99Ms: number;
+  /** Null: no source for live p99 latency exists without a Prometheus client. */
+  currentLatencyP99Ms: number | null;
   errorBudgetRemainingPct: number;
   errorBudgetTotalMinutes: number;
   consumedMinutes: number;
@@ -139,13 +140,19 @@ export default function SloCockpitPage() {
 
         <div className="bg-slate-900/60 border border-slate-800 p-5 rounded-xl">
           <div className="text-xs text-slate-400 mb-1">Fleet Availability Parity</div>
-          <div className="text-2xl font-bold text-emerald-400">99.78%</div>
+          <div className="text-2xl font-bold text-emerald-400">
+            {slos.length > 0
+              ? `${(slos.reduce((sum, s) => sum + s.currentAvailability, 0) / slos.length).toFixed(2)}%`
+              : '—'}
+          </div>
           <div className="text-[11px] text-emerald-400 mt-1">Target: &gt;99.5% minimum</div>
         </div>
 
         <div className="bg-slate-900/60 border border-slate-800 p-5 rounded-xl">
           <div className="text-xs text-slate-400 mb-1">Fast Burn Rate Alert</div>
-          <div className="text-2xl font-bold text-amber-400">14.4x Max Cap</div>
+          <div className="text-2xl font-bold text-amber-400">
+            {slos.length > 0 ? `${Math.max(...slos.map((s) => s.burnRate1h)).toFixed(1)}x Max Burn` : '—'}
+          </div>
           <div className="text-[11px] text-slate-500 mt-1">Google SRE Workbook spec</div>
         </div>
       </div>
@@ -257,7 +264,8 @@ export default function SloCockpitPage() {
                   <div className="p-3 bg-slate-950/40 rounded-lg border border-slate-800/60">
                     <div className="text-[10px] text-slate-500">P99 Latency SLI</div>
                     <div className="text-slate-200 mt-1">
-                      {slo.currentLatencyP99Ms}ms <span className="text-slate-500">/ {slo.latencyTargetP99Ms}ms</span>
+                      {slo.currentLatencyP99Ms != null ? `${slo.currentLatencyP99Ms}ms` : 'n/a'}{' '}
+                      <span className="text-slate-500">/ {slo.latencyTargetP99Ms}ms</span>
                     </div>
                   </div>
                 </div>
@@ -285,7 +293,7 @@ export default function SloCockpitPage() {
                       : 'bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30'
                   }`}
                 >
-                  {slo.circuitBreakerTripped ? 'Reset Circuit Breaker' : 'Simulate Freeze'}
+                  {slo.circuitBreakerTripped ? 'Reset Circuit Breaker' : 'Freeze Rollouts'}
                 </button>
               </div>
             </div>

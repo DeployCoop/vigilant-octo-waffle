@@ -859,6 +859,25 @@ export class K8sClient {
     }
   }
 
+  /**
+   * Read a Service's ClusterIP (the eBPF studio uses this to reach
+   * Hubble Relay in-cluster). Returns null when the Service does not
+   * exist or has no ClusterIP (headless services report 'None'); any
+   * other API failure throws.
+   */
+  public async getServiceClusterIP(namespace: string, name: string): Promise<string | null> {
+    if (!this.coreApi) throw new Error('Kubernetes API not connected');
+    try {
+      const svc = await this.coreApi.readNamespacedService({ name, namespace });
+      const clusterIp = svc.spec?.clusterIP;
+      if (!clusterIp || clusterIp === 'None') return null;
+      return clusterIp;
+    } catch (err) {
+      if (isNotFoundError(err)) return null;
+      throw err;
+    }
+  }
+
   /** List all ConfigMaps with their string data (scanned in memory by the audit). */
   public async getConfigMaps(): Promise<ConfigMapInfo[]> {
     if (!this.coreApi) throw new Error('Kubernetes API not connected');
