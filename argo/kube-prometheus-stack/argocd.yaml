@@ -25,8 +25,7 @@ spec:
             ingressClassName: ${THIS_CLUSTER_INGRESS}
             annotations:
               nginx.ingress.kubernetes.io/rewrite-target: /
-              traefik.ingress.kubernetes.io/router.middlewares: monitoring-redirect-https@kubernetescrd
-              traefik.ingress.kubernetes.io/router.middlewares: monitoring-prometheus-auth@kubernetescrd
+              traefik.ingress.kubernetes.io/router.middlewares: monitoring-redirect-https@kubernetescrd,monitoring-prometheus-auth@kubernetescrd
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
               spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
             hosts:
@@ -36,13 +35,14 @@ spec:
                 hosts:
                 - ${THIS_KUBE_PROMETHEUS_STACK_ALERTMANAGER_HOST}.${THIS_DOMAIN}
         grafana:
-          enabled: false
+          enabled: true
+          adminPassword: ${THIS_GRAFANA_ADMIN_PASSWORD}
           ingress:
-            enabled: false
+            enabled: true
             ingressClassName: ${THIS_CLUSTER_INGRESS}
             annotations:
               nginx.ingress.kubernetes.io/rewrite-target: /
-              traefik.ingress.kubernetes.io/router.middlewares: monitoring-redirect-https@kubernetescrd
+              traefik.ingress.kubernetes.io/router.middlewares: monitoring-redirect-https@kubernetescrd,monitoring-prometheus-auth@kubernetescrd
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
               spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
               # kubernetes.io/tls-acme: "true"
@@ -52,15 +52,15 @@ spec:
               - secretName: grafana-kps-${THIS_NAME}-general-tls
                 hosts:
                 - ${THIS_KUBE_PROMETHEUS_STACK_GRAFANA_HOST}.${THIS_DOMAIN}
-            persistence:
-              enabled: true
-              type: sts
-              storageClassName:  "${THIS_STORAGECLASS}"
-              accessModes:
-                - ReadWriteOnce
-              size: 20Gi
-              finalizers:
-                - kubernetes.io/pvc-protection
+          persistence:
+            enabled: true
+            type: sts
+            storageClassName:  "${THIS_STORAGECLASS}"
+            accessModes:
+              - ReadWriteOnce
+            size: 20Gi
+            finalizers:
+              - kubernetes.io/pvc-protection
         kubernetesServiceMonitors:
           enabled: true
         kubeApiServer:
@@ -709,7 +709,7 @@ spec:
         
             ## Exemplars related settings that are runtime reloadable.
             ## It requires to enable the exemplar storage feature to be effective.
-            exemplars: ""
+            exemplars: {}
               ## Maximum number of exemplars stored in memory for all series.
               ## If not set, Prometheus uses its default value.
               ## A value of zero or less than zero disables the storage.
@@ -824,7 +824,7 @@ spec:
             ## prometheus resource to be created with selectors based on values in the helm deployment,
             ## which will also match the PrometheusRule resources created
             ##
-            ruleSelectorNilUsesHelmValues: true
+            ruleSelectorNilUsesHelmValues: false
         
             ## PrometheusRules to be selected for target discovery.
             ## If {}, select all PrometheusRules
@@ -849,7 +849,7 @@ spec:
             ## prometheus resource to be created with selectors based on values in the helm deployment,
             ## which will also match the servicemonitors created
             ##
-            serviceMonitorSelectorNilUsesHelmValues: true
+            serviceMonitorSelectorNilUsesHelmValues: false
         
             ## ServiceMonitors to be selected for target discovery.
             ## If {}, select all ServiceMonitors
@@ -872,7 +872,7 @@ spec:
             ## prometheus resource to be created with selectors based on values in the helm deployment,
             ## which will also match the podmonitors created
             ##
-            podMonitorSelectorNilUsesHelmValues: true
+            podMonitorSelectorNilUsesHelmValues: false
         
             ## PodMonitors to be selected for target discovery.
             ## If {}, select all PodMonitors
