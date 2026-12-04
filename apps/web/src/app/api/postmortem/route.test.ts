@@ -7,6 +7,7 @@ const hoisted = vi.hoisted(() => ({
   load: { status: 'disabled' } as import('@vow/orchestrator').AuthzStoreLoad,
   root: '',
   generatePostmortem: vi.fn(),
+  listHistoricalPostmortems: vi.fn(),
 }));
 
 vi.mock('@vow/orchestrator', async (importOriginal) => {
@@ -15,14 +16,16 @@ vi.mock('@vow/orchestrator', async (importOriginal) => {
     ...actual,
     loadAuthzStore: () => hoisted.load,
     generatePostmortem: hoisted.generatePostmortem,
+    listHistoricalPostmortems: hoisted.listHistoricalPostmortems,
   };
 });
 
 vi.mock('@/lib/project', () => ({ getProjectRoot: () => hoisted.root }));
 
-import { POST } from './route';
+import { ClusterUnavailableError } from '@vow/orchestrator';
+import { GET, POST } from './route';
 
-/** Validation tests for POST /api/postmortem (Batch C, C7). */
+/** Validation tests for POST /api/postmortem (Batch C, C7) + GET no-cluster contract (Phase 2). */
 
 function postReq(body: unknown) {
   return new Request('http://localhost:3000/api/postmortem', {
@@ -32,15 +35,39 @@ function postReq(body: unknown) {
   });
 }
 
+function getReq() {
+  return new Request('http://localhost:3000/api/postmortem');
+}
+
 beforeEach(() => {
   hoisted.load = { status: 'disabled' };
   hoisted.root = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-postmortem-'));
   hoisted.generatePostmortem.mockReset();
   hoisted.generatePostmortem.mockReturnValue({ id: 'pm-1' });
+  hoisted.listHistoricalPostmortems.mockReset();
+  hoisted.listHistoricalPostmortems.mockResolvedValue([]);
 });
 
 afterEach(() => {
   fs.rmSync(hoisted.root, { recursive: true, force: true });
+});
+
+describe('GET /api/postmortem (Phase 2 wiring)', () => {
+  it('returns the historical list (honest empty list when no incident events exist)', async () => {
+    const res = await GET(getReq());
+    expect(res.status).toBe(200);
+    expect(hoisted.listHistoricalPostmortems).toHaveBeenCalled();
+    const body = await res.json();
+    expect(body.postmortems).toEqual([]);
+  });
+
+  it('maps a missing cluster to 503 cluster_unavailable', async () => {
+    hoisted.listHistoricalPostmortems.mockRejectedValue(new ClusterUnavailableError());
+    const res = await GET(getReq());
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.error.code).toBe('cluster_unavailable');
+  });
 });
 
 describe('POST /api/postmortem validation (C7)', () => {
