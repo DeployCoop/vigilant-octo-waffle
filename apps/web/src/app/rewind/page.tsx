@@ -128,6 +128,9 @@ export default function RewindStudioPage() {
             <p className="text-sm text-slate-400">
               Scrub back through historical cluster states, inspect added/modified resource deltas, and rewind state
             </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Snapshots are ArgoCD sync-history entries — rewinding syncs the application to the recorded revision.
+            </p>
           </div>
         </div>
 
@@ -151,6 +154,12 @@ export default function RewindStudioPage() {
       {/* Snapshots Time Scrubber Grid */}
       <div className="space-y-3">
         <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Cluster State Snapshot Timeline</h2>
+        {!loading && snapshots.length === 0 && !error && (
+          <div className="p-5 rounded-2xl border border-slate-800 bg-slate-900/40 text-sm text-slate-400">
+            No ArgoCD sync history found. Snapshots appear here after ArgoCD syncs an application — an empty
+            timeline means no application has a recorded sync yet, not that the cluster is in sync.
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {snapshots.map((snap) => {
             const isSelected = selectedSnapshot?.id === snap.id;

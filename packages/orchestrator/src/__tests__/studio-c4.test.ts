@@ -8,6 +8,7 @@ import { deployWasmMicroservice } from '../wasm.js';
 import { compareSnapshotWithLive } from '../rewind.js';
 import { broadcastApplication } from '../fleet.js';
 import { stubFleetDeps } from './fleet-stub.js';
+import { stubRewindDeps } from './rewind-stub.js';
 
 /** Batch C, C4: unknown ids are misses, never store[0] fallbacks. */
 
@@ -64,10 +65,14 @@ describe('studio store[0] fallbacks (C4)', () => {
   });
 
   it('rewind: unknown snapshot returns null instead of comparing against the first snapshot', async () => {
-    assert.equal(await compareSnapshotWithLive('no-such-snapshot'), null);
-    const known = await compareSnapshotWithLive('snap-2026-09-28-1800');
+    // Rewind is wired now (Phase 1 wave 2): the old seeded ids are
+    // gone, so the compare runs against a one-app stub client via the
+    // deps seam.
+    const { deps } = stubRewindDeps();
+    assert.equal(await compareSnapshotWithLive('no-such-snapshot', deps), null);
+    const known = await compareSnapshotWithLive('argocd:nextcloud:1', deps);
     assert.ok(known);
-    assert.equal(known.snapshotId, 'snap-2026-09-28-1800');
+    assert.equal(known.snapshotId, 'argocd:nextcloud:1');
     assert.ok(known.deltas.length > 0);
   });
 
