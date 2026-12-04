@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
   inspectWasmRuntimes,
-  getWasmBenchmarks,
   getWasmCatalog,
   deployWasmMicroservice,
   wasmDeploySchema,
@@ -16,15 +15,15 @@ export async function GET(req: Request) {
   if (denied) return denied;
 
   try {
-    const [runtime, benchmarks, catalog] = await Promise.all([
+    // Phase 2: the benchmark table was invented (no measurement source)
+    // and is gone; GET returns the live runtime listing + live-status catalog.
+    const [runtime, catalog] = await Promise.all([
       inspectWasmRuntimes(),
-      getWasmBenchmarks(),
       getWasmCatalog(),
     ]);
 
     return NextResponse.json({
       runtime,
-      benchmarks,
       catalog,
     });
   } catch (err) {

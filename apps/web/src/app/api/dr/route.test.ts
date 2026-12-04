@@ -22,7 +22,8 @@ vi.mock('@vow/orchestrator', async (importOriginal) => {
 
 vi.mock('@/lib/project', () => ({ getProjectRoot: () => hoisted.root }));
 
-import { POST } from './route';
+import { ClusterUnavailableError } from '@vow/orchestrator';
+import { GET, POST } from './route';
 
 /** Validation tests for POST /api/dr (Batch C, C7). */
 
@@ -32,6 +33,10 @@ function postReq(body: unknown) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+function getReq() {
+  return new Request('http://localhost:3000/api/dr');
 }
 
 beforeEach(() => {
@@ -44,10 +49,35 @@ beforeEach(() => {
     scenario: 'POSTGRES_VOLUME_CORRUPTION',
     status: 'SUCCESS',
   });
+  hoisted.getDRScorecard.mockResolvedValue({
+    readinessScore: 0,
+    grade: 'F',
+    lastDrillAt: '',
+    averageRtoSeconds: 0,
+    averageRpoHours: 0,
+    snapshotsAvailable: 0,
+    recentDrills: [],
+  });
 });
 
 afterEach(() => {
   fs.rmSync(hoisted.root, { recursive: true, force: true });
+});
+
+describe('GET /api/dr (Phase 2 wiring)', () => {
+  it('returns the live scorecard', async () => {
+    const res = await GET(getReq());
+    expect(res.status).toBe(200);
+    expect(hoisted.getDRScorecard).toHaveBeenCalled();
+  });
+
+  it('maps a missing cluster to 503 cluster_unavailable', async () => {
+    hoisted.getDRScorecard.mockRejectedValue(new ClusterUnavailableError());
+    const res = await GET(getReq());
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.error.code).toBe('cluster_unavailable');
+  });
 });
 
 describe('POST /api/dr validation (C7)', () => {
@@ -71,5 +101,21 @@ describe('POST /api/dr validation (C7)', () => {
     expect(hoisted.executeDisasterRecoveryDrill).toHaveBeenCalledWith(
       'POSTGRES_VOLUME_CORRUPTION'
     );
+  });
+});
+
+describe('POST /api/dr refusal and cluster errors (Phase 2)', () => {
+  it('refuses the etcd scenario with 400 and does not run a drill', async () => {
+    const res = await POST(postReq({ scenario: 'ETCD_SPLIT_BRAIN_EMULATION' }));
+    expect(res.status).toBe(400);
+    expect(hoisted.executeDisasterRecoveryDrill).not.toHaveBeenCalled();
+  });
+
+  it('maps a missing cluster to 503 cluster_unavailable', async () => {
+    hoisted.executeDisasterRecoveryDrill.mockRejectedValue(new ClusterUnavailableError());
+    const res = await POST(postReq({ scenario: 'POSTGRES_VOLUME_CORRUPTION' }));
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.error.code).toBe('cluster_unavailable');
   });
 });

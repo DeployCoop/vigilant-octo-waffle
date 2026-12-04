@@ -17,14 +17,6 @@ interface WasmRuntimeInfo {
   engineVersion: string;
 }
 
-interface WasmBenchmarkMetric {
-  metric: string;
-  ociContainer: string;
-  wasmModule: string;
-  improvementMultiplier: string;
-  description: string;
-}
-
 interface WasmMicroservice {
   id: string;
   name: string;
@@ -39,7 +31,6 @@ interface WasmMicroservice {
 
 export default function WasmStudioPage() {
   const [runtime, setRuntime] = useState<WasmRuntimeInfo | null>(null);
-  const [benchmarks, setBenchmarks] = useState<WasmBenchmarkMetric[]>([]);
   const [catalog, setCatalog] = useState<WasmMicroservice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +46,6 @@ export default function WasmStudioPage() {
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(apiErrorMessage(data));
       setRuntime(data.runtime || null);
-      setBenchmarks(data.benchmarks || []);
       setCatalog(data.catalog || []);
     } catch (err) {
       console.error('Failed to load WASM data:', err);
@@ -112,7 +102,7 @@ export default function WasmStudioPage() {
           <div>
             <h1 className="text-2xl font-bold text-slate-100">Cloud-Native Wasm (WebAssembly/WASI) Studio</h1>
             <p className="text-sm text-slate-400">
-              Run sub-millisecond cold start microservices with 30x lighter memory footprint directly on Kubernetes
+              Run WebAssembly/WASI microservices on Kubernetes, backed by live RuntimeClass detection
             </p>
           </div>
         </div>
@@ -138,50 +128,27 @@ export default function WasmStudioPage() {
       {runtime && (
         <div className="p-4 bg-slate-900/60 border border-slate-800 rounded-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div className="flex items-center space-x-3">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span
+              className={`w-2.5 h-2.5 rounded-full ${runtime.supported ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}
+            ></span>
             <div>
-              <span className="text-xs font-semibold text-slate-200">Active Wasm RuntimeClasses: </span>
-              <span className="text-xs font-mono text-violet-400">{runtime.activeRuntimeClasses.join(', ')}</span>
+              {runtime.supported ? (
+                <>
+                  <span className="text-xs font-semibold text-slate-200">Active Wasm RuntimeClasses: </span>
+                  <span className="text-xs font-mono text-violet-400">{runtime.activeRuntimeClasses.join(', ')}</span>
+                </>
+              ) : (
+                <span className="text-xs font-semibold text-slate-200">
+                  No Wasm RuntimeClasses installed on this cluster — install a Wasm runtime (wasmtime / spin) to deploy.
+                </span>
+              )}
             </div>
           </div>
           <div className="text-[11px] text-slate-400 font-mono">
-            Engine: {runtime.engineVersion}
+            Engine: {runtime.engineVersion || 'unknown (not reported by RuntimeClass objects)'}
           </div>
         </div>
       )}
-
-      {/* Head-to-Head Benchmarks */}
-      <div className="space-y-3">
-        <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-          Head-to-Head Benchmarks: Standard OCI Containers vs Wasm Modules
-        </h2>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {benchmarks.map((b) => (
-            <div key={b.metric} className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-3">
-              <div className="text-xs font-medium text-slate-400">{b.metric}</div>
-
-              <div className="space-y-1.5 font-mono">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">OCI Docker:</span>
-                  <span className="text-slate-300">{b.ociContainer}</span>
-                </div>
-                <div className="flex justify-between items-center text-xs font-semibold">
-                  <span className="text-violet-400">Wasm/WASI:</span>
-                  <span className="text-emerald-400">{b.wasmModule}</span>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
-                <span className="text-[11px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                  {b.improvementMultiplier}
-                </span>
-              </div>
-              <p className="text-[10px] text-slate-500 leading-relaxed">{b.description}</p>
-            </div>
-          ))}
-        </div>
-      </div>
 
       {/* Catalog of Wasm Microservices */}
       <div className="space-y-4">
@@ -198,9 +165,22 @@ export default function WasmStudioPage() {
               <div className="space-y-3">
                 <div className="flex justify-between items-start">
                   <h3 className="text-base font-bold text-slate-100">{service.name}</h3>
-                  <span className="px-2 py-0.5 rounded font-mono text-[10px] font-medium bg-violet-500/10 text-violet-300 border border-violet-500/30">
-                    {service.language}
-                  </span>
+                  <div className="flex items-center space-x-1.5">
+                    <span
+                      className={`px-2 py-0.5 rounded font-mono text-[10px] font-medium border ${
+                        service.status === 'Deployed'
+                          ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                          : service.status === 'Idle'
+                            ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                            : 'bg-slate-500/10 text-slate-300 border-slate-500/30'
+                      }`}
+                    >
+                      {service.status}
+                    </span>
+                    <span className="px-2 py-0.5 rounded font-mono text-[10px] font-medium bg-violet-500/10 text-violet-300 border border-violet-500/30">
+                      {service.language}
+                    </span>
+                  </div>
                 </div>
 
                 <p className="text-xs text-slate-400 leading-relaxed">{service.description}</p>

@@ -32,8 +32,10 @@ interface TlsConnectionLink {
   port: number;
   protocol: string;
   tlsMode: 'STRICT_MTLS' | 'PERMISSIVE_TLS' | 'PLAINTEXT';
-  cipherSuite: string;
-  latencyMs: number;
+  /** Null: no cipher suite is observable from Services/Endpoints/policy CRs. */
+  cipherSuite: string | null;
+  /** Null: no handshake latency is observable from Services/Endpoints/policy CRs. */
+  latencyMs: number | null;
 }
 
 export default function MeshSecurityPage() {
@@ -41,9 +43,27 @@ export default function MeshSecurityPage() {
   const [links, setLinks] = useState<TlsConnectionLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [enforcingNs, setEnforcingNs] = useState('nextcloud');
+  const [enforcingNs, setEnforcingNs] = useState('');
   const [enforcing, setEnforcing] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+
+  // Namespaces actually observed on the cluster — the enforce target
+  // comes from live data, never a hardcoded namespace list. Derived
+  // during render (no setState-in-effect): when the stored choice is
+  // not among the observed namespaces, the first observed one wins.
+  const knownNamespaces = [
+    ...new Set([
+      ...identities.map((i) => i.namespace),
+      ...links.map((l) => l.sourceNamespace),
+      ...links.map((l) => l.targetNamespace),
+    ]),
+  ].sort();
+  const selectedNs =
+    knownNamespaces.length > 0
+      ? knownNamespaces.includes(enforcingNs)
+        ? enforcingNs
+        : knownNamespaces[0]
+      : enforcingNs;
 
   const fetchMeshData = async () => {
     setLoading(true);
@@ -108,7 +128,7 @@ export default function MeshSecurityPage() {
           <div>
             <h1 className="text-2xl font-bold text-slate-100">OctoMesh: SPIFFE Identity & mTLS Inspector</h1>
             <p className="text-sm text-slate-400">
-              Workload cryptographic SPIFFE identities, x509 certificate expiry radar, and strict mutual TLS topology
+              Live workload SPIFFE identities from cert-manager certificates, x509 certificate expiry radar, and strict mutual TLS topology from real Services and Cilium policies
             </p>
           </div>
         </div>
@@ -135,7 +155,7 @@ export default function MeshSecurityPage() {
         <div className="bg-slate-900/60 border border-slate-800 p-5 rounded-xl">
           <div className="text-xs text-slate-400 mb-1">Authenticated SPIFFE Identities</div>
           <div className="text-2xl font-bold text-emerald-400">{identities.length} Workloads</div>
-          <div className="text-[11px] text-slate-500 mt-1">Cilium / SPIRE CA signed</div>
+          <div className="text-[11px] text-slate-500 mt-1">cert-manager + Cilium identities</div>
         </div>
 
         <div className="bg-slate-900/60 border border-slate-800 p-5 rounded-xl">
@@ -159,7 +179,7 @@ export default function MeshSecurityPage() {
           <div className="text-2xl font-bold text-slate-100">
             {identities.filter((i) => i.status === 'EXPIRING_SOON').length} Expiring Soon
           </div>
-          <div className="text-[11px] text-amber-400 mt-1">Automatic renewal queued</div>
+          <div className="text-[11px] text-slate-500 mt-1">Live certificate expiry</div>
         </div>
       </div>
 
@@ -170,19 +190,30 @@ export default function MeshSecurityPage() {
             Inter-Workload Transport Encryption & Cipher Topology
           </h2>
           <div className="flex items-center space-x-2 text-xs">
-            <select
-              value={enforcingNs}
-              onChange={(e) => setEnforcingNs(e.target.value)}
-              className="bg-slate-900 border border-slate-800 text-slate-200 rounded px-2.5 py-1 text-xs outline-none"
-            >
-              <option value="nextcloud">Enforce on &apos;nextcloud&apos;</option>
-              <option value="postgres">Enforce on &apos;postgres&apos;</option>
-              <option value="redis">Enforce on &apos;redis&apos;</option>
-            </select>
+            {knownNamespaces.length > 0 ? (
+              <select
+                value={selectedNs}
+                onChange={(e) => setEnforcingNs(e.target.value)}
+                className="bg-slate-900 border border-slate-800 text-slate-200 rounded px-2.5 py-1 text-xs outline-none"
+              >
+                {knownNamespaces.map((ns) => (
+                  <option key={ns} value={ns}>
+                    Enforce on &apos;{ns}&apos;
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={enforcingNs}
+                onChange={(e) => setEnforcingNs(e.target.value)}
+                placeholder="namespace"
+                className="bg-slate-900 border border-slate-800 text-slate-200 rounded px-2.5 py-1 text-xs outline-none"
+              />
+            )}
             <button
-              onClick={() => handleEnforceStrict(enforcingNs)}
-              disabled={enforcing}
-              className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-medium transition"
+              onClick={() => handleEnforceStrict(selectedNs)}
+              disabled={enforcing || !selectedNs}
+              className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-medium transition disabled:opacity-50"
             >
               Enforce Strict mTLS
             </button>
@@ -190,6 +221,11 @@ export default function MeshSecurityPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {!loading && links.length === 0 && (
+            <div className="md:col-span-2 p-4 bg-slate-900/40 border border-slate-800 rounded-xl text-xs text-slate-400">
+              No mesh service edges observed on this cluster — no Service currently has backing pods, or no Cilium policies are in place.
+            </div>
+          )}
           {links.map((link) => {
             const isStrict = link.tlsMode === 'STRICT_MTLS';
             const isPlaintext = link.tlsMode === 'PLAINTEXT';
@@ -232,11 +268,11 @@ export default function MeshSecurityPage() {
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Cipher Suite:</span>
-                    <span className={isPlaintext ? 'text-rose-400' : 'text-emerald-400'}>{link.cipherSuite}</span>
+                    <span className={link.cipherSuite === null ? 'text-slate-500' : isPlaintext ? 'text-rose-400' : 'text-emerald-400'}>{link.cipherSuite ?? '—'}</span>
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Handshake Latency:</span>
-                    <span className="text-slate-300">{link.latencyMs} ms</span>
+                    <span className="text-slate-300">{link.latencyMs === null ? '—' : `${link.latencyMs} ms`}</span>
                   </div>
                 </div>
               </div>
@@ -268,8 +304,16 @@ export default function MeshSecurityPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
+              {!loading && identities.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                    No workload identities observed — no pod currently pairs a Cilium identity with a cert-manager-backed secret.
+                  </td>
+                </tr>
+              )}
               {identities.map((id) => {
                 const isExpiring = id.status === 'EXPIRING_SOON';
+                const isExpired = id.status === 'EXPIRED';
                 return (
                   <tr key={id.podName} className="hover:bg-slate-900/40 transition">
                     <td className="px-4 py-3 font-mono font-medium text-slate-200">{id.podName}</td>
@@ -277,16 +321,18 @@ export default function MeshSecurityPage() {
                     <td className="px-4 py-3 font-mono text-slate-400 text-[11px]">{id.certSerial}</td>
                     <td className="px-4 py-3 text-slate-400">{id.issuer}</td>
                     <td className="px-4 py-3 font-mono">
-                      <span className={isExpiring ? 'text-amber-400 font-bold' : 'text-slate-300'}>
+                      <span className={isExpired ? 'text-rose-400 font-bold' : isExpiring ? 'text-amber-400 font-bold' : 'text-slate-300'}>
                         {id.daysUntilExpiration} days
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${
-                          isExpiring
-                            ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
-                            : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                          isExpired
+                            ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                            : isExpiring
+                              ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                              : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
                         }`}
                       >
                         {id.status}

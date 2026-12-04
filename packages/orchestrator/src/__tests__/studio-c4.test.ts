@@ -8,6 +8,7 @@ import { deployWasmMicroservice } from '../wasm.js';
 import { compareSnapshotWithLive } from '../rewind.js';
 import { broadcastApplication } from '../fleet.js';
 import { stubFleetDeps } from './fleet-stub.js';
+import { stubRewindDeps } from './rewind-stub.js';
 
 /** Batch C, C4: unknown ids are misses, never store[0] fallbacks. */
 
@@ -21,27 +22,40 @@ describe('requireFound', () => {
 });
 
 describe('studio store[0] fallbacks (C4)', () => {
-  it('keda: unknown workload returns null instead of running against nextcloud-worker', async () => {
-    const result = await executeSyntheticLoad({
-      targetWorkload: 'no-such-workload',
-      virtualUsers: 20,
-      durationSeconds: 5,
-      targetRps: 250,
-      pattern: 'SPIKE',
-    });
-    assert.equal(result, null);
+  it('keda: unknown workload is a miss only once the real CR list is known', async () => {
+    // Phase 2: the unknown-workload miss is decided from the real
+    // ScaledObject list — with no cluster there is no list to decide
+    // from, so the call is unavailable (503), never a null from a
+    // hardcoded store. (The old test asserted null here; that was the
+    // fabrication.) The null-on-unknown case is pinned with stubbed
+    // deps in keda.test.ts.
+    await assert.rejects(
+      executeSyntheticLoad({
+        targetWorkload: 'no-such-workload',
+        virtualUsers: 20,
+        durationSeconds: 5,
+        targetRps: 250,
+        pattern: 'SPIKE',
+      }),
+      ClusterUnavailableError
+    );
   });
 
-  it('keda: known workload still runs', async () => {
-    const result = await executeSyntheticLoad({
-      targetWorkload: 'nextcloud-worker',
-      virtualUsers: 20,
-      durationSeconds: 5,
-      targetRps: 250,
-      pattern: 'SPIKE',
-    });
-    assert.ok(result);
-    assert.equal(result.targetWorkload, 'nextcloud-worker');
+  it('keda: known workload with no cluster is unavailable, never fabricated', async () => {
+    // Phase 2: a KNOWN workload's load test needs the cluster (CRD
+    // check, CR list, loader pod) — with no cluster it is unavailable
+    // (503), never a synthetic loop. (The old test asserted a
+    // fabricated result here; that was the fabrication.)
+    await assert.rejects(
+      executeSyntheticLoad({
+        targetWorkload: 'nextcloud-worker',
+        virtualUsers: 20,
+        durationSeconds: 5,
+        targetRps: 250,
+        pattern: 'SPIKE',
+      }),
+      ClusterUnavailableError
+    );
   });
 
   it('slo: unknown service returns null instead of keycloak burn rates', async () => {
@@ -58,16 +72,21 @@ describe('studio store[0] fallbacks (C4)', () => {
     assert.equal(result.success, false);
     assert.equal(result.manifest, '');
     assert.match(result.message, /not found/);
-    const known = await deployWasmMicroservice('wasm-rust-kv', 'default');
-    assert.equal(known.success, true);
-    assert.ok(known.manifest.length > 0);
+    // Phase 2: a KNOWN service's deploy is a real cluster operation — with
+    // no cluster it is unavailable (503), never a fabricated success.
+    // (The old test asserted success:true here; that was the fabrication.)
+    await assert.rejects(deployWasmMicroservice('wasm-rust-kv', 'default'), ClusterUnavailableError);
   });
 
   it('rewind: unknown snapshot returns null instead of comparing against the first snapshot', async () => {
-    assert.equal(await compareSnapshotWithLive('no-such-snapshot'), null);
-    const known = await compareSnapshotWithLive('snap-2026-09-28-1800');
+    // Rewind is wired now (Phase 1 wave 2): the old seeded ids are
+    // gone, so the compare runs against a one-app stub client via the
+    // deps seam.
+    const { deps } = stubRewindDeps();
+    assert.equal(await compareSnapshotWithLive('no-such-snapshot', deps), null);
+    const known = await compareSnapshotWithLive('argocd:nextcloud:1', deps);
     assert.ok(known);
-    assert.equal(known.snapshotId, 'snap-2026-09-28-1800');
+    assert.equal(known.snapshotId, 'argocd:nextcloud:1');
     assert.ok(known.deltas.length > 0);
   });
 
