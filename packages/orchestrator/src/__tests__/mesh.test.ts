@@ -642,17 +642,20 @@ describe('buildStrictMtlsManifest', () => {
 
 describe('enforceStrictMtls', () => {
   function enforceTable(): Map<string, CommandWaitResult> {
-    const policy = JSON.stringify({
+    const policy = {
       metadata: { name: 'strict-mtls-nextcloud' },
       spec: {
         endpointSelector: { matchLabels: { 'k8s:io.kubernetes.pod.namespace': 'nextcloud' } },
         ingress: [{ authentication: { mode: 'required' } }],
         egress: [{ authentication: { mode: 'required' } }],
       },
-    });
+    };
+    // The re-read lists clusterwide policies and filters in TS
+    // (the policy name is request-derived, so it never appears in
+    // kubectl argv).
     return new Map([
       ['apply -f -', okResult('ciliumclusterwidenetworkpolicy.cilium.io/strict-mtls-nextcloud created\n')],
-      ['get ciliumclusterwidenetworkpolicy strict-mtls-nextcloud -o json', okResult(policy)],
+      ['get ciliumclusterwidenetworkpolicies -o json', okResult(JSON.stringify({ items: [policy] }))],
     ]);
   }
 
@@ -674,6 +677,10 @@ describe('enforceStrictMtls', () => {
     const applyIdx = calls.findIndex((c) => c.args.join(' ') === 'apply -f -');
     const readIdx = calls.findIndex((c) => c.args[0] === 'get');
     assert.ok(applyIdx >= 0 && readIdx > applyIdx);
+    // The re-read is a cluster-wide list: the policy name (built from
+    // the request namespace) never appears in kubectl argv.
+    const readCall = calls[readIdx];
+    assert.deepEqual(readCall.args, ['get', 'ciliumclusterwidenetworkpolicies', '-o', 'json']);
   });
 
   it('returns success:false for an unknown namespace and applies nothing', async () => {
@@ -695,11 +702,15 @@ describe('enforceStrictMtls', () => {
   it('throws when the re-read policy does not require authentication', async () => {
     const table = enforceTable();
     table.set(
-      'get ciliumclusterwidenetworkpolicy strict-mtls-nextcloud -o json',
+      'get ciliumclusterwidenetworkpolicies -o json',
       okResult(
         JSON.stringify({
-          metadata: { name: 'strict-mtls-nextcloud' },
-          spec: { ingress: [{}], egress: [{}] },
+          items: [
+            {
+              metadata: { name: 'strict-mtls-nextcloud' },
+              spec: { ingress: [{}], egress: [{}] },
+            },
+          ],
         })
       )
     );

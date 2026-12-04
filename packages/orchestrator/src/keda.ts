@@ -24,8 +24,9 @@
  *   no live metric value (the HPA's currentMetrics would — that read
  *   is follow-up work, not this slice). `threshold`/`metricName` come
  *   from the trigger's own metadata.
- * - The load test runs a real ephemeral loader pod (`kubectl run`,
- *   `curlimages/curl` image, `--restart=Never`): `virtualUsers`
+ * - The load test runs a real ephemeral loader pod (a Pod manifest
+ *   applied over stdin, `curlimages/curl` image, `restartPolicy:
+ *   Never`): `virtualUsers`
  *   background curl workers hit the target workload's Service for
  *   `durationSeconds`, paced at ~`targetRps` in aggregate, with the
  *   pattern shaping worker activity (CONSTANT: all workers whole
@@ -52,6 +53,7 @@
 import { ClusterUnavailableError } from './errors.js';
 import { K8sClient } from './k8s.js';
 import { findProjectRoot } from './config.js';
+import { stringifyYaml } from './yaml.js';
 import {
   processManager,
   type CommandWaitResult,
@@ -467,7 +469,7 @@ export function assertLoaderUrl(url: string): void {
  * not the requested rate.
  *
  * All variable data reaches the pod as environment variables (see
- * `buildLoaderEnv`), never as shell code — so a workload name, a
+ * `buildLoaderPodManifest`), never as shell code — so a workload name, a
  * namespace, or a load parameter carrying shell metacharacters cannot
  * inject commands, and the script is identical for every run. This
  * shape is deliberate: building the script by interpolation was
@@ -492,7 +494,7 @@ const LOADER_SCRIPT =
 /**
  * Validate the loader inputs and return the loader script. The
  * script itself is the constant `LOADER_SCRIPT` — the config and url
- * are validated here (and again in `buildLoaderEnv`) but never
+ * are validated here (and again in `loaderEnvVars`) but never
  * interpolated into shell code, so no caller value can become a
  * command. Throws on any invalid input.
  */
@@ -503,23 +505,67 @@ export function buildLoaderScript(config: SyntheticLoadConfig, url: string): str
 }
 
 /**
- * The pod environment for the loader run, as `kubectl run --env`
- * flags. Values travel as separate argv tokens (never as shell code):
+ * The pod environment for the loader run, as name/value pairs.
+ * Values travel as Pod-manifest fields (see
+ * `buildLoaderPodManifest`), never as shell code or kubectl argv:
  * the URL, the worker count, the duration, the per-worker sleep
  * (seconds, 3 decimals), and the pattern. Validates the same way as
  * `buildLoaderScript`.
  */
-export function buildLoaderEnv(config: SyntheticLoadConfig, url: string): string[] {
+export function loaderEnvVars(
+  config: SyntheticLoadConfig,
+  url: string
+): Array<{ name: string; value: string }> {
   validateLoadConfig(config);
   assertLoaderUrl(url);
   const interval = Math.max(0.001, config.virtualUsers / config.targetRps).toFixed(3);
   return [
-    `--env=VOW_URL=${url}`,
-    `--env=VOW_VU=${config.virtualUsers}`,
-    `--env=VOW_DURATION=${config.durationSeconds}`,
-    `--env=VOW_INTERVAL=${interval}`,
-    `--env=VOW_PATTERN=${config.pattern}`,
+    { name: 'VOW_URL', value: url },
+    { name: 'VOW_VU', value: String(config.virtualUsers) },
+    { name: 'VOW_DURATION', value: String(config.durationSeconds) },
+    { name: 'VOW_INTERVAL', value: interval },
+    { name: 'VOW_PATTERN', value: config.pattern },
   ];
+}
+
+/**
+ * The loader pod as a Pod manifest (YAML string) for
+ * `kubectl apply -f -` over stdin — the `kubectl run --restart=Never`
+ * equivalent as a bare Pod: one `loader` container on the curl image,
+ * running the constant `LOADER_SCRIPT` via `sh -c`, with the load
+ * parameters as env fields.
+ *
+ * The manifest is built as an object and serialised — the URL, the
+ * numerics and the pattern never appear in kubectl argv, so no
+ * request-derived value can reach a shell command (CodeQL CWE-78:
+ * the old `kubectl run --env` form carried the validated numerics as
+ * argv tokens, which the analyser could not prove safe). The
+ * namespace is DNS-validated here, like the URL.
+ */
+export function buildLoaderPodManifest(
+  config: SyntheticLoadConfig,
+  url: string,
+  podName: string,
+  namespace: string
+): string {
+  const env = loaderEnvVars(config, url);
+  assertDnsSubdomainName(namespace, 'namespace');
+  return stringifyYaml({
+    apiVersion: 'v1',
+    kind: 'Pod',
+    metadata: { name: podName, namespace },
+    spec: {
+      restartPolicy: 'Never',
+      containers: [
+        {
+          name: 'loader',
+          image: KEDA_LOADER_IMAGE,
+          command: ['sh', '-c', LOADER_SCRIPT],
+          env,
+        },
+      ],
+    },
+  });
 }
 
 interface LoaderSummary {
@@ -670,28 +716,17 @@ export async function executeSyntheticLoad(
   }
 
   const podName = `vow-keda-load-${Math.random().toString(36).slice(2, 10)}`;
-  const script = buildLoaderScript(config, url);
-  const envArgs = buildLoaderEnv(config, url);
+  // The pod is created from a manifest over stdin (never `kubectl
+  // run` argv): the load parameters travel as env fields, so no
+  // request-derived value reaches a shell command (CodeQL CWE-78).
+  const manifest = buildLoaderPodManifest(config, url, podName, target.namespace);
   let podCreated = false;
   try {
-    const createRes = await run(
-      'kubectl',
-      [
-        'run',
-        podName,
-        `--image=${KEDA_LOADER_IMAGE}`,
-        '--restart=Never',
-        ...envArgs,
-        '-n',
-        target.namespace,
-        '--',
-        'sh',
-        '-c',
-        script,
-      ],
-      { cwd: projectRoot }
-    );
-    assertKubectlSuccess(createRes, `kubectl run ${podName}`);
+    const createRes = await run('kubectl', ['apply', '-f', '-'], {
+      cwd: projectRoot,
+      input: manifest,
+    });
+    assertKubectlSuccess(createRes, `kubectl apply loader pod ${podName}`);
     podCreated = true;
 
     // Poll the loader pod to completion, sampling the target's

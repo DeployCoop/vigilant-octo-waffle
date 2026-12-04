@@ -775,12 +775,19 @@ export async function enforceStrictMtls(
 
   // Verify by re-reading the policy back: success is only reported
   // when the cluster actually holds the auth-required policy.
+  // The re-read lists clusterwide policies and filters in TS: the
+  // policy name is built from the request namespace, so it must never
+  // appear in kubectl argv (CodeQL CWE-78) — the name is a lookup
+  // key over the listed items, not a command argument.
   const policyName = `strict-mtls-${namespace}`;
-  const readBack = await kubectlGetJson(
-    ['get', 'ciliumclusterwidenetworkpolicy', policyName, '-o', 'json'],
+  const policiesJson = await kubectlGetJson(
+    ['get', 'ciliumclusterwidenetworkpolicies', '-o', 'json'],
     run,
-    projectRoot
+    projectRoot,
+    { allowNotFound: true }
   );
+  const readBack =
+    itemsOf(policiesJson).find((item) => metaOf(item).name === policyName) ?? null;
   if (!policyRequiresAuth(readBack)) {
     throw new Error(
       `Strict-mTLS policy ${policyName} was applied but the re-read policy does not require authentication; enforcement is unverified.`

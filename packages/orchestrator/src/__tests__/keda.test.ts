@@ -19,15 +19,17 @@ import { validateCommand } from '../executor.js';
 import {
   assertDnsSubdomainName,
   assertLoaderUrl,
-  buildLoaderEnv,
+  buildLoaderPodManifest,
   buildLoaderScript,
   executeSyntheticLoad,
   listScaledObjects,
+  loaderEnvVars,
   KEDA_LOADER_IMAGE,
   KEDA_NOT_INSTALLED_MESSAGE,
   type KedaDeps,
   type SyntheticLoadConfig,
 } from '../keda.js';
+import { parseYaml } from '../yaml.js';
 import { ClusterUnavailableError } from '../errors.js';
 import type { CommandWaitResult } from '../executor.js';
 
@@ -99,19 +101,20 @@ interface Stub {
   deps: KedaDeps;
   calls: string[][];
   sleepCalls: number[];
-  runCalls: string[][];
+  /** Manifest YAML passed to `kubectl apply -f -` for the loader pod. */
+  applyInputs: string[];
 }
 
 function stubKeda(opts: StubOptions = {}): Stub {
   const calls: string[][] = [];
   const sleepCalls: number[] = [];
-  const runCalls: string[][] = [];
+  const applyInputs: string[] = [];
   const replicas = opts.replicas ?? [1];
   let replicaIdx = 0;
   const nextReplica = (): number => replicas[Math.min(replicaIdx++, replicas.length - 1)] ?? 1;
   const items = opts.scaledObjects ?? [scaledObjectFixture()];
 
-  const run: NonNullable<KedaDeps['run']> = async (command, args) => {
+  const run: NonNullable<KedaDeps['run']> = async (command, args, options) => {
     calls.push([command, ...args]);
     if (command === 'kubectl' && args[0] === 'get' && args[1] === 'crd') {
       if (opts.crdMissing) {
@@ -143,9 +146,9 @@ function stubKeda(opts: StubOptions = {}): Stub {
       }
       return result(JSON.stringify(opts.service ?? { spec: { ports: [{ port: 80 }] } }));
     }
-    if (command === 'kubectl' && args[0] === 'run') {
-      runCalls.push([...args]);
-      return result(`pod/${args[1]} created`);
+    if (command === 'kubectl' && args[0] === 'apply') {
+      applyInputs.push((options as { input?: unknown }).input as string);
+      return result('pod/vow-keda-load created');
     }
     if (command === 'kubectl' && args[0] === 'get' && args[1] === 'pod') {
       if (opts.podDisappears) {
@@ -173,7 +176,7 @@ function stubKeda(opts: StubOptions = {}): Stub {
     },
     calls,
     sleepCalls,
-    runCalls,
+    applyInputs,
   };
 }
 
@@ -327,7 +330,7 @@ describe('executeSyntheticLoad', () => {
     const stub = stubKeda();
     const deps: KedaDeps = { ...stub.deps, probeCluster: async () => false };
     await assert.rejects(executeSyntheticLoad(BASE_CONFIG, deps), ClusterUnavailableError);
-    assert.deepEqual(stub.runCalls, []);
+    assert.deepEqual(stub.applyInputs, []);
   });
 
   it('throws "KEDA not installed" when the CRD is absent', async () => {
@@ -346,7 +349,7 @@ describe('executeSyntheticLoad', () => {
       stub.deps
     );
     assert.equal(result, null);
-    assert.deepEqual(stub.runCalls, []);
+    assert.deepEqual(stub.applyInputs, []);
   });
 
   it('runs the loader pod and reports measured counts, latencies and observed scaling', async () => {
@@ -375,24 +378,41 @@ describe('executeSyntheticLoad', () => {
       [1, 2, 3, 4, 5]
     );
 
-    // The loader pod was a real kubectl run with the curl image, the
-    // target Service URL and the load parameters as pod environment
-    // variables; the script itself is a constant that reads $VOW_*.
-    assert.equal(stub.runCalls.length, 1);
-    const runArgs = stub.runCalls[0];
-    assert.equal(runArgs[0], 'run');
-    assert.match(runArgs[1], /^vow-keda-load-/);
-    assert.ok(runArgs.includes(`--image=${KEDA_LOADER_IMAGE}`));
-    assert.ok(runArgs.includes('--restart=Never'));
-    assert.ok(runArgs.includes('--env=VOW_URL=http://nextcloud-worker.nextcloud.svc.cluster.local:80/'));
-    assert.ok(runArgs.includes('--env=VOW_VU=25'));
-    assert.ok(runArgs.includes('--env=VOW_DURATION=5'));
-    assert.ok(runArgs.includes('--env=VOW_PATTERN=SPIKE'));
-    const script = runArgs[runArgs.length - 1];
+    // The loader pod was created from a Pod manifest over stdin, with
+    // the curl image, the target Service URL and the load parameters
+    // as pod environment fields; the script itself is a constant that
+    // reads $VOW_*.
+    assert.equal(stub.applyInputs.length, 1);
+    const pod = parseYaml<Record<string, unknown>>(stub.applyInputs[0]);
+    assert.equal(pod.kind, 'Pod');
+    assert.equal(pod.apiVersion, 'v1');
+    const metadata = pod.metadata as Record<string, unknown>;
+    assert.match(metadata.name as string, /^vow-keda-load-/);
+    assert.equal(metadata.namespace, 'nextcloud');
+    const spec = pod.spec as Record<string, unknown>;
+    assert.equal(spec.restartPolicy, 'Never');
+    const containers = spec.containers as Array<Record<string, unknown>>;
+    assert.equal(containers.length, 1);
+    assert.equal(containers[0].name, 'loader');
+    assert.equal(containers[0].image, KEDA_LOADER_IMAGE);
+    const command = containers[0].command as string[];
+    assert.deepEqual(command.slice(0, 2), ['sh', '-c']);
+    const script = command[2];
     assert.match(script, /"\$VOW_URL"/);
     assert.match(script, /\$i -le \$VOW_VU/);
     assert.match(script, /VOW_KEDA_SUMMARY/);
     assert.ok(!script.includes('\n'));
+    assert.deepEqual(containers[0].env, [
+      { name: 'VOW_URL', value: 'http://nextcloud-worker.nextcloud.svc.cluster.local:80/' },
+      { name: 'VOW_VU', value: '25' },
+      { name: 'VOW_DURATION', value: '5' },
+      { name: 'VOW_INTERVAL', value: '0.100' },
+      { name: 'VOW_PATTERN', value: 'SPIKE' },
+    ]);
+    // The apply call itself carried no values in argv.
+    assert.ok(
+      stub.calls.some((c) => c[0] === 'kubectl' && c[1] === 'apply' && c[2] === '-f' && c[3] === '-')
+    );
     // The ephemeral pod was deleted afterwards.
     assert.ok(stub.calls.some((c) => c[0] === 'kubectl' && c[1] === 'delete' && c[2] === 'pod'));
   });
@@ -428,7 +448,7 @@ describe('executeSyntheticLoad', () => {
       executeSyntheticLoad(BASE_CONFIG, stub.deps),
       /No Service named "nextcloud-worker"/
     );
-    assert.deepEqual(stub.runCalls, []);
+    assert.deepEqual(stub.applyInputs, []);
   });
 
   it('fails when the loader pod fails, and still deletes the pod', async () => {
@@ -488,12 +508,19 @@ describe('executeSyntheticLoad', () => {
     );
     assert.ok(result);
     assert.equal(result.initialReplicas, 1);
-    const runArgs = stub.runCalls[0];
+    assert.equal(stub.applyInputs.length, 1);
+    const pod = parseYaml<Record<string, unknown>>(stub.applyInputs[0]);
+    const spec = pod.spec as Record<string, unknown>;
+    const containers = spec.containers as Array<Record<string, unknown>>;
+    const env = containers[0].env as Array<Record<string, unknown>>;
     assert.ok(
-      runArgs.includes('--env=VOW_URL=http://postgres-read-replica.postgres.svc.cluster.local:5432/')
+      env.some(
+        (e) => e.name === 'VOW_URL' && e.value === 'http://postgres-read-replica.postgres.svc.cluster.local:5432/'
+      )
     );
-    const script = runArgs[runArgs.length - 1];
-    assert.match(script, /"\$VOW_URL"/);
+    const command = containers[0].command as string[];
+    assert.deepEqual(command.slice(0, 2), ['sh', '-c']);
+    assert.match(command[2], /"\$VOW_URL"/);
     assert.ok(stub.calls.some((c) => c.join(' ').includes('get statefulset postgres-read-replica')));
   });
 
@@ -527,7 +554,7 @@ describe('buildLoaderScript', () => {
       'http://y.other.svc.cluster.local:8080/'
     );
     // The script is identical for every run: values travel as pod
-    // environment variables (see buildLoaderEnv), never as shell code.
+    // environment variables (see buildLoaderPodManifest), never as shell code.
     assert.equal(a, b);
     assert.ok(!a.includes('\n'));
     assert.match(a, /\$i -le \$VOW_VU/);
@@ -542,19 +569,56 @@ describe('buildLoaderScript', () => {
     assert.match(a, /if \[ "\$VOW_PATTERN" = SPIKE \]; then e=\$\(\(s\+2\*VOW_DURATION\/3\)\)/);
   });
 
-  it('buildLoaderEnv carries the concrete values as --env flags', () => {
-    const env = buildLoaderEnv(
+  it('loaderEnvVars carries the concrete values as name/value pairs', () => {
+    const env = loaderEnvVars(
       { targetWorkload: 'x', virtualUsers: 25, durationSeconds: 15, targetRps: 250, pattern: 'CONSTANT' },
       VALID_URL
     );
     // 25 workers / 250 rps = 0.100 s between requests per worker.
     assert.deepEqual(env, [
-      `--env=VOW_URL=${VALID_URL}`,
-      '--env=VOW_VU=25',
-      '--env=VOW_DURATION=15',
-      '--env=VOW_INTERVAL=0.100',
-      '--env=VOW_PATTERN=CONSTANT',
+      { name: 'VOW_URL', value: VALID_URL },
+      { name: 'VOW_VU', value: '25' },
+      { name: 'VOW_DURATION', value: '15' },
+      { name: 'VOW_INTERVAL', value: '0.100' },
+      { name: 'VOW_PATTERN', value: 'CONSTANT' },
     ]);
+  });
+
+  it('buildLoaderPodManifest carries the env as Pod fields and nothing in argv', () => {
+    const manifest = buildLoaderPodManifest(
+      { targetWorkload: 'x', virtualUsers: 25, durationSeconds: 15, targetRps: 250, pattern: 'CONSTANT' },
+      VALID_URL,
+      'vow-keda-load-abc',
+      'nextcloud'
+    );
+    const pod = parseYaml<Record<string, unknown>>(manifest);
+    assert.equal(pod.kind, 'Pod');
+    assert.deepEqual(pod.metadata, { name: 'vow-keda-load-abc', namespace: 'nextcloud' });
+    const spec = pod.spec as Record<string, unknown>;
+    assert.equal(spec.restartPolicy, 'Never');
+    const containers = spec.containers as Array<Record<string, unknown>>;
+    assert.equal(containers.length, 1);
+    assert.equal(containers[0].image, KEDA_LOADER_IMAGE);
+    assert.deepEqual((containers[0].command as string[]).slice(0, 2), ['sh', '-c']);
+    assert.equal((containers[0].command as string[])[2], buildLoaderScript(
+      { targetWorkload: 'x', virtualUsers: 25, durationSeconds: 15, targetRps: 250, pattern: 'CONSTANT' },
+      VALID_URL
+    ));
+    assert.deepEqual(containers[0].env, loaderEnvVars(
+      { targetWorkload: 'x', virtualUsers: 25, durationSeconds: 15, targetRps: 250, pattern: 'CONSTANT' },
+      VALID_URL
+    ));
+    // A hostile namespace fails before any manifest is built.
+    assert.throws(
+      () =>
+        buildLoaderPodManifest(
+          { targetWorkload: 'x', virtualUsers: 1, durationSeconds: 5, targetRps: 1, pattern: 'CONSTANT' },
+          VALID_URL,
+          'vow-keda-load-abc',
+          'ns";id;#'
+        ),
+      /DNS-1123/
+    );
   });
 
   it('rejects a URL carrying shell metacharacters', () => {
@@ -575,7 +639,11 @@ describe('buildLoaderScript', () => {
       'http://X.default.svc.cluster.local:80/',
     ]) {
       assert.throws(() => buildLoaderScript(cfg, bad), /loader target URL/);
-      assert.throws(() => buildLoaderEnv(cfg, bad), /loader target URL/);
+      assert.throws(() => loaderEnvVars(cfg, bad), /loader target URL/);
+      assert.throws(
+        () => buildLoaderPodManifest(cfg, bad, 'vow-keda-load-abc', 'default'),
+        /loader target URL/
+      );
     }
   });
 
@@ -628,7 +696,7 @@ describe('executeSyntheticLoad shell-injection guards', () => {
     // The list calls already happened, but nothing after the target
     // lookup used the name: no Service lookup, no loader pod.
     assert.ok(!stub.calls.some((c) => c[1] === 'svc'));
-    assert.ok(!stub.calls.some((c) => c[1] === 'run'));
+    assert.ok(!stub.calls.some((c) => c[1] === 'apply'));
   });
 });
 
@@ -639,26 +707,7 @@ describe('kubectl argv policy for the keda studio', () => {
       ['kubectl', ['get', 'scaledobjects', '-A', '-o', 'json']],
       ['kubectl', ['get', 'deployment', 'nextcloud-worker', '-n', 'nextcloud', '-o', 'json']],
       ['kubectl', ['get', 'svc', 'nextcloud-worker', '-n', 'nextcloud', '-o', 'json']],
-      [
-        'kubectl',
-        [
-          'run',
-          'vow-keda-load-abc123',
-          `--image=${KEDA_LOADER_IMAGE}`,
-          '--restart=Never',
-          '--env=VOW_URL=http://x.nextcloud.svc.cluster.local:80/',
-          '--env=VOW_VU=25',
-          '--env=VOW_DURATION=5',
-          '--env=VOW_INTERVAL=0.100',
-          '--env=VOW_PATTERN=SPIKE',
-          '-n',
-          'nextcloud',
-          '--',
-          'sh',
-          '-c',
-          'echo hi',
-        ],
-      ],
+      ['kubectl', ['apply', '-f', '-']],
       ['kubectl', ['get', 'pod', 'vow-keda-load-abc123', '-n', 'nextcloud', '-o', 'json']],
       ['kubectl', ['logs', 'vow-keda-load-abc123', '-n', 'nextcloud']],
       ['kubectl', ['delete', 'pod', 'vow-keda-load-abc123', '-n', 'nextcloud', '--wait=false']],

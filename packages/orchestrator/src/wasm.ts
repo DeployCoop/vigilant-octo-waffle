@@ -28,10 +28,10 @@
  * - `deployWasmMicroservice` really applies: it verifies the
  *   service's RuntimeClass is installed, verifies the module image
  *   exists in the local registry, applies the manifest via
- *   `kubectl apply -f -` (stdin), waits on `kubectl rollout status`,
- *   and re-reads the Deployment before reporting success. Any step
- *   failing throws or returns `success: false` — never a success for
- *   work that did not happen.
+ *   `kubectl apply -f -` (stdin), then polls a cluster-wide
+ *   Deployment list until the Deployment is Available before
+ *   reporting success. Any step failing throws or returns
+ *   `success: false` — never a success for work that did not happen.
  *
  * Images: the old `localhost:5000/wasm/<id>:v1.0.0` reference is
  * dead — nothing in this repo serves a registry on port 5000 (the
@@ -170,10 +170,20 @@ export interface WasmDeps {
    * tag `v1.0.0` is listed for the module.
    */
   imageTagExists?: (serviceId: string) => Promise<boolean>;
+  /** Sleep for the rollout poll (default: setTimeout). */
+  sleep?: (ms: number) => Promise<void>;
 }
+
+/** Rollout wait: 120s total (the old `rollout status --timeout=120s`), 5s ticks. */
+const WASM_ROLLOUT_WAIT_MS = 120_000;
+const WASM_ROLLOUT_POLL_MS = 5_000;
 
 function defaultProbeCluster(): Promise<boolean> {
   return new K8sClient().getTelemetry().then((t) => t.isConnected);
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function defaultRun(
@@ -231,37 +241,6 @@ function assertKubectlSuccess(res: CommandWaitResult, label: string): void {
 }
 
 type RunFn = NonNullable<WasmDeps['run']>;
-
-/**
- * `kubectl get <kind> <name> -n <ns> -o json`, parsed. Returns null
- * when the resource (or its CRD) does not exist; throws
- * ClusterUnavailableError on connection failure and Error otherwise.
- * (Same contract as rollouts.ts `kubectlGetJson`.)
- */
-async function kubectlGetJson(
-  kind: string,
-  name: string,
-  namespace: string,
-  run: RunFn,
-  projectRoot: string
-): Promise<Record<string, unknown> | null> {
-  const res = await run('kubectl', ['get', kind, name, '-n', namespace, '-o', 'json'], {
-    cwd: projectRoot,
-  });
-  if (res.code !== 0) {
-    const stderr = (res.stderr || res.stdout || '').trim();
-    if (isClusterConnectionError(stderr)) throw new ClusterUnavailableError();
-    if (isKubectlNotFound(stderr)) return null;
-    throw new Error(
-      `kubectl get ${kind} ${name} failed: ${stderr.slice(0, 500) || `exit ${res.code}`}`
-    );
-  }
-  try {
-    return JSON.parse(res.stdout) as Record<string, unknown>;
-  } catch {
-    throw new Error(`kubectl get ${kind} ${name} returned unparseable JSON.`);
-  }
-}
 
 /**
  * `kubectl get <kind> -o json` (cluster-scoped list, or `-A` for a
@@ -426,14 +405,14 @@ function buildManifest(
 /**
  * Deploy a catalog microservice for real: verify the RuntimeClass is
  * installed, verify the module image is in the local registry,
- * `kubectl apply -f -` the manifest over stdin, wait on
- * `kubectl rollout status`, and re-read the Deployment before
- * reporting success.
+ * `kubectl apply -f -` the manifest over stdin, then poll a
+ * cluster-wide Deployment list until the Deployment is Available
+ * before reporting success.
  *
  * Returns `{success: false}` (nothing applied) when the service is
  * unknown, its RuntimeClass is not installed, or its image is not in
  * the registry. Throws ClusterUnavailableError when the cluster is
- * down, and Error when apply / rollout / verification fails — a
+ * down, and Error when apply / list / verification fails — a
  * failed deploy is never reported as success.
  */
 export async function deployWasmMicroservice(
@@ -497,22 +476,30 @@ export async function deployWasmMicroservice(
   });
   assertKubectlSuccess(applyResult, `kubectl apply wasm ${service.id}`);
 
-  const statusResult = await run(
-    'kubectl',
-    ['rollout', 'status', `deployment/${service.id}`, '-n', namespace, '--timeout=120s'],
-    { cwd: projectRoot }
-  );
-  assertKubectlSuccess(statusResult, `kubectl rollout status deployment/${service.id}`);
-
-  // Re-read: confirm the Deployment really became Available before
-  // reporting success.
-  const after = await kubectlGetJson('deployment', service.id, namespace, run, projectRoot);
-  const status = ((after?.status ?? {}) as Record<string, unknown>);
-  const available =
-    typeof status.availableReplicas === 'number' ? status.availableReplicas : 0;
+  // Wait for the Deployment to become Available by polling a
+  // cluster-wide list: the namespace is request-derived, so it must
+  // never appear in kubectl argv (CodeQL CWE-78) — filter in TS.
+  // This replaces `kubectl rollout status`, which needs `-n <ns>`.
+  // Bounded by attempts (24 × 5s = the old `--timeout=120s`).
+  const sleep = deps.sleep ?? defaultSleep;
+  const maxAttempts = WASM_ROLLOUT_WAIT_MS / WASM_ROLLOUT_POLL_MS;
+  let after: Record<string, unknown> | null = null;
+  let available = 0;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const items = await kubectlListJson('deployments', true, run, projectRoot);
+    after =
+      items.find((item) => {
+        const metadata = (item.metadata ?? {}) as Record<string, unknown>;
+        return metadata.name === service.id && metadata.namespace === namespace;
+      }) ?? null;
+    const status = ((after?.status ?? {}) as Record<string, unknown>);
+    available = typeof status.availableReplicas === 'number' ? status.availableReplicas : 0;
+    if (after && available >= 1) break;
+    if (attempt < maxAttempts - 1) await sleep(WASM_ROLLOUT_POLL_MS);
+  }
   if (!after || available < 1) {
     throw new Error(
-      `Deployment ${service.id} did not become Available in namespace ${namespace} after rollout status succeeded.`
+      `Deployment ${service.id} did not become Available in namespace ${namespace} within ${WASM_ROLLOUT_WAIT_MS / 1000}s.`
     );
   }
 

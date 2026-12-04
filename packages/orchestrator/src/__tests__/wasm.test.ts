@@ -7,8 +7,9 @@
  * live `kubectl get runtimeclasses` listing, catalog status comes
  * from live Deployment reads, and deploy verifies the RuntimeClass,
  * verifies the module image is in the local registry, applies via
- * `kubectl apply -f -`, waits on `rollout status`, and re-reads the
- * Deployment before reporting success — or reports failure. No-cluster
+ * `kubectl apply -f -`, then polls a cluster-wide Deployment list
+ * until the Deployment is Available before reporting success — or
+ * reports failure. No-cluster
  * is ClusterUnavailableError, never a fabricated record. No test
  * asserts on a fabricated value: every number/name asserted here is
  * either a stub input or derived from one.
@@ -61,14 +62,9 @@ const RUNTIMECLASSES_JSON = JSON.stringify({
 
 const DEPLOYMENTS_JSON = JSON.stringify({
   items: [
-    { metadata: { name: 'wasm-rust-kv' }, status: { availableReplicas: 1 } },
-    { metadata: { name: 'wasm-go-resizer' }, status: { availableReplicas: 0 } },
+    { metadata: { name: 'wasm-rust-kv', namespace: 'default' }, status: { availableReplicas: 1 } },
+    { metadata: { name: 'wasm-go-resizer', namespace: 'default' }, status: { availableReplicas: 0 } },
   ],
-});
-
-const DEPLOYMENT_READY_JSON = JSON.stringify({
-  metadata: { name: 'wasm-rust-kv' },
-  status: { availableReplicas: 1 },
 });
 
 /** Deps for a cluster that is up, with RuntimeClasses installed. */
@@ -98,11 +94,8 @@ function deploySuccessStub(): { calls: RunCall[]; run: NonNullable<WasmDeps['run
     if (call.args[0] === 'apply') {
       return okResult('deployment.apps/wasm-rust-kv created\nservice/wasm-rust-kv created');
     }
-    if (call.args[0] === 'rollout' && call.args[1] === 'status') {
-      return okResult('deployment "wasm-rust-kv" successfully rolled out');
-    }
-    if (call.args[0] === 'get' && call.args[1] === 'deployment') {
-      return okResult(DEPLOYMENT_READY_JSON);
+    if (call.args[0] === 'get' && call.args[1] === 'deployments') {
+      return okResult(DEPLOYMENTS_JSON);
     }
     return failResult(`unexpected call: ${call.args.join(' ')}`);
   });
@@ -260,7 +253,7 @@ describe('deployWasmMicroservice', () => {
     assert.equal(calls.some((c) => c.args[0] === 'apply'), false);
   });
 
-  it('applies via stdin, waits on rollout status, and verifies by re-read', async () => {
+  it('applies via stdin, then polls the Deployment list until Available', async () => {
     const { calls, run } = deploySuccessStub();
     const result = await deployWasmMicroservice(
       'wasm-rust-kv',
@@ -276,24 +269,101 @@ describe('deployWasmMicroservice', () => {
     assert.equal(typeof apply.input, 'string');
     assert.equal(apply.input, result.manifest);
 
-    const rollout = calls.find((c) => c.args[0] === 'rollout');
-    assert.deepEqual(
-      [rollout?.command, ...(rollout?.args ?? [])],
-      ['kubectl', 'rollout', 'status', 'deployment/wasm-rust-kv', '-n', 'default', '--timeout=120s']
-    );
+    // No `rollout status` and no namespaced `get deployment`: the
+    // readiness check is a cluster-wide list, filtered in TS — the
+    // request namespace never appears in kubectl argv.
+    assert.equal(calls.some((c) => c.args[0] === 'rollout'), false);
+    assert.equal(calls.some((c) => c.args[0] === 'get' && c.args[1] === 'deployment'), false);
+    const lists = calls.filter((c) => c.args[0] === 'get' && c.args[1] === 'deployments');
+    assert.ok(lists.length >= 1);
+    for (const list of lists) {
+      assert.deepEqual([list.command, ...list.args], ['kubectl', 'get', 'deployments', '-o', 'json', '-A']);
+    }
+  });
 
-    const reread = calls.filter((c) => c.args[0] === 'get' && c.args[1] === 'deployment');
-    assert.equal(reread.length, 1);
-    assert.deepEqual([reread[0].command, ...reread[0].args], [
-      'kubectl',
-      'get',
-      'deployment',
+  it('waits when the Deployment is not yet Available, then succeeds', async () => {
+    const sleepCalls: number[] = [];
+    let listCalls = 0;
+    const { run } = stubRun((call) => {
+      if (call.args[0] === 'get' && call.args[1] === 'runtimeclasses') {
+        return okResult(RUNTIMECLASSES_JSON);
+      }
+      if (call.args[0] === 'apply') {
+        return okResult('deployment.apps/wasm-rust-kv created\nservice/wasm-rust-kv created');
+      }
+      if (call.args[0] === 'get' && call.args[1] === 'deployments') {
+        listCalls++;
+        // First poll: still rolling out. Second poll: Available.
+        const ready = listCalls >= 2;
+        return okResult(
+          JSON.stringify({
+            items: [
+              {
+                metadata: { name: 'wasm-rust-kv', namespace: 'default' },
+                status: { availableReplicas: ready ? 1 : 0 },
+              },
+            ],
+          })
+        );
+      }
+      return failResult(`unexpected call: ${call.args.join(' ')}`);
+    });
+    const result = await deployWasmMicroservice(
       'wasm-rust-kv',
-      '-n',
       'default',
-      '-o',
-      'json',
-    ]);
+      clusterUp({
+        run,
+        imageTagExists: async () => true,
+        sleep: async (ms) => {
+          sleepCalls.push(ms);
+        },
+      })
+    );
+    assert.equal(result.success, true);
+    assert.equal(listCalls, 2);
+    assert.deepEqual(sleepCalls, [5000]);
+  });
+
+  it('fails after the bounded poll when the Deployment never becomes Available', async () => {
+    const sleepCalls: number[] = [];
+    const { run } = stubRun((call) => {
+      if (call.args[0] === 'get' && call.args[1] === 'runtimeclasses') {
+        return okResult(RUNTIMECLASSES_JSON);
+      }
+      if (call.args[0] === 'apply') {
+        return okResult('deployment.apps/wasm-rust-kv created\nservice/wasm-rust-kv created');
+      }
+      if (call.args[0] === 'get' && call.args[1] === 'deployments') {
+        return okResult(
+          JSON.stringify({
+            items: [
+              {
+                metadata: { name: 'wasm-rust-kv', namespace: 'default' },
+                status: { availableReplicas: 0 },
+              },
+            ],
+          })
+        );
+      }
+      return failResult(`unexpected call: ${call.args.join(' ')}`);
+    });
+    await assert.rejects(
+      deployWasmMicroservice(
+        'wasm-rust-kv',
+        'default',
+        clusterUp({
+          run,
+          imageTagExists: async () => true,
+          sleep: async (ms) => {
+            sleepCalls.push(ms);
+          },
+        })
+      ),
+      /did not become Available in namespace default within 120s/
+    );
+    // 24 attempts (120s / 5s), sleeping between all but the last.
+    assert.equal(sleepCalls.length, 23);
+    assert.ok(sleepCalls.every((ms) => ms === 5000));
   });
 
   it('builds the manifest against the real local registry, not localhost:5000', async () => {
@@ -322,11 +392,24 @@ describe('deployWasmMicroservice', () => {
 
   it('a newline-bearing namespace cannot inject YAML fields', async () => {
     const evil = 'evil\ninjected-field: pwned';
-    const { run } = deploySuccessStub();
+    const { run } = stubRun((call) => {
+      if (call.args[1] === 'runtimeclasses') return okResult(RUNTIMECLASSES_JSON);
+      if (call.args[0] === 'apply') {
+        return okResult('deployment.apps/wasm-rust-kv created\nservice/wasm-rust-kv created');
+      }
+      if (call.args[0] === 'get' && call.args[1] === 'deployments') {
+        return okResult(
+          JSON.stringify({
+            items: [{ metadata: { name: 'wasm-rust-kv', namespace: evil }, status: { availableReplicas: 1 } }],
+          })
+        );
+      }
+      return failResult(`unexpected call: ${call.args.join(' ')}`);
+    });
     const result = await deployWasmMicroservice(
       'wasm-rust-kv',
       evil,
-      clusterUp({ run, imageTagExists: async () => true })
+      clusterUp({ run, imageTagExists: async () => true, sleep: async () => {} })
     );
     assert.equal(result.success, true);
     const docs = parseAllDocuments(result.manifest);
@@ -352,35 +435,12 @@ describe('deployWasmMicroservice', () => {
     );
   });
 
-  it('throws when rollout status fails instead of reporting success', async () => {
+  it('throws when the Deployment list read fails instead of reporting success', async () => {
     const { run } = stubRun((call) => {
       if (call.args[1] === 'runtimeclasses') return okResult(RUNTIMECLASSES_JSON);
       if (call.args[0] === 'apply') return okResult('deployment.apps/wasm-rust-kv created');
-      if (call.args[0] === 'rollout') return failResult('error: deployment "wasm-rust-kv" exceeded its progress deadline');
-      return failResult('unexpected call');
-    });
-    await assert.rejects(
-      deployWasmMicroservice(
-        'wasm-rust-kv',
-        'default',
-        clusterUp({ run, imageTagExists: async () => true })
-      ),
-      /kubectl rollout status/
-    );
-  });
-
-  it('throws when the Deployment never becomes Available after rollout status', async () => {
-    const { run } = stubRun((call) => {
-      if (call.args[1] === 'runtimeclasses') return okResult(RUNTIMECLASSES_JSON);
-      if (call.args[0] === 'apply') return okResult('deployment.apps/wasm-rust-kv created');
-      if (call.args[0] === 'rollout') return okResult('deployment "wasm-rust-kv" successfully rolled out');
-      if (call.args[0] === 'get' && call.args[1] === 'deployment') {
-        return okResult(
-          JSON.stringify({
-            metadata: { name: 'wasm-rust-kv' },
-            status: { availableReplicas: 0 },
-          })
-        );
+      if (call.args[0] === 'get' && call.args[1] === 'deployments') {
+        return failResult('error: the server doesn\'t have a resource type "deployments"');
       }
       return failResult('unexpected call');
     });
@@ -390,7 +450,7 @@ describe('deployWasmMicroservice', () => {
         'default',
         clusterUp({ run, imageTagExists: async () => true })
       ),
-      /did not become Available/
+      /kubectl get deployments failed/
     );
   });
 

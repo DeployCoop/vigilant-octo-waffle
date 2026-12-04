@@ -10,11 +10,12 @@ import type { CommandWaitResult } from '../executor.js';
 /**
  * Phase 2: a wasm deploy is a real cluster operation now, so the
  * manifest-shape tests run it against stubbed deps (cluster up,
- * RuntimeClass installed, image in the registry, apply + rollout +
- * re-read succeeding) instead of the old no-cluster fabricated
- * success.
+ * RuntimeClass installed, image in the registry, apply + list poll
+ * succeeding) instead of the old no-cluster fabricated success.
+ * The stub answers the readiness list with the Deployment Available
+ * in the namespace the test deploys to.
  */
-function wasmDeployDeps(): WasmDeps {
+function wasmDeployDeps(namespace: string): WasmDeps {
   const ok = (stdout = ''): CommandWaitResult => ({
     code: 0,
     status: 'completed',
@@ -32,12 +33,15 @@ function wasmDeployDeps(): WasmDeps {
       );
     }
     if (args[0] === 'apply') return ok('deployment.apps/wasm-rust-kv created');
-    if (args[0] === 'rollout') return ok('deployment "wasm-rust-kv" successfully rolled out');
-    if (args[0] === 'get' && args[1] === 'deployment') {
+    if (args[0] === 'get' && args[1] === 'deployments') {
       return ok(
         JSON.stringify({
-          metadata: { name: 'wasm-rust-kv' },
-          status: { availableReplicas: 1 },
+          items: [
+            {
+              metadata: { name: 'wasm-rust-kv', namespace },
+              status: { availableReplicas: 1 },
+            },
+          ],
         })
       );
     }
@@ -83,7 +87,7 @@ describe('manifests as objects (C6)', () => {
   });
 
   it('wasm: Deployment + Service manifests parse back as two documents', async () => {
-    const result = await deployWasmMicroservice('wasm-rust-kv', 'default', wasmDeployDeps());
+    const result = await deployWasmMicroservice('wasm-rust-kv', 'default', wasmDeployDeps('default'));
     assert.equal(result.success, true);
     const docs = parseAllDocuments(result.manifest);
     assert.equal(docs.length, 2);
@@ -100,7 +104,7 @@ describe('manifests as objects (C6)', () => {
 
   it('wasm: a newline-bearing namespace cannot inject YAML fields', async () => {
     const evil = 'evil\ninjected-field: pwned';
-    const result = await deployWasmMicroservice('wasm-rust-kv', evil, wasmDeployDeps());
+    const result = await deployWasmMicroservice('wasm-rust-kv', evil, wasmDeployDeps(evil));
     const docs = parseAllDocuments(result.manifest);
     for (const doc of docs) {
       assert.equal('injected-field' in doc, false);
