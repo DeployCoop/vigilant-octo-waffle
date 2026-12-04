@@ -61,6 +61,19 @@ spec:
             size: 20Gi
             finalizers:
               - kubernetes.io/pvc-protection
+          # Tempo is the cluster's tracing backend (argo/tempo). Grafana
+          # runs in the `monitoring` namespace while Tempo runs in
+          # ${THIS_NAMESPACE}, so the URL is the cross-namespace FQDN;
+          # port 3200 is Tempo's query API. Queried via Grafana — Tempo
+          # has no standalone UI.
+          additionalDataSources:
+            - name: Tempo
+              type: tempo
+              access: proxy
+              url: http://tempo-${THIS_NAMESPACE}.${THIS_NAMESPACE}.svc.cluster.local:3200
+              uid: tempo
+              editable: false
+              version: 1
         kubernetesServiceMonitors:
           enabled: true
         kubeApiServer:

@@ -1,0 +1,64 @@
+metadata:
+  name: tempo-${THIS_NAMESPACE}
+  namespace: argocd
+spec:
+  destination:
+    namespace: ${THIS_NAMESPACE}
+    server: https://kubernetes.default.svc
+  project: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - ServerSideApply=false
+  source:
+    # NOTE: the grafana.github.io copy of the `tempo` chart is marked
+    # deprecated and frozen at 1.24.4 (Tempo 2.9.0). Grafana moved the
+    # chart to grafana-community/helm-charts, with updates and support
+    # there after 2026-01-30 — this is the live continuation, verified
+    # against that repo's index.yaml. The 3.x chart is still the
+    # monolithic single-binary mode (no Kafka, local backend allowed
+    # single-node); the values shape below is unchanged from 1.24.4.
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: tempo
+    targetRevision: 3.2.1
+    helm:
+      values: |
+        # Tempo 3.2.1 (app 3.1.1), monolithic single-replica mode.
+        # Tempo has no standalone UI (tempoQuery stays off, the chart
+        # default); traces are queried through Grafana, which gets a
+        # Tempo datasource in the kube-prometheus-stack app.
+        tempo:
+          storage:
+            trace:
+              # Local filesystem backend — the chart default, and the
+              # right fit for this single-node local cluster: traces are
+              # short-retention telemetry (24h default), not durable
+              # data, and cluster storage is hostpath-backed local disk.
+              # The MinIO tenant that serves OpenCTI could back an S3
+              # backend, but that needs a dedicated bucket + credentials
+              # provisioned in the minio-tenant app — cross-app coupling
+              # for no benefit here. Revisit if Tempo ever needs
+              # multi-replica or longer retention.
+              backend: local
+              local:
+                path: /var/tempo/traces
+              wal:
+                path: /var/tempo/wal
+          receivers:
+            # Chart defaults, stated explicitly: this is the contract the
+            # OpenTelemetryCollector CR in init/opentelemetry-operator
+            # exports against (OTLP/gRPC on 4317).
+            otlp:
+              protocols:
+                grpc:
+                  endpoint: "0.0.0.0:4317"
+                http:
+                  endpoint: "0.0.0.0:4318"
+        persistence:
+          enabled: true
+          storageClassName: "${THIS_STORAGECLASS}"
+          accessModes:
+            - ReadWriteOnce
+          size: 10Gi

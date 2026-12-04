@@ -341,6 +341,20 @@ export const APP_CATALOG: AppDefinition[] = [
     estimatedMemoryMb: 256,
   },
   {
+    // No subdomain or port: Tempo has no standalone UI (tempoQuery is
+    // off); traces are collected by the OpenTelemetry Collector and
+    // queried through Grafana, which carries the Tempo datasource.
+    id: 'tempo',
+    name: 'Tempo',
+    category: 'Observability & Monitoring',
+    description: 'Distributed tracing backend; the OpenTelemetry Collector exports traces to it and Grafana queries it',
+    enablerVar: 'TEMPO_ENABLED',
+    argoPath: 'argo/tempo',
+    docsUrl: 'https://grafana.com/docs/tempo/latest/',
+    icon: 'Waypoints',
+    estimatedMemoryMb: 256,
+  },
+  {
     id: 'fluent-bit',
     name: 'Fluent Bit',
     category: 'Observability & Monitoring',
