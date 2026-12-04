@@ -32,11 +32,11 @@ interface PostmortemReport {
   id: string;
   incidentTitle: string;
   severity: 'SEV-1' | 'SEV-2' | 'SEV-3';
-  detectedAt: string;
-  resolvedAt: string;
-  durationMinutes: number;
+  detectedAt: string | null;
+  resolvedAt: string | null;
+  durationMinutes: number | null;
   affectedWorkloads: string[];
-  rootCause: string;
+  rootCause: string | null;
   timeline: IncidentEvent[];
   actionItems: PostmortemActionItem[];
   fullReportMarkdown: string;
@@ -94,7 +94,11 @@ export default function PostmortemPage() {
       if (!res.ok || data.error) throw new Error(apiErrorMessage(data));
       if (data.success) {
         setError(null);
-        fetchReports();
+        // Generated reports are derived on demand and not stored
+        // server-side, so a re-list would not include this one: keep
+        // the just-generated report in local state and select it.
+        setReports((prev) => [data.report, ...prev]);
+        setSelectedReport(data.report);
       } else {
         setError(apiErrorMessage(data, typeof data.message === 'string' ? data.message : 'Action failed'));
       }
@@ -131,7 +135,7 @@ export default function PostmortemPage() {
           <div>
             <h1 className="text-2xl font-bold text-slate-100">OctoPostmortem: AI SRE Incident Report Generator</h1>
             <p className="text-sm text-slate-400">
-              Blameless incident reconstruction, 5-Whys Root Cause Analysis, chronological timelines, and action item tracking
+              Timelines rebuilt from live cluster events; root causes are heuristics, never asserted facts. Generated reports are derived on demand and not stored.
             </p>
           </div>
         </div>
@@ -217,11 +221,11 @@ export default function PostmortemPage() {
                   >
                     {report.severity}
                   </span>
-                  <span className="text-[11px] text-slate-500 font-mono">{report.durationMinutes}m Outage</span>
+                  <span className="text-[11px] text-slate-500 font-mono">{report.durationMinutes === null ? 'duration unknown' : `${report.durationMinutes}m Outage`}</span>
                 </div>
 
                 <div className="font-semibold text-xs text-slate-200 line-clamp-1">{report.incidentTitle}</div>
-                <div className="text-[11px] text-slate-400 font-mono truncate">{report.rootCause}</div>
+                <div className="text-[11px] text-slate-400 font-mono truncate">{report.rootCause ?? 'No root cause determined'}</div>
               </div>
             );
           })}
@@ -242,6 +246,10 @@ export default function PostmortemPage() {
                   <div className="text-xs text-slate-400 mt-1 font-mono">
                     Impacted: {selectedReport.affectedWorkloads.join(', ')}
                   </div>
+                  <div className="text-xs text-slate-500 mt-1 font-mono">
+                    Detected: {selectedReport.detectedAt ?? '—'} · Resolved: {selectedReport.resolvedAt ?? 'not observed'} · Duration:{' '}
+                    {selectedReport.durationMinutes === null ? 'not measured' : `${selectedReport.durationMinutes}m`}
+                  </div>
                 </div>
 
                 <button
@@ -251,6 +259,29 @@ export default function PostmortemPage() {
                   {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copied ? 'Copied Markdown' : 'Copy Report'}</span>
                 </button>
+              </div>
+
+              {/* Draft banner: no telemetry attached */}
+              {!selectedReport.rootCause && selectedReport.timeline.length === 0 && (
+                <div className="px-4 py-3 bg-amber-950/50 border border-amber-800 rounded text-amber-300 text-xs">
+                  Draft — no telemetry attached. This skeleton was generated without cluster events or pod logs; no root cause is stated and no timeline is asserted.
+                </div>
+              )}
+
+              {/* Root Cause (heuristic) */}
+              <div className="space-y-3">
+                <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Root Cause (heuristic)</span>
+                </div>
+                <p className="text-xs text-slate-300 p-3 bg-slate-950/70 rounded-xl border border-slate-800/80">
+                  {selectedReport.rootCause ?? 'No root cause determined — no telemetry attached to this report.'}
+                </p>
+                {selectedReport.rootCause && (
+                  <p className="text-[11px] text-slate-500">
+                    Heuristic, or quoted from the recorded event — see the report text. Not a confirmed diagnosis.
+                  </p>
+                )}
               </div>
 
               {/* Chronological Incident Timeline */}
