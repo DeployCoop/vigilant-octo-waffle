@@ -1,0 +1,42 @@
+# Keycloak SSO & Auth — availability SLO (30d).
+#
+# SLI (events): share of keycloak pods Ready, from kube-state-metrics
+# (scraped by the main KPS Prometheus 93.11.0; kube-state-metrics
+# ServiceMonitor is part of the KPS chart). The query is an
+# avg_over_time over sloth's {{.window}} so every burn-rate window is a
+# real time-weighted ratio, not a snapshot.
+#
+#   error = not-Ready pods / total pods, per window.
+#
+# `pod!~".*-cron-.*"` excludes short-lived CronJob pods (a Succeeded
+# pod reports Ready=false forever, which would poison the ratio).
+# Keycloak runs no CronJob today; the exclusion is defence in depth.
+#
+# NOT covered: latency. Keycloak exposes Micrometer histograms on its
+# own /metrics, but no VOW Argo app deploys Keycloak (it is deployed
+# from init/keycloak, outside Argo) so there is no ServiceMonitor to
+# attach — there is no p99 SLI for this service until one exists.
+# The SLO studio's currentLatencyP99Ms stays null for keycloak.
+apiVersion: sloth.slok.dev/v1
+kind: PrometheusServiceLevel
+metadata:
+  name: slo-keycloak
+  namespace: keycloak
+spec:
+  service: keycloak
+  slos:
+    - name: availability
+      objective: 99.9
+      description: "99.9% of Keycloak SSO & Auth pods Ready over 30d."
+      sli:
+        events:
+          errorQuery: sum(avg_over_time(kube_pod_status_ready{namespace="keycloak",pod=~"keycloak-.*",pod!~".*-cron-.*",condition="false"}[{{.window}}]))
+          totalQuery: sum(avg_over_time(kube_pod_status_ready{namespace="keycloak",pod=~"keycloak-.*",pod!~".*-cron-.*"}[{{.window}}]))
+      alerting:
+        name: KeycloakAvailability
+        pageAlert:
+          labels:
+            severity: page
+        ticketAlert:
+          labels:
+            severity: ticket

@@ -19,10 +19,19 @@ spec:
 
     exporters:
       debug: {}
+      # Traces go to Tempo (argo/tempo). Argo names the Helm release
+      # after the Application, so the Tempo Service is
+      # tempo-${THIS_NAMESPACE} in ${THIS_NAMESPACE}; the FQDN works
+      # from any namespace the collector lands in. Tempo's OTLP
+      # receiver is plaintext gRPC on 4317, hence insecure: true.
+      otlp:
+        endpoint: tempo-${THIS_NAMESPACE}.${THIS_NAMESPACE}.svc.cluster.local:4317
+        tls:
+          insecure: true
 
     service:
       pipelines:
         traces:
           receivers: [otlp]
           processors: [memory_limiter]
-          exporters: [debug]
+          exporters: [debug, otlp]
