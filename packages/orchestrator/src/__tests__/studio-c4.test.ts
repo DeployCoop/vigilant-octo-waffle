@@ -22,27 +22,40 @@ describe('requireFound', () => {
 });
 
 describe('studio store[0] fallbacks (C4)', () => {
-  it('keda: unknown workload returns null instead of running against nextcloud-worker', async () => {
-    const result = await executeSyntheticLoad({
-      targetWorkload: 'no-such-workload',
-      virtualUsers: 20,
-      durationSeconds: 5,
-      targetRps: 250,
-      pattern: 'SPIKE',
-    });
-    assert.equal(result, null);
+  it('keda: unknown workload is a miss only once the real CR list is known', async () => {
+    // Phase 2: the unknown-workload miss is decided from the real
+    // ScaledObject list — with no cluster there is no list to decide
+    // from, so the call is unavailable (503), never a null from a
+    // hardcoded store. (The old test asserted null here; that was the
+    // fabrication.) The null-on-unknown case is pinned with stubbed
+    // deps in keda.test.ts.
+    await assert.rejects(
+      executeSyntheticLoad({
+        targetWorkload: 'no-such-workload',
+        virtualUsers: 20,
+        durationSeconds: 5,
+        targetRps: 250,
+        pattern: 'SPIKE',
+      }),
+      ClusterUnavailableError
+    );
   });
 
-  it('keda: known workload still runs', async () => {
-    const result = await executeSyntheticLoad({
-      targetWorkload: 'nextcloud-worker',
-      virtualUsers: 20,
-      durationSeconds: 5,
-      targetRps: 250,
-      pattern: 'SPIKE',
-    });
-    assert.ok(result);
-    assert.equal(result.targetWorkload, 'nextcloud-worker');
+  it('keda: known workload with no cluster is unavailable, never fabricated', async () => {
+    // Phase 2: a KNOWN workload's load test needs the cluster (CRD
+    // check, CR list, loader pod) — with no cluster it is unavailable
+    // (503), never a synthetic loop. (The old test asserted a
+    // fabricated result here; that was the fabrication.)
+    await assert.rejects(
+      executeSyntheticLoad({
+        targetWorkload: 'nextcloud-worker',
+        virtualUsers: 20,
+        durationSeconds: 5,
+        targetRps: 250,
+        pattern: 'SPIKE',
+      }),
+      ClusterUnavailableError
+    );
   });
 
   it('slo: unknown service returns null instead of keycloak burn rates', async () => {
