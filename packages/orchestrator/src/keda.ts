@@ -414,48 +414,112 @@ export async function listScaledObjects(deps: KedaDeps = {}): Promise<KedaScaled
 }
 
 /**
- * Build the loader pod's shell script (single line, no newlines — it
- * travels as one kubectl argv token). `virtualUsers` curl workers hit
- * `url` for `durationSeconds`, paced at ~`targetRps` in aggregate
- * (per-worker sleep = virtualUsers/targetRps seconds between
- * requests); the pattern shapes worker activity: CONSTANT runs every
- * worker the whole run, RAMP staggers worker starts across the run,
- * SPIKE runs every worker only in the middle third. Each worker logs
- * `http_code time_total epoch` per request; the tail aggregates real
- * counts, avg/p95 latency (ms) and per-second request counts and
- * prints one `VOW_KEDA_SUMMARY {...}` JSON line. Pacing is
- * approximate (sleep granularity, curl overhead); the reported
- * per-second buckets are the measured truth, not the requested rate.
+ * DNS-1123 subdomain (Kubernetes object names and namespaces):
+ * lowercase alphanumerics, '-', and '.'; must start and end with an
+ * alphanumeric; max 253 characters. Anything outside that alphabet —
+ * including `$`, `"`, backticks, `;`, spaces, and uppercase — is
+ * rejected. Used to prove, in code rather than by convention, that a
+ * name can never carry shell metacharacters.
+ */
+const DNS_SUBDOMAIN_RE =
+  /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/;
+
+/** Throw unless `value` is a DNS-1123 subdomain name. */
+export function assertDnsSubdomainName(value: string, field: string): void {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > 253 ||
+    !DNS_SUBDOMAIN_RE.test(value)
+  ) {
+    throw new Error(
+      `${field} must be a DNS-1123 subdomain name (lowercase letters, digits, '-', '.'); got ${JSON.stringify(value)}`
+    );
+  }
+}
+
+/** The loader pod's target URL shape: http://<workload>.<ns>.svc.cluster.local:<port>/ */
+const LOADER_URL_RE =
+  /^http:\/\/[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\.svc\.cluster\.local:[0-9]+\/$/;
+
+/** Throw unless `url` matches the loader target shape above. */
+export function assertLoaderUrl(url: string): void {
+  if (typeof url !== 'string' || !LOADER_URL_RE.test(url)) {
+    throw new Error(
+      `loader target URL is not a plain http://<workload>.<namespace>.svc.cluster.local:<port>/ URL; got ${JSON.stringify(url)}`
+    );
+  }
+}
+
+/**
+ * The loader pod's shell script — a CONSTANT (single line, no
+ * newlines: it travels as one kubectl argv token). No caller input is
+ * ever interpolated into it: `virtualUsers` curl workers hit
+ * `$VOW_URL` for `$VOW_DURATION` seconds, paced at ~`targetRps` in
+ * aggregate (per-worker sleep `$VOW_INTERVAL`); `$VOW_PATTERN`
+ * shapes worker activity (CONSTANT runs every worker the whole run,
+ * RAMP staggers worker starts, SPIKE runs every worker only in the
+ * middle third). Each worker logs `http_code time_total epoch` per
+ * request; the tail aggregates real counts, avg/p95 latency (ms) and
+ * per-second request counts and prints one `VOW_KEDA_SUMMARY {...}`
+ * JSON line. Pacing is approximate (sleep granularity, curl
+ * overhead); the reported per-second buckets are the measured truth,
+ * not the requested rate.
+ *
+ * All variable data reaches the pod as environment variables (see
+ * `buildLoaderEnv`), never as shell code — so a workload name, a
+ * namespace, or a load parameter carrying shell metacharacters cannot
+ * inject commands, and the script is identical for every run. This
+ * shape is deliberate: building the script by interpolation was
+ * flagged by CodeQL (CWE-78) even though the values were validated
+ * integers and DNS names, because no reader — and no analyser — could
+ * prove the interpolation safe from the code alone.
+ */
+const LOADER_SCRIPT =
+  `mkdir -p /tmp/k; s=$(date +%s); if [ "$VOW_PATTERN" = SPIKE ]; then e=$((s+2*VOW_DURATION/3)); else e=$((s+VOW_DURATION)); fi; i=1; ` +
+  `while [ $i -le $VOW_VU ]; do ( if [ "$VOW_PATTERN" = RAMP ]; then d=$(( (i-1)*VOW_DURATION/VOW_VU )); elif [ "$VOW_PATTERN" = SPIKE ]; then d=$(( VOW_DURATION/3 )); else d=0; fi; sleep $d; ` +
+  `while [ $(date +%s) -lt $e ]; do c=$(curl -s -o /dev/null -w "%{http_code} %{time_total}" --max-time 5 "$VOW_URL"); ` +
+  `echo "$c $(date +%s)" >> /tmp/k/w.$i; sleep $VOW_INTERVAL; done ) & i=$((i+1)); done; wait; ` +
+  `cat /tmp/k/w.* 2>/dev/null > /tmp/k/all; ` +
+  `tot=$(awk 'END {print NR}' /tmp/k/all); ` +
+  `ok=$(awk '$1>=200 && $1<300 {n++} END {print n+0}' /tmp/k/all); ` +
+  `ps=$(awk -v s=$s -v d=$VOW_DURATION '{n=$3-s+1; if (n>=1 && n<=d) c[n]++} END {for (i=1;i<=d;i++) printf "%d%s", c[i]+0, (i<d?",":"")} ' /tmp/k/all); ` +
+  `if [ "$tot" -gt 0 ]; then avg=$(awk '{t+=$2} END {printf "%.1f", t/NR*1000}' /tmp/k/all); ` +
+  `p95=$(awk '{print $2}' /tmp/k/all | sort -n | awk -v n=$tot '{a[NR]=$1} END {k=int(n*0.95); if (n*0.95>k) k++; if (k<1) k=1; printf "%.1f", a[k]*1000}'); ` +
+  `else avg=null; p95=null; fi; ` +
+  `echo "VOW_KEDA_SUMMARY {\\"totalRequests\\":$tot,\\"successfulRequests\\":$ok,\\"failedRequests\\":$((tot-ok)),\\"avgLatencyMs\\":$avg,\\"p95LatencyMs\\":$p95,\\"perSecond\\":[$ps]}"`;
+
+/**
+ * Validate the loader inputs and return the loader script. The
+ * script itself is the constant `LOADER_SCRIPT` — the config and url
+ * are validated here (and again in `buildLoaderEnv`) but never
+ * interpolated into shell code, so no caller value can become a
+ * command. Throws on any invalid input.
  */
 export function buildLoaderScript(config: SyntheticLoadConfig, url: string): string {
-  const vu = config.virtualUsers;
-  const duration = config.durationSeconds;
-  const interval = Math.max(0.001, vu / config.targetRps).toFixed(3);
-  // Per-worker start delay (seconds, shell arithmetic on $i, 1-based):
-  // CONSTANT 0, RAMP (i-1)*duration/virtualUsers, SPIKE duration/3.
-  const delayExpr =
-    config.pattern === 'RAMP'
-      ? `$(( (i-1)*${duration}/${vu} ))`
-      : config.pattern === 'SPIKE'
-        ? `$(( ${duration}/3 ))`
-        : '0';
-  // Seconds after start the workers stop: full duration, except SPIKE
-  // (middle third: start + 2*duration/3).
-  const endOffset = config.pattern === 'SPIKE' ? Math.floor((2 * duration) / 3) : duration;
-  return (
-    `mkdir -p /tmp/k; s=$(date +%s); e=$((s+${endOffset})); i=1; ` +
-    `while [ $i -le ${vu} ]; do ( sleep ${delayExpr}; ` +
-    `while [ $(date +%s) -lt $e ]; do c=$(curl -s -o /dev/null -w "%{http_code} %{time_total}" --max-time 5 "${url}"); ` +
-    `echo "$c $(date +%s)" >> /tmp/k/w.$i; sleep ${interval}; done ) & i=$((i+1)); done; wait; ` +
-    `cat /tmp/k/w.* 2>/dev/null > /tmp/k/all; ` +
-    `tot=$(awk 'END {print NR}' /tmp/k/all); ` +
-    `ok=$(awk '$1>=200 && $1<300 {n++} END {print n+0}' /tmp/k/all); ` +
-    `ps=$(awk -v s=$s -v d=${duration} '{n=$3-s+1; if (n>=1 && n<=d) c[n]++} END {for (i=1;i<=d;i++) printf "%d%s", c[i]+0, (i<d?",":"")} ' /tmp/k/all); ` +
-    `if [ "$tot" -gt 0 ]; then avg=$(awk '{t+=$2} END {printf "%.1f", t/NR*1000}' /tmp/k/all); ` +
-    `p95=$(awk '{print $2}' /tmp/k/all | sort -n | awk -v n=$tot '{a[NR]=$1} END {k=int(n*0.95); if (n*0.95>k) k++; if (k<1) k=1; printf "%.1f", a[k]*1000}'); ` +
-    `else avg=null; p95=null; fi; ` +
-    `echo "VOW_KEDA_SUMMARY {\\"totalRequests\\":$tot,\\"successfulRequests\\":$ok,\\"failedRequests\\":$((tot-ok)),\\"avgLatencyMs\\":$avg,\\"p95LatencyMs\\":$p95,\\"perSecond\\":[$ps]}"`
-  );
+  validateLoadConfig(config);
+  assertLoaderUrl(url);
+  return LOADER_SCRIPT;
+}
+
+/**
+ * The pod environment for the loader run, as `kubectl run --env`
+ * flags. Values travel as separate argv tokens (never as shell code):
+ * the URL, the worker count, the duration, the per-worker sleep
+ * (seconds, 3 decimals), and the pattern. Validates the same way as
+ * `buildLoaderScript`.
+ */
+export function buildLoaderEnv(config: SyntheticLoadConfig, url: string): string[] {
+  validateLoadConfig(config);
+  assertLoaderUrl(url);
+  const interval = Math.max(0.001, config.virtualUsers / config.targetRps).toFixed(3);
+  return [
+    `--env=VOW_URL=${url}`,
+    `--env=VOW_VU=${config.virtualUsers}`,
+    `--env=VOW_DURATION=${config.durationSeconds}`,
+    `--env=VOW_INTERVAL=${interval}`,
+    `--env=VOW_PATTERN=${config.pattern}`,
+  ];
 }
 
 interface LoaderSummary {
@@ -517,6 +581,10 @@ function validateLoadConfig(config: SyntheticLoadConfig): void {
   if (!config.targetWorkload || typeof config.targetWorkload !== 'string') {
     throw new Error('targetWorkload is required');
   }
+  // The workload name is the lookup key for a real ScaledObject AND
+  // part of the loader URL: it must be a DNS name before any kubectl
+  // call, so a value carrying shell metacharacters fails here.
+  assertDnsSubdomainName(config.targetWorkload, 'targetWorkload');
   if (!Number.isInteger(config.virtualUsers) || config.virtualUsers <= 0) {
     throw new Error('virtualUsers must be a positive integer');
   }
@@ -558,6 +626,12 @@ export async function executeSyntheticLoad(
         'the load test only reads Deployment / StatefulSet replica counts.'
     );
   }
+  // The CR-sourced names below are interpolated into the loader URL
+  // and passed as kubectl argv. Kubernetes enforces DNS names on
+  // them, but prove it here in code anyway: a name carrying shell
+  // metacharacters must fail before any further kubectl call uses it.
+  assertDnsSubdomainName(target.targetWorkload, 'targetWorkload');
+  assertDnsSubdomainName(target.namespace, 'namespace');
 
   // The loader pod needs an HTTP endpoint: the Service named after
   // the workload, first port. No Service → no endpoint to hit → fail
@@ -597,6 +671,7 @@ export async function executeSyntheticLoad(
 
   const podName = `vow-keda-load-${Math.random().toString(36).slice(2, 10)}`;
   const script = buildLoaderScript(config, url);
+  const envArgs = buildLoaderEnv(config, url);
   let podCreated = false;
   try {
     const createRes = await run(
@@ -606,6 +681,7 @@ export async function executeSyntheticLoad(
         podName,
         `--image=${KEDA_LOADER_IMAGE}`,
         '--restart=Never',
+        ...envArgs,
         '-n',
         target.namespace,
         '--',

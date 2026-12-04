@@ -17,6 +17,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateCommand } from '../executor.js';
 import {
+  assertDnsSubdomainName,
+  assertLoaderUrl,
+  buildLoaderEnv,
   buildLoaderScript,
   executeSyntheticLoad,
   listScaledObjects,
@@ -373,16 +376,21 @@ describe('executeSyntheticLoad', () => {
     );
 
     // The loader pod was a real kubectl run with the curl image, the
-    // target Service URL, and virtualUsers in the script.
+    // target Service URL and the load parameters as pod environment
+    // variables; the script itself is a constant that reads $VOW_*.
     assert.equal(stub.runCalls.length, 1);
     const runArgs = stub.runCalls[0];
     assert.equal(runArgs[0], 'run');
     assert.match(runArgs[1], /^vow-keda-load-/);
     assert.ok(runArgs.includes(`--image=${KEDA_LOADER_IMAGE}`));
     assert.ok(runArgs.includes('--restart=Never'));
+    assert.ok(runArgs.includes('--env=VOW_URL=http://nextcloud-worker.nextcloud.svc.cluster.local:80/'));
+    assert.ok(runArgs.includes('--env=VOW_VU=25'));
+    assert.ok(runArgs.includes('--env=VOW_DURATION=5'));
+    assert.ok(runArgs.includes('--env=VOW_PATTERN=SPIKE'));
     const script = runArgs[runArgs.length - 1];
-    assert.match(script, /http:\/\/nextcloud-worker\.nextcloud\.svc\.cluster\.local:80\//);
-    assert.match(script, /\$i -le 25/);
+    assert.match(script, /"\$VOW_URL"/);
+    assert.match(script, /\$i -le \$VOW_VU/);
     assert.match(script, /VOW_KEDA_SUMMARY/);
     assert.ok(!script.includes('\n'));
     // The ephemeral pod was deleted afterwards.
@@ -480,8 +488,12 @@ describe('executeSyntheticLoad', () => {
     );
     assert.ok(result);
     assert.equal(result.initialReplicas, 1);
-    const script = stub.runCalls[0][stub.runCalls[0].length - 1];
-    assert.match(script, /postgres-read-replica\.postgres\.svc\.cluster\.local:5432/);
+    const runArgs = stub.runCalls[0];
+    assert.ok(
+      runArgs.includes('--env=VOW_URL=http://postgres-read-replica.postgres.svc.cluster.local:5432/')
+    );
+    const script = runArgs[runArgs.length - 1];
+    assert.match(script, /"\$VOW_URL"/);
     assert.ok(stub.calls.some((c) => c.join(' ').includes('get statefulset postgres-read-replica')));
   });
 
@@ -503,34 +515,120 @@ describe('executeSyntheticLoad', () => {
 });
 
 describe('buildLoaderScript', () => {
-  it('uses virtualUsers as the worker count and paces at targetRps', () => {
-    const script = buildLoaderScript(
+  const VALID_URL = 'http://x.default.svc.cluster.local:80/';
+
+  it('returns one constant script for every config: no caller input is interpolated', () => {
+    const a = buildLoaderScript(
       { targetWorkload: 'x', virtualUsers: 25, durationSeconds: 15, targetRps: 250, pattern: 'CONSTANT' },
-      'http://x.default.svc.cluster.local:80/'
+      VALID_URL
     );
-    assert.match(script, /\$i -le 25/);
+    const b = buildLoaderScript(
+      { targetWorkload: 'y', virtualUsers: 3, durationSeconds: 60, targetRps: 10, pattern: 'SPIKE' },
+      'http://y.other.svc.cluster.local:8080/'
+    );
+    // The script is identical for every run: values travel as pod
+    // environment variables (see buildLoaderEnv), never as shell code.
+    assert.equal(a, b);
+    assert.ok(!a.includes('\n'));
+    assert.match(a, /\$i -le \$VOW_VU/);
+    assert.match(a, /sleep \$VOW_INTERVAL/);
+    assert.match(a, /"\$VOW_URL"/);
+    assert.match(a, /-v d=\$VOW_DURATION/);
+    assert.match(a, /VOW_KEDA_SUMMARY/);
+    // Pattern branches are selected in-shell, not interpolated:
+    // RAMP staggers starts, SPIKE runs the middle third only.
+    assert.match(a, /if \[ "\$VOW_PATTERN" = RAMP \]; then d=\$\(\( \(i-1\)\*VOW_DURATION\/VOW_VU \)\)/);
+    assert.match(a, /elif \[ "\$VOW_PATTERN" = SPIKE \]; then d=\$\(\( VOW_DURATION\/3 \)\)/);
+    assert.match(a, /if \[ "\$VOW_PATTERN" = SPIKE \]; then e=\$\(\(s\+2\*VOW_DURATION\/3\)\)/);
+  });
+
+  it('buildLoaderEnv carries the concrete values as --env flags', () => {
+    const env = buildLoaderEnv(
+      { targetWorkload: 'x', virtualUsers: 25, durationSeconds: 15, targetRps: 250, pattern: 'CONSTANT' },
+      VALID_URL
+    );
     // 25 workers / 250 rps = 0.100 s between requests per worker.
-    assert.match(script, /sleep 0\.100/);
-    assert.match(script, /e=\$\(\(s\+15\)\)/);
-    assert.match(script, /sleep 0;/);
-    assert.ok(!script.includes('\n'));
+    assert.deepEqual(env, [
+      `--env=VOW_URL=${VALID_URL}`,
+      '--env=VOW_VU=25',
+      '--env=VOW_DURATION=15',
+      '--env=VOW_INTERVAL=0.100',
+      '--env=VOW_PATTERN=CONSTANT',
+    ]);
   });
 
-  it('staggers worker starts for RAMP', () => {
-    const script = buildLoaderScript(
-      { targetWorkload: 'x', virtualUsers: 25, durationSeconds: 15, targetRps: 250, pattern: 'RAMP' },
-      'http://x.default.svc.cluster.local:80/'
-    );
-    assert.match(script, /sleep \$\(\( \(i-1\)\*15\/25 \)\)/);
+  it('rejects a URL carrying shell metacharacters', () => {
+    const cfg = {
+      targetWorkload: 'x',
+      virtualUsers: 25,
+      durationSeconds: 15,
+      targetRps: 250,
+      pattern: 'CONSTANT' as const,
+    };
+    for (const bad of [
+      'http://foo$(id).default.svc.cluster.local:80/',
+      'http://x.default.svc.cluster.local:80/";id;#"',
+      'http://x.default.svc.cluster.local:80/$(id)',
+      'http://x.default.svc.cluster.local:80/`id`',
+      'http://x.default.svc.cluster.local:80/ | id',
+      'https://x.default.svc.cluster.local:80/',
+      'http://X.default.svc.cluster.local:80/',
+    ]) {
+      assert.throws(() => buildLoaderScript(cfg, bad), /loader target URL/);
+      assert.throws(() => buildLoaderEnv(cfg, bad), /loader target URL/);
+    }
   });
 
-  it('runs workers only in the middle third for SPIKE', () => {
-    const script = buildLoaderScript(
-      { targetWorkload: 'x', virtualUsers: 25, durationSeconds: 15, targetRps: 250, pattern: 'SPIKE' },
-      'http://x.default.svc.cluster.local:80/'
+  it('rejects a workload name carrying shell metacharacters', () => {
+    const url = VALID_URL;
+    for (const bad of ['foo$(id)', 'foo";id;#"', 'foo`id`', 'foo;id', 'foo bar', 'Foo']) {
+      assert.throws(
+        () =>
+          buildLoaderScript(
+            { targetWorkload: bad, virtualUsers: 1, durationSeconds: 5, targetRps: 1, pattern: 'CONSTANT' },
+            url
+          ),
+        /DNS-1123/
+      );
+    }
+    // Empty is the required-check, not the DNS check.
+    assert.throws(
+      () =>
+        buildLoaderScript(
+          { targetWorkload: '', virtualUsers: 1, durationSeconds: 5, targetRps: 1, pattern: 'CONSTANT' },
+          url
+        ),
+      /targetWorkload is required/
     );
-    assert.match(script, /sleep \$\(\( 15\/3 \)\)/);
-    assert.match(script, /e=\$\(\(s\+10\)\)/);
+    assert.doesNotThrow(() => assertDnsSubdomainName('nextcloud-worker', 'targetWorkload'));
+    assert.doesNotThrow(() => assertDnsSubdomainName('a.b-c9', 'targetWorkload'));
+    assert.throws(() => assertDnsSubdomainName('foo$(id)', 'targetWorkload'), /DNS-1123/);
+    assert.throws(() => assertLoaderUrl('http://x.default.svc.cluster.local:80/";id'), /loader target URL/);
+  });
+});
+
+describe('executeSyntheticLoad shell-injection guards', () => {
+  it('throws on a malicious targetWorkload before any kubectl invocation', async () => {
+    const stub = stubKeda();
+    for (const bad of ['foo$(id)', 'foo";id;#"']) {
+      await assert.rejects(
+        executeSyntheticLoad({ ...BASE_CONFIG, targetWorkload: bad }, stub.deps),
+        /DNS-1123/
+      );
+    }
+    assert.deepEqual(stub.calls, []);
+  });
+
+  it('throws on a malicious namespace from a ScaledObject before the loader runs', async () => {
+    const evil = scaledObjectFixture({
+      metadata: { name: 'nextcloud-background-scaler', namespace: 'ns";id;#' },
+    });
+    const stub = stubKeda({ scaledObjects: [evil] });
+    await assert.rejects(executeSyntheticLoad(BASE_CONFIG, stub.deps), /DNS-1123/);
+    // The list calls already happened, but nothing after the target
+    // lookup used the name: no Service lookup, no loader pod.
+    assert.ok(!stub.calls.some((c) => c[1] === 'svc'));
+    assert.ok(!stub.calls.some((c) => c[1] === 'run'));
   });
 });
 
@@ -548,6 +646,11 @@ describe('kubectl argv policy for the keda studio', () => {
           'vow-keda-load-abc123',
           `--image=${KEDA_LOADER_IMAGE}`,
           '--restart=Never',
+          '--env=VOW_URL=http://x.nextcloud.svc.cluster.local:80/',
+          '--env=VOW_VU=25',
+          '--env=VOW_DURATION=5',
+          '--env=VOW_INTERVAL=0.100',
+          '--env=VOW_PATTERN=SPIKE',
           '-n',
           'nextcloud',
           '--',
