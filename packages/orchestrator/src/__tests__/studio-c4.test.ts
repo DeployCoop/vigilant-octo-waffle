@@ -72,9 +72,10 @@ describe('studio store[0] fallbacks (C4)', () => {
     assert.equal(result.success, false);
     assert.equal(result.manifest, '');
     assert.match(result.message, /not found/);
-    const known = await deployWasmMicroservice('wasm-rust-kv', 'default');
-    assert.equal(known.success, true);
-    assert.ok(known.manifest.length > 0);
+    // Phase 2: a KNOWN service's deploy is a real cluster operation — with
+    // no cluster it is unavailable (503), never a fabricated success.
+    // (The old test asserted success:true here; that was the fabrication.)
+    await assert.rejects(deployWasmMicroservice('wasm-rust-kv', 'default'), ClusterUnavailableError);
   });
 
   it('rewind: unknown snapshot returns null instead of comparing against the first snapshot', async () => {
