@@ -25,7 +25,7 @@ metadata:
 spec:
   service: keycloak
   slos:
-    - name: keycloak-availability
+    - name: availability
       objective: 99.9
       description: "99.9% of Keycloak SSO & Auth pods Ready over 30d."
       sli:

@@ -152,7 +152,7 @@ describe('getServiceSlos with Prometheus', () => {
       connectPrometheus: async () =>
         fakeSession(
           answersFrom({
-            [slothBudgetRemainingQuery('postgres-postgresql-availability')]: -0.25,
+            [slothBudgetRemainingQuery('postgres-availability')]: -0.25,
           })
         ),
     };

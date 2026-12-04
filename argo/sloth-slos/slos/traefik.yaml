@@ -32,7 +32,7 @@ metadata:
 spec:
   service: traefik
   slos:
-    - name: traefik-availability
+    - name: availability
       objective: 99.95
       description: "99.95% of Traefik API Gateway pods Ready over 30d."
       sli:
@@ -47,7 +47,7 @@ spec:
         ticketAlert:
           labels:
             severity: ticket
-    - name: traefik-latency
+    - name: latency
       objective: 99
       description: "99% of Traefik gateway requests faster than 100ms (p99 100ms) over 30d."
       sli:

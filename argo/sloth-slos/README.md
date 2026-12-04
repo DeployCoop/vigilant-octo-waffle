@@ -76,9 +76,10 @@ Every SLO produces, labelled `{sloth_id, sloth_service, sloth_slo}`
 - `sloth_slo_info` (also carries `sloth_mode`, `sloth_objective`,
   `sloth_spec`, `sloth_version`)
 
-`sloth_id` is `<service>-<slo>`, e.g. `traefik-traefik-latency`
-(`sloth_service: traefik`, `sloth_slo: traefik-latency`). The
-Prometheus API client should key on `sloth_id` / `sloth_service` /
+`sloth_id` is `<service>-<slo>`: `keycloak-availability`,
+`nextcloud-availability`, `postgres-availability`,
+`traefik-availability`, `traefik-latency` (e.g. `sloth_service:
+traefik`, `sloth_slo: latency`). The Prometheus API client should key on `sloth_id` / `sloth_service` /
 `sloth_slo` — not on `sloth_mode`, whose value differs between the
 CLI generation (`cli-gen-k8s`, what produced the names above) and the
 in-cluster controller. Alerts are `<Name>` page (`severity: page`)

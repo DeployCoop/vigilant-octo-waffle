@@ -30,7 +30,7 @@ metadata:
 spec:
   service: nextcloud
   slos:
-    - name: nextcloud-availability
+    - name: availability
       objective: 99.5
       description: "99.5% of Nextcloud Files pods Ready over 30d."
       sli:

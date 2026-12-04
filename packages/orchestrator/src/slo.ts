@@ -169,7 +169,7 @@ export const SLO_TARGETS: SloTarget[] = [
     workload: 'postgres-postgresql',
     availabilityTarget: 99.99,
     latencyTargetP99Ms: 50,
-    slothId: 'postgres-postgresql-availability',
+    slothId: 'postgres-availability',
   },
   {
     id: 'slo-traefik',
