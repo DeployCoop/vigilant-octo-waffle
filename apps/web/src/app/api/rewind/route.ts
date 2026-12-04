@@ -50,7 +50,12 @@ export async function POST(req: Request) {
     } else if (action === 'rewind') {
       const { snapshotId } = rewindActionSchema.parse(body);
       const result = await rewindToSnapshot(snapshotId);
-      if (!result.success) return apiError(404, result.message);
+      // C8: null is an unknown snapshot (404). A non-null failure is
+      // a sync that ran and failed — a 500, not a 404: the old code
+      // mapped every success:false to 404, hiding real sync failures
+      // as not-founds.
+      if (!result) return apiError(404, `Snapshot ${snapshotId} not found.`);
+      if (!result.success) return apiError(500, result.message);
       return NextResponse.json(result);
     } else {
       return apiError(400, `Unknown action: ${action}`);

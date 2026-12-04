@@ -58,7 +58,13 @@ beforeEach(() => {
   hoisted.compareSnapshotWithLive.mockReset();
   hoisted.rewindToSnapshot.mockReset();
   hoisted.compareSnapshotWithLive.mockResolvedValue({ diffs: [] });
-  hoisted.rewindToSnapshot.mockResolvedValue({ success: true });
+  hoisted.rewindToSnapshot.mockResolvedValue({
+    success: true,
+    snapshotId: 's1',
+    restoredSha: 'abc1234',
+    resyncedCount: 1,
+    message: 'Cluster state rewound to snapshot [s1] (Git commit abc1234). Re-synced 1 resources via ArgoCD.',
+  });
 });
 
 describe('POST /api/rewind gates (B6)', () => {
@@ -94,12 +100,22 @@ describe('POST /api/rewind unknown ids (C8) + validation (C7)', () => {
 
   it('returns 404 when rewinding to an unknown snapshot', async () => {
     readyStore();
-    hoisted.rewindToSnapshot.mockResolvedValue({
-      success: false,
-      message: 'Snapshot nope not found.',
-    });
+    hoisted.rewindToSnapshot.mockResolvedValue(null);
     const res = await POST(postReq({ action: 'rewind', snapshotId: 'nope' }, ownerToken));
     expect(res.status).toBe(404);
+  });
+
+  it('returns 500 when the rewind sync itself fails (not a 404)', async () => {
+    readyStore();
+    hoisted.rewindToSnapshot.mockResolvedValue({
+      success: false,
+      snapshotId: 's1',
+      restoredSha: 'abc1234',
+      resyncedCount: 0,
+      message: 'Rewind sync failed for nextcloud (exit code 1).',
+    });
+    const res = await POST(postReq({ action: 'rewind', snapshotId: 's1' }, ownerToken));
+    expect(res.status).toBe(500);
   });
 
   it('rejects a missing snapshotId with 400', async () => {
