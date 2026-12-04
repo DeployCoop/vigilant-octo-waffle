@@ -17,12 +17,14 @@ interface KedaScaledObject {
   targetWorkload: string;
   minReplicas: number;
   maxReplicas: number;
-  currentReplicas: number;
-  triggerType: 'redis_queue' | 'postgres_connections' | 'traefik_rps' | 'cron_schedule';
+  /** Null when the target workload cannot be read. */
+  currentReplicas: number | null;
+  triggerType: 'redis_queue' | 'postgres_connections' | 'traefik_rps' | 'cron_schedule' | 'other';
   triggerMetadata: {
     metricName: string;
     threshold: string;
-    currentValue: string;
+    /** Null: a ScaledObject CR carries no live metric value. */
+    currentValue: string | null;
   };
   status: 'Active' | 'Ready' | 'Paused';
 }
@@ -33,8 +35,10 @@ interface LoadTestResult {
   totalRequests: number;
   successfulRequests: number;
   failedRequests: number;
-  avgLatencyMs: number;
-  p95LatencyMs: number;
+  /** Null when the load produced zero requests. */
+  avgLatencyMs: number | null;
+  /** Null when the load produced zero requests. */
+  p95LatencyMs: number | null;
   peakRps: number;
   initialReplicas: number;
   peakReplicas: number;
@@ -63,7 +67,15 @@ export default function KedaAutoscalerPage() {
       const res = await fetch('/api/keda');
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(apiErrorMessage(data));
-      setScaledObjects(data.scaledObjects || []);
+      const list = (data.scaledObjects || []) as KedaScaledObject[];
+      setScaledObjects(list);
+      // Targets come from the real ScaledObject list: if the selected
+      // workload is not among them, switch to the first listed one.
+      if (list.length > 0) {
+        setTargetWorkload((prev) =>
+          list.some((o) => o.targetWorkload === prev) ? prev : list[0].targetWorkload
+        );
+      }
     } catch (err) {
       console.error('Failed to load ScaledObjects:', err);
       setError(err instanceof Error ? err.message : 'Request failed');
@@ -124,7 +136,8 @@ export default function KedaAutoscalerPage() {
           <div>
             <h1 className="text-2xl font-bold text-slate-100">OctoScale: KEDA Event-Driven Autoscaler</h1>
             <p className="text-sm text-slate-400">
-              Autoscale workloads on Redis queue lengths, database queries, and HTTP RPS with scale-to-zero verification
+              Autoscale workloads on Redis queue lengths, database queries, and HTTP RPS with scale-to-zero verification.
+              Requires KEDA installed in the cluster — without it this page reports unavailable.
             </p>
           </div>
         </div>
@@ -140,6 +153,11 @@ export default function KedaAutoscalerPage() {
       </div>
 
       {/* ScaledObjects Overview */}
+      {!loading && !error && scaledObjects.length === 0 && (
+        <div className="px-4 py-3 bg-slate-900/40 border border-slate-800 rounded text-slate-400 text-sm">
+          No ScaledObjects found. KEDA may not be installed in this cluster, or no ScaledObject CRs exist yet.
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {scaledObjects.map((obj) => (
           <div
@@ -169,14 +187,14 @@ export default function KedaAutoscalerPage() {
               </div>
               <div className="flex justify-between text-slate-400">
                 <span>Live Metric Value:</span>
-                <span className="text-amber-400">{obj.triggerMetadata.currentValue}</span>
+                <span className="text-amber-400">{obj.triggerMetadata.currentValue ?? '—'}</span>
               </div>
             </div>
 
             <div className="flex justify-between items-center text-xs pt-2 border-t border-slate-800/60 font-mono">
               <span className="text-slate-400">Replicas Range:</span>
               <span className="text-slate-200 font-bold">
-                {obj.minReplicas} (min) ➔ {obj.currentReplicas} (live) ➔ {obj.maxReplicas} (max)
+                {obj.minReplicas} (min) ➔ {obj.currentReplicas ?? '—'} (live) ➔ {obj.maxReplicas} (max)
               </span>
             </div>
           </div>
@@ -199,11 +217,18 @@ export default function KedaAutoscalerPage() {
             <select
               value={targetWorkload}
               onChange={(e) => setTargetWorkload(e.target.value)}
+              disabled={scaledObjects.length === 0}
               className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-slate-200 outline-none focus:border-sky-500 font-mono"
             >
-              <option value="nextcloud-worker">nextcloud-worker (Scale-to-Zero)</option>
-              <option value="keycloak">keycloak (HTTP RPS Scaler)</option>
-              <option value="postgres-read-replica">postgres-read-replica (Connection Scaler)</option>
+              {scaledObjects.length === 0 ? (
+                <option value="">No ScaledObjects found</option>
+              ) : (
+                scaledObjects.map((obj) => (
+                  <option key={obj.id} value={obj.targetWorkload}>
+                    {obj.targetWorkload} ({obj.namespace})
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -245,8 +270,8 @@ export default function KedaAutoscalerPage() {
           <div>
             <button
               onClick={handleLaunchLoad}
-              disabled={testing}
-              className="w-full flex items-center justify-center space-x-2 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-semibold rounded-lg shadow-sm transition"
+              disabled={testing || scaledObjects.length === 0}
+              className="w-full flex items-center justify-center space-x-2 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-semibold rounded-lg shadow-sm transition disabled:opacity-50"
             >
               {testing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
               <span>{testing ? 'Injecting Load...' : 'Fire Traffic Cannon'}</span>
@@ -270,12 +295,23 @@ export default function KedaAutoscalerPage() {
               </div>
               <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
                 <span className="text-slate-500">P95 Latency:</span>
-                <div className="text-base font-bold text-emerald-400 mt-0.5">{testResult.p95LatencyMs} ms</div>
+                <div className="text-base font-bold text-emerald-400 mt-0.5">
+                  {testResult.p95LatencyMs === null ? '—' : `${testResult.p95LatencyMs} ms`}
+                </div>
               </div>
               <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
                 <span className="text-slate-500">Scale-to-Zero Tested:</span>
                 <div className="text-base font-bold text-violet-400 mt-0.5">
-                  {testResult.scaleToZeroVerified ? 'VERIFIED (0 Pods Idle)' : 'N/A (Min 1)'}
+                  {testResult.scaleToZeroVerified
+                    ? 'VERIFIED (0 Pods Idle)'
+                    : (() => {
+                        const targetObj = scaledObjects.find(
+                          (o) => o.targetWorkload === testResult.targetWorkload
+                        );
+                        return targetObj && targetObj.minReplicas > 0
+                          ? 'N/A (Min 1)'
+                          : 'Not observed (60s window)';
+                      })()}
                 </div>
               </div>
             </div>
