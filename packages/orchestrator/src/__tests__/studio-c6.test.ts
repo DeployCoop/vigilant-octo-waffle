@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseYaml } from '../yaml.js';
-import { enforceStrictMtls } from '../mesh.js';
+import { buildStrictMtlsManifest } from '../mesh.js';
 import { deployWasmMicroservice, type WasmDeps } from '../wasm.js';
 import type { CommandWaitResult } from '../executor.js';
 
@@ -54,10 +54,13 @@ function parseAllDocuments(manifest: string): Array<Record<string, unknown>> {
 }
 
 describe('manifests as objects (C6)', () => {
+  // The mesh C6 property is pinned on the pure manifest builder:
+  // enforceStrictMtls now requires a cluster (it applies the policy
+  // and verifies by re-reading it), so the manifest-shape assertions
+  // live here while apply/verify behavior is covered in mesh.test.ts.
   it('mesh: strict-mTLS policy parses back with the namespace as a value, not a field', async () => {
-    const result = await enforceStrictMtls('payments');
-    assert.equal(result.success, true);
-    const doc = parseYaml<Record<string, unknown>>(result.manifest);
+    const manifest = buildStrictMtlsManifest('payments');
+    const doc = parseYaml<Record<string, unknown>>(manifest);
     assert.equal(doc.kind, 'CiliumClusterwideNetworkPolicy');
     const metadata = doc.metadata as Record<string, unknown>;
     assert.equal(metadata.name, 'strict-mtls-payments');
@@ -70,8 +73,8 @@ describe('manifests as objects (C6)', () => {
 
   it('mesh: a newline-bearing namespace cannot inject YAML fields', async () => {
     const evil = 'evil\ninjected-field: pwned';
-    const result = await enforceStrictMtls(evil);
-    const doc = parseYaml<Record<string, unknown>>(result.manifest);
+    const manifest = buildStrictMtlsManifest(evil);
+    const doc = parseYaml<Record<string, unknown>>(manifest);
     assert.equal('injected-field' in doc, false);
     const spec = doc.spec as Record<string, unknown>;
     const selector = spec.endpointSelector as Record<string, unknown>;
