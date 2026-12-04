@@ -1,0 +1,64 @@
+# Traefik API Gateway — availability + latency SLOs (30d).
+#
+# Availability SLI (events): share of traefik pods Ready, from
+# kube-state-metrics (scraped by the main KPS Prometheus 93.11.0;
+# kube-state-metrics ServiceMonitor is part of the KPS chart). The
+# query is an avg_over_time over sloth's {{.window}} so every burn-rate
+# window is a real time-weighted ratio, not a snapshot.
+#
+#   error = not-Ready pods / total pods, per window.
+#
+# `pod!~".*-cron-.*"` excludes short-lived CronJob pods (a Succeeded
+# pod reports Ready=false forever, which would poison the ratio).
+# Traefik runs no CronJob today; the exclusion is defence in depth.
+#
+# Latency SLI (events): share of gateway requests slower than 100ms,
+# from traefik's own entrypoint histogram
+# (traefik_entrypoint_request_duration_seconds_*). The histogram is
+# scraped only because argo/traefik/argocd.yaml enables the metrics
+# ServiceMonitor (metrics.prometheus.service + serviceMonitor); without
+# it the endpoint exists on the pod but KPS never scrapes it.
+# `entrypoint=~"web|websecure"` keeps the SLI user-facing (the
+# internal `traefik` dashboard and `metrics` entrypoints are excluded).
+# Objective 99% under 100ms is the p99 100ms target restated as an
+# SLO: p99 <= 100ms iff >= 99% of requests complete in < 100ms.
+# `le="0.1"` is a real bucket: the chart's default buckets are
+# 0.1,0.3,1.2,5.0 and VOW leaves buckets at the default.
+apiVersion: sloth.slok.dev/v1
+kind: PrometheusServiceLevel
+metadata:
+  name: slo-traefik
+  namespace: traefik
+spec:
+  service: traefik
+  slos:
+    - name: traefik-availability
+      objective: 99.95
+      description: "99.95% of Traefik API Gateway pods Ready over 30d."
+      sli:
+        events:
+          errorQuery: sum(avg_over_time(kube_pod_status_ready{namespace="traefik",pod=~"traefik-.*",pod!~".*-cron-.*",condition="false"}[{{.window}}]))
+          totalQuery: sum(avg_over_time(kube_pod_status_ready{namespace="traefik",pod=~"traefik-.*",pod!~".*-cron-.*"}[{{.window}}]))
+      alerting:
+        name: TraefikAvailability
+        pageAlert:
+          labels:
+            severity: page
+        ticketAlert:
+          labels:
+            severity: ticket
+    - name: traefik-latency
+      objective: 99
+      description: "99% of Traefik gateway requests faster than 100ms (p99 100ms) over 30d."
+      sli:
+        events:
+          errorQuery: sum(rate(traefik_entrypoint_request_duration_seconds_count{namespace="traefik",entrypoint=~"web|websecure"}[{{.window}}])) - sum(rate(traefik_entrypoint_request_duration_seconds_bucket{namespace="traefik",entrypoint=~"web|websecure",le="0.1"}[{{.window}}]))
+          totalQuery: sum(rate(traefik_entrypoint_request_duration_seconds_count{namespace="traefik",entrypoint=~"web|websecure"}[{{.window}}]))
+      alerting:
+        name: TraefikLatency
+        pageAlert:
+          labels:
+            severity: page
+        ticketAlert:
+          labels:
+            severity: ticket

@@ -1,0 +1,42 @@
+# PostgreSQL Relational DB — availability SLO (30d).
+#
+# SLI (events): share of postgres-postgresql pods Ready, from
+# kube-state-metrics (scraped by the main KPS Prometheus 93.11.0;
+# kube-state-metrics ServiceMonitor is part of the KPS chart). The
+# query is an avg_over_time over sloth's {{.window}} so every burn-rate
+# window is a real time-weighted ratio, not a snapshot.
+#
+#   error = not-Ready pods / total pods, per window.
+#
+# `pod!~".*-cron-.*"` excludes short-lived CronJob pods (a Succeeded
+# pod reports Ready=false forever, which would poison the ratio).
+# Postgres runs no CronJob today (Kubegres, no backups configured in
+# init/postgres/db.yaml); the exclusion is defence in depth.
+#
+# NOT covered: latency. No postgres-exporter exists anywhere in this
+# repo, so query latency is not exposed to Prometheus at all. There is
+# no p99 SLI for this service until an exporter is deployed. The SLO
+# studio's currentLatencyP99Ms stays null for postgres.
+apiVersion: sloth.slok.dev/v1
+kind: PrometheusServiceLevel
+metadata:
+  name: slo-postgres
+  namespace: postgres
+spec:
+  service: postgres
+  slos:
+    - name: postgres-availability
+      objective: 99.99
+      description: "99.99% of PostgreSQL pods Ready over 30d."
+      sli:
+        events:
+          errorQuery: sum(avg_over_time(kube_pod_status_ready{namespace="postgres",pod=~"postgres-postgresql-.*",pod!~".*-cron-.*",condition="false"}[{{.window}}]))
+          totalQuery: sum(avg_over_time(kube_pod_status_ready{namespace="postgres",pod=~"postgres-postgresql-.*",pod!~".*-cron-.*"}[{{.window}}]))
+      alerting:
+        name: PostgresAvailability
+        pageAlert:
+          labels:
+            severity: page
+        ticketAlert:
+          labels:
+            severity: ticket

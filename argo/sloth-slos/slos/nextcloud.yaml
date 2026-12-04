@@ -1,0 +1,47 @@
+# Nextcloud Files — availability SLO (30d).
+#
+# SLI (events): share of nextcloud pods Ready, from kube-state-metrics
+# (scraped by the main KPS Prometheus 93.11.0; kube-state-metrics
+# ServiceMonitor is part of the KPS chart). The query is an
+# avg_over_time over sloth's {{.window}} so every burn-rate window is a
+# real time-weighted ratio, not a snapshot.
+#
+#   error = not-Ready pods / total pods, per window.
+#
+# `pod!~".*-cron-.*"` is REQUIRED here, not defence in depth:
+# argo/nextcloud/argocd.yaml sets cronjob.enabled: true, so a CronJob
+# named <release>-cron spawns a short-lived pod every 5m. A Succeeded
+# pod reports Ready=false forever, so without the exclusion the cron
+# pods alone would burn ~10% of the error budget and breach the SLO
+# permanently.
+#
+# NOT covered: latency. The nextcloud chart ships an exporter
+# (xperimental/nextcloud-exporter) but VOW sets metrics.enabled: false,
+# and the exporter only carries prometheus.io/scrape annotations — the
+# chart has no ServiceMonitor, so enabling it alone would still not
+# land metrics in KPS Prometheus. There is no p99 SLI for this service
+# until a scraped latency signal exists. The SLO studio's
+# currentLatencyP99Ms stays null for nextcloud.
+apiVersion: sloth.slok.dev/v1
+kind: PrometheusServiceLevel
+metadata:
+  name: slo-nextcloud
+  namespace: nextcloud
+spec:
+  service: nextcloud
+  slos:
+    - name: nextcloud-availability
+      objective: 99.5
+      description: "99.5% of Nextcloud Files pods Ready over 30d."
+      sli:
+        events:
+          errorQuery: sum(avg_over_time(kube_pod_status_ready{namespace="nextcloud",pod=~"nextcloud-.*",pod!~".*-cron-.*",condition="false"}[{{.window}}]))
+          totalQuery: sum(avg_over_time(kube_pod_status_ready{namespace="nextcloud",pod=~"nextcloud-.*",pod!~".*-cron-.*"}[{{.window}}]))
+      alerting:
+        name: NextcloudAvailability
+        pageAlert:
+          labels:
+            severity: page
+        ticketAlert:
+          labels:
+            severity: ticket
