@@ -10,14 +10,15 @@
  *
  * - `listScaledObjects` reads real ScaledObject CRs
  *   (`kubectl get scaledobjects -A -o json`) after verifying the KEDA
- *   CRD exists. KEDA is NOT in the Argo catalog (no `argo/keda`) and
- *   no k3s script or doc installs it — the only in-repo KEDA mentions
- *   are optional per-chart scaler blocks (vigil/airflow/trino, all
- *   disabled) that themselves say "Requires KEDA installed". So a
- *   cluster without KEDA gets an explicit "KEDA not installed" error
- *   (ClusterUnavailableError → 503), never invented ScaledObjects.
- *   Installing KEDA is a cluster-side operator step, like the Hubble
- *   install in #160; this code detects and reports, it does not install.
+ *   CRD exists. KEDA ships as a catalog app (`argo/keda`,
+ *   kedacore/keda chart) — no k3s script or doc installs it, and the
+ *   only other in-repo KEDA mentions are optional per-chart scaler
+ *   blocks (vigil/airflow/trino, all disabled) that themselves say
+ *   "Requires KEDA installed". So a cluster without KEDA gets an
+ *   explicit "KEDA not installed" error (ClusterUnavailableError →
+ *   503), never invented ScaledObjects. Enabling the catalog app is
+ *   the operator step, like the Hubble install in #160; this code
+ *   detects and reports, it does not install.
  * - Replica counts are read live from the target Deployment /
  *   StatefulSet (`status.replicas`, falling back to `spec.replicas`).
  * - `triggerMetadata.currentValue` is null: a ScaledObject CR carries
@@ -144,8 +145,8 @@ function defaultSleep(ms: number): Promise<void> {
 
 export const KEDA_NOT_INSTALLED_MESSAGE =
   'KEDA is not installed in this cluster: the scaledobjects.keda.sh CRD is absent. ' +
-  'Install KEDA first (e.g. helm install keda kedacore/keda --namespace keda --create-namespace); ' +
-  'there is no KEDA entry in the Argo catalog yet, so this is an operator step.';
+  'Enable the keda app in the Argo catalog (argo/keda, kedacore/keda chart) and let it sync first; ' +
+  'until the CRD exists this studio stays unavailable.';
 
 /** Image for the ephemeral loader pod: curl only, no hey/k6 binary exists in the allowlist. */
 export const KEDA_LOADER_IMAGE = 'curlimages/curl:8.5.0';
