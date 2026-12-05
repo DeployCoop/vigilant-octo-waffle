@@ -1,0 +1,60 @@
+# SpinKube runtime-class-manager — installs the Wasm shim on nodes.
+#
+# This is the other half of the SpinKube install (see
+# argo/spin-operator/argocd.yaml for the runtime choice). The
+# spin-operator chart alone installs no shim and creates no
+# RuntimeClass, so a pod with runtimeClassName `wasmtime-spin-v2`
+# would never run. runtime-class-manager closes that gap: given a
+# `Shim` custom resource it downloads the containerd-shim-spin
+# binary onto each matching node, patches containerd, and creates
+# the corresponding RuntimeClass itself.
+#
+# VERSION (verified live 2026-12-05): runtime-class-manager v0.2.0
+# is the latest release (GitHub API: tag v0.2.0, published
+# 2026-03-17) and the version the current spinkube.dev docs pin.
+# Chart digest:
+# sha256:2b9097e7b928c3ac2bd03d4f37703108b1a975a5ec5551ac8ea142a1a5967781
+# (oci://ghcr.io/spinframework/charts/runtime-class-manager:0.2.0).
+# The chart bundles the Shim CRD (crds/runtime.spinkube.dev_shims.yaml),
+# so skipCrds stays false — the CRD must install with the chart,
+# before the Shim CR in init/runtime-class-manager/ is applied.
+#
+# The Shim CR itself (init/runtime-class-manager/spin-v2-shim.yaml)
+# is the upstream v0.28.0 sample vendored verbatim: it selects nodes
+# labelled `spin=true`, fetches containerd-shim-spin v2 v0.28.0
+# (latest release, published 2026-12-02, sha256-pinned per arch),
+# and creates RuntimeClass `wasmtime-spin-v2` with handler `spin-v2`
+# — the name the wasm studio's catalog deploys against. Nodes are
+# labelled by src/runtime-class-manager.sh (the docs' required step).
+#
+# Resources are modest single-node values (the chart leaves them
+# unset by default); there is nothing else to override.
+metadata:
+  name: runtime-class-manager-${THIS_NAMESPACE}
+  namespace: argocd
+spec:
+  destination:
+    namespace: ${THIS_NAMESPACE}
+    server: https://kubernetes.default.svc
+  project: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - ServerSideApply=false
+  source:
+    repoURL: oci://ghcr.io/spinframework/charts/runtime-class-manager
+    chart: runtime-class-manager
+    targetRevision: 0.2.0
+    helm:
+      skipCrds: false
+      values: |
+        # Modest single-node values (chart default is unset).
+        resources:
+          limits:
+            cpu: 100m
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 64Mi

@@ -308,7 +308,14 @@ spec:
           #    - name: my-minio-bucket
           #      objectLock: false        # optional
           #      region: us-east-1        # optional
-          buckets: [ ]
+          #
+          # velero-backups is the Velero BackupStorageLocation bucket
+          # (argo/velero): the tenant operator creates it at provisioning
+          # so the BSL validates on first sync instead of failing against
+          # a non-existent bucket. Dedicated to Velero — no prefix needed.
+          buckets:
+            - name: ${THIS_VELERO_BUCKET}
+              region: ${THIS_VELERO_REGION}
           ###
           # Array of Kubernetes secrets from which the Operator generates MinIO users during tenant provisioning.
           #
