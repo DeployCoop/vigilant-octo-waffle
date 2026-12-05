@@ -1,3 +1,17 @@
+# Velero (chart 12.2.5, Velero 1.18.2) — BackupStorageLocation backend:
+# in-cluster MinIO tenant (argo/minio-tenant), S3 provider "aws" via
+# velero-plugin-for-aws, bucket ${THIS_VELERO_BUCKET} (created by the
+# tenant chart's `buckets:` list — Velero does not create buckets and BSL
+# validation fails against a missing bucket). Credentials are the MinIO
+# tenant root keys (THIS_MINIO_ACCESS_KEY / THIS_MINIO_SECRET_KEY).
+# Why MinIO, not SeaweedFS: MinIO is S3-native and already addressed
+# in-cluster as ${THIS_NAME}-minio:9000 (argo/opencti uses it); SeaweedFS
+# ships with its S3 gateway disabled (filer.s3.enabled and s3.enabled
+# both false in argo/seaweedFS) and would need a new component + auth
+# wiring. EnableCSI stays off — see the `features:` note below.
+# Dr drills (packages/orchestrator/src/dr.ts) create real Backup/Restore
+# CRs in namespace `velero` and restore into `vow-dr-scratch`; this BSL
+# is the default location those backups land in.
 metadata:
   name: velero-${THIS_NAMESPACE}
   namespace: argocd
@@ -47,7 +61,15 @@ spec:
               key:
             # Additional provider-specific configuration. See link above
             # for details of required/optional fields for your provider.
-            config: {}
+            # S3-compatible endpoint: the in-cluster MinIO tenant
+            # (${THIS_NAME}-minio:9000 — the same address opencti uses).
+            # region is required by velero-plugin-for-aws; MinIO's
+            # default region is us-east-1. s3ForcePathStyle is required
+            # because MinIO is addressed by path, not bucket subdomains.
+            config:
+              region: "${THIS_VELERO_REGION}"
+              s3ForcePathStyle: "${THIS_VELERO_S3_FORCE_PATH_STYLE}"
+              s3Url: "${THIS_VELERO_S3_URL}"
             #  region:
             #  s3ForcePathStyle:
             #  s3Url:
@@ -149,7 +171,19 @@ spec:
           # Bool flag to configure Velero server to move data by default for all snapshots supporting data movement. Default: false
           defaultSnapshotMoveData:
           # Comma separated list of velero feature flags. default: empty
-          # features: EnableCSI
+          # EnableCSI is deliberately NOT enabled: the cluster's default
+          # StorageClass is hostpath (local-path provisioner, not CSI),
+          # every OpenEBS CSI driver ships with csi.volumeSnapshots.enabled:
+          # false (argo/openebs), and no VolumeSnapshotClass exists in any
+          # Argo-managed app (csi-driver-nfs installs the CRDs but sets
+          # volumeSnapshotClass.create: false; the only VSC in the repo is
+          # a Longhorn one in the standalone src/k3s_storage.sh helper
+          # and Longhorn is not deployed). Enabling it without a snapshot
+          # controller + VolumeSnapshotClass would make Velero attempt CSI
+          # snapshots that can never complete. Revisit when a CSI driver
+          # with snapshots + a VolumeSnapshotClass lands; until then the
+          # dr drill restores objects, and volume bytes only to the extent
+          # Velero captured them (see packages/orchestrator/src/dr.ts).
           features:
           # Configures the timeout for provisioning the volume created from the CSI snapshot. Default: 30m
           dataMoverPrepareTimeout:
@@ -194,4 +228,32 @@ spec:
         ##
         ## Settings for additional Velero resources.
         ##
+
+        ##
+        ## Object-storage plugin + credentials (MinIO S3 backend).
+        ## The AWS plugin is required: provider "aws" has no built-in
+        ## implementation in the Velero server image. Image pin matches
+        ## the chart's own documented example for 12.2.5 (Velero 1.18.2).
+        ## credentials.secretContents.cloud becomes the `cloud` key of the
+        ## chart-created secret in the velero namespace; the BSL above
+        ## leaves credential.name/key empty on purpose so Velero uses that
+        ## default secret. The keys are the MinIO tenant root credentials
+        ## (random-generated defaults in src/default.env) — no new secret
+        ## material is introduced here.
+        ##
+        initContainers:
+          - name: velero-plugin-for-aws
+            image: velero/velero-plugin-for-aws:v1.13.1
+            imagePullPolicy: IfNotPresent
+            volumeMounts:
+              - mountPath: /target
+                name: plugins
+
+        credentials:
+          useSecret: true
+          secretContents:
+            cloud: |
+              [default]
+              aws_access_key_id = ${THIS_MINIO_ACCESS_KEY}
+              aws_secret_access_key = ${THIS_MINIO_SECRET_KEY}
         
