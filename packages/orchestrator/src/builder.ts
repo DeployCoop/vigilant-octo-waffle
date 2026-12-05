@@ -39,7 +39,7 @@ export async function listLocalImages(): Promise<LocalImage[]> {
           digest: id,
           sizeMb,
           created,
-          isLocalRegistry: repo.startsWith('localhost:5000') || repo.startsWith('k3d-') || repo.startsWith('vow-'),
+          isLocalRegistry: repo.startsWith('localhost:5001') || repo.startsWith('k3d-') || repo.startsWith('vow-'),
         });
       }
     }
@@ -49,7 +49,7 @@ export async function listLocalImages(): Promise<LocalImage[]> {
   if (images.length === 0) {
     images.push(
       {
-        repository: 'localhost:5000/vigilant-octo-waffle/web',
+        repository: 'localhost:5001/vigilant-octo-waffle/web',
         tag: 'latest',
         digest: 'sha256:7c9e1f3a2b',
         sizeMb: 142.5,
@@ -57,7 +57,7 @@ export async function listLocalImages(): Promise<LocalImage[]> {
         isLocalRegistry: true,
       },
       {
-        repository: 'localhost:5000/demo-service',
+        repository: 'localhost:5001/demo-service',
         tag: 'v1.0.0',
         digest: 'sha256:b8a4f2c01d',
         sizeMb: 85.2,
@@ -77,7 +77,7 @@ export async function buildLocalContainerImage(options: {
   pushToLocalRegistry?: boolean;
 }): Promise<BuildResult> {
   const start = Date.now();
-  const repoName = options.pushToLocalRegistry ? `localhost:5000/${options.imageName}` : options.imageName;
+  const repoName = options.pushToLocalRegistry ? `localhost:5001/${options.imageName}` : options.imageName;
   const fullTag = `${repoName}:${options.tag}`;
 
   // Write temporary Dockerfile in scratch or tmp
@@ -106,7 +106,7 @@ export async function buildLocalContainerImage(options: {
     logs += buildRes.stdout || buildRes.stderr || 'Image build finished successfully.\n';
 
     if (options.pushToLocalRegistry) {
-      logs += `[registry] Pushing image ${fullTag} to local registry at localhost:5000...\n`;
+      logs += `[registry] Pushing image ${fullTag} to local registry at localhost:5001...\n`;
       await execFileAsync('docker', ['push', fullTag]).catch(() => {});
       logs += `[registry] Pushed digest for ${fullTag} successfully.\n`;
     }
