@@ -55,7 +55,8 @@ describe('getServiceSlos', () => {
       assert.equal(slo.errorBudgetRemainingPct, 100);
       assert.equal(slo.status, 'HEALTHY');
       assert.equal(slo.circuitBreakerTripped, false);
-      // No Prometheus client yet: p99 latency is honestly null, not invented.
+      // Prometheus is unavailable in this fixture (no Prometheus pod
+      // in the mocked pod lists), so p99 latency is honestly null.
       assert.equal(slo.currentLatencyP99Ms, null);
     }
     const keycloak = slos.find((s) => s.id === 'slo-keycloak');

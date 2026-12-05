@@ -403,14 +403,28 @@ spec:
             headerLabels: {}  # @schema type:[object, null]
             service:
               # -- Create a dedicated metrics service to use with ServiceMonitor
-              enabled: false
+              # Enabled (track 4, sloth SLOs): the metrics endpoint
+              # already exists on the pod (--metrics.prometheus=true),
+              # but without this Service + the ServiceMonitor below the
+              # main KPS Prometheus never scrapes it, so the traefik
+              # latency histogram (traefik_entrypoint_request_duration_seconds_*)
+              # is unreachable and the traefik-latency SLO has no SLI.
+              enabled: true
               labels: {}
               annotations: {}
             # -- When set to true, it won't check if Prometheus Operator CRDs are deployed
-            disableAPICheck:  # @schema type:[boolean, null]
+            # true: the chart's API check fails under `helm template`
+            # and under ArgoCD (neither sees the KPS-installed
+            # monitoring.coreos.com CRDs at render time). The CRDs do
+            # exist on the cluster once the KPS app syncs, so skipping
+            # the render-time check is safe.
+            disableAPICheck: true
             serviceMonitor:
               # -- Enable optional CR for Prometheus Operator. See EXAMPLES.md for more details.
-              enabled: false
+              # Enabled (track 4, sloth SLOs): see `service` above.
+              # KPS serviceMonitorSelector is {} (match-all), so this
+              # monitor is picked up with no selector change.
+              enabled: true
               metricRelabelings: []
               relabelings: []
               jobLabel: ""

@@ -44,8 +44,10 @@ spec:
           labelSelector: ""     # Sloth will handle only the ones that match the selector.
           namespace: ""         # The namespace where sloth will the CRs to process.
           extraLabels: {}       # Labels that will be added to all the generated SLO Rules.
-          defaultSloPeriod: ""  # The slo period used by sloth (e.g. 30d).
-          optimizedRules: true  # Reduce prom load for calculating period window burnrates.
+          # Explicit 30d: the SLO period the four sloth-slos CRs are
+          # written against. (The controller default is also 30d; this
+          # pins it so a chart-default change cannot silently move it.)
+          defaultSloPeriod: "30d"  # The slo period used by sloth (e.g. 30d).
           debug:
             enabled: false
           # Could be: default or json

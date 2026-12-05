@@ -1,0 +1,39 @@
+# SLOs as code (track 4): the four PrometheusServiceLevel CRs in slos/
+# are synced by this Application and consumed by the sloth controller
+# (argo/sloth, chart 0.16.0, operator mode). The controller watches
+# PrometheusServiceLevel CRs cluster-wide (sloth.namespace is unset)
+# and generates a PrometheusRule per CR in the CR's own namespace.
+# The main KPS Prometheus 93.11.0 picks those rules up from any
+# namespace (prometheusSpec.ruleSelector {} + ruleNamespaceSelector {}
+# — verified in the rendered Prometheus object).
+#
+# The CRs live in their service namespaces (keycloak, nextcloud,
+# postgres, traefik), not in one central namespace: the SLO — and its
+# generated PrometheusRule — is deleted with the service. The
+# destination.namespace below is only a fallback; every manifest
+# declares its own namespace.
+#
+# Ordering: the sloth CRD (installed by the sloth Application) must
+# exist before these CRs can apply. If this app syncs first it goes
+# OutOfSync and self-heals once the CRD lands — no manual step.
+# Sync the sloth app first on a fresh cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sloth-slos-${THIS_NAMESPACE}
+  namespace: argocd
+spec:
+  destination:
+    namespace: ${THIS_NAMESPACE}
+    server: https://kubernetes.default.svc
+  project: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - ServerSideApply=false
+  source:
+    repoURL: ${THIS_REPO_URL}
+    targetRevision: HEAD
+    path: argo/sloth-slos/slos
