@@ -1,0 +1,68 @@
+# SpinKube spin-operator — the Wasm runtime for the wasm studio.
+#
+# WHY THIS RUNTIME (repo evidence, not a guess):
+# - The wasm studio's catalog (`packages/orchestrator/src/wasm.ts`)
+#   deploys against RuntimeClass `wasmtime-spin-v2` (two of its three
+#   services) and the old implementation claimed wasmtime / spin.
+#   `wasmtime-spin-v2` is exactly the RuntimeClass SpinKube creates —
+#   the studio was written against SpinKube's naming.
+# - SpinKube maps Spin apps onto native Kubernetes objects
+#   (Deployments, Services, RuntimeClasses), which is the shape the
+#   wasm studio already deploys (plain Deployments with a
+#   runtimeClassName), rather than a separate control plane.
+# - WHY NOT the others: wasmCloud runs its own hosts behind a
+#   NATS/wadm control plane and creates no RuntimeClass, so it cannot
+#   satisfy the studio's `supported` check (live RuntimeClass list);
+#   kwasm is the shim-only predecessor that runtime-class-manager's
+#   own README calls it the "spiritual successor" of, with no
+#   operator and no SpinApp CRD; bare WasmEdge would cover only the
+#   catalog's third service (`wasmedge`) and has no operator in this
+#   repo — a WasmEdge shim is a separate follow-up, not this slice.
+#
+# VERSION (verified live 2026-12-05): spin-operator v0.6.1 is the
+# latest release (GitHub API: tag v0.6.1, published 2025-07-09) and
+# the version the current spinkube.dev docs pin. Chart digest:
+# sha256:da40015162864d053bc400776fecae2603548c8676f4afc2610b845834cb05d1
+# (oci://ghcr.io/spinframework/charts/spin-operator:0.6.1).
+#
+# WHAT THE CHART DOES NOT INSTALL (verified by `helm template`:
+# 17 objects, no CRDs, no RuntimeClass, no executor):
+# - The SpinApp/SpinAppExecutor CRDs — vendored verbatim from the
+#   v0.6.1 release into init/spin-operator/spin-operator.crds.yaml
+#   and applied by src/spin-operator.sh before the operator starts.
+# - The containerd-shim-spin SpinAppExecutor — vendored verbatim
+#   into init/spin-operator/spin-shim-executor.yaml.
+# - The `wasmtime-spin-v2` RuntimeClass — deliberately NOT the
+#   release's spin-operator.runtime-class.yaml: that file sets
+#   handler `spin` (the pre-baked kind-image handler), while on a
+#   runtime-class-manager node the shim is registered under handler
+#   `spin-v2`. Applying it would overwrite the RuntimeClass
+#   runtime-class-manager owns with a handler nothing serves. The
+#   RuntimeClass is created by the `spin-v2` Shim CR in
+#   init/runtime-class-manager/ (see argo/runtime-class-manager).
+#
+# PREREQUISITE: cert-manager — the chart renders cert-manager
+# Certificate/Issuer resources for its webhooks, so cert-manager
+# (src/certmanager.sh, registry id `certmanager`) must be installed
+# first; declared as a registry dependency. Chart values are left at
+# their defaults (operator limits 500m/128Mi, requests 10m/64Mi are
+# the chart's own); there is nothing to override for a single-node
+# local cluster.
+metadata:
+  name: spin-operator-${THIS_NAMESPACE}
+  namespace: argocd
+spec:
+  destination:
+    namespace: ${THIS_NAMESPACE}
+    server: https://kubernetes.default.svc
+  project: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - ServerSideApply=false
+  source:
+    repoURL: oci://ghcr.io/spinframework/charts/spin-operator
+    chart: spin-operator
+    targetRevision: 0.6.1
