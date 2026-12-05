@@ -378,6 +378,21 @@ export const APP_CATALOG: AppDefinition[] = [
     estimatedMemoryMb: 128,
   },
   {
+    // No subdomain or port: KEDA has no UI; its operator, metrics API
+    // server, and admission webhooks are cluster-internal, and the
+    // keda studio reads ScaledObject CRs via kubectl. Installs the
+    // scaledobjects.keda.sh CRD the studio gates on.
+    id: 'keda',
+    name: 'KEDA',
+    category: 'Observability & Monitoring',
+    description: 'Event-driven autoscaler for Kubernetes workloads (ScaledObjects, scale-to-zero)',
+    enablerVar: 'KEDA_ENABLED',
+    argoPath: 'argo/keda',
+    docsUrl: 'https://keda.sh/',
+    icon: 'Zap',
+    estimatedMemoryMb: 512,
+  },
+  {
     id: 'vigil',
     name: 'Vigil',
     category: 'Observability & Monitoring',
