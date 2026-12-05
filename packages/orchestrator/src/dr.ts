@@ -65,12 +65,14 @@
  *   database would need `kubectl exec`, which the executor argv policy
  *   forbids, and there is no psql client pod in the drill.
  * - Volume data is only restored to the extent Velero captured it:
- *   argo/velero pins chart 12.2.5 (Velero 1.18.x) with `features:`
- *   empty (EnableCSI commented out) and placeholder storage defaults
- *   (provider openebs, bucket "example"), so on a default deployment a
- *   backup may capture objects without CSI volume snapshots, or fail
- *   validation against a non-existent bucket. The drill reports what
- *   Velero actually did; it does not claim volume bytes were restored.
+ *   argo/velero pins chart 12.2.5 (Velero 1.18.x) with a real MinIO S3
+ *   BackupStorageLocation (provider aws, bucket "velero-backups") but
+ *   `features:` empty: EnableCSI stays off because the cluster's
+ *   default StorageClass is hostpath (not CSI) and no
+ *   VolumeSnapshotClass exists in any Argo-managed app, so a backup
+ *   captures objects without CSI volume snapshots. The drill reports
+ *   what Velero actually did; it does not claim volume bytes were
+ *   restored.
  */
 import { ClusterUnavailableError } from './errors.js';
 import { K8sClient, type PodInfo } from './k8s.js';

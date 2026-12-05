@@ -202,3 +202,40 @@ describe('preserveUnknown sweep: real templates', () => {
     assert.match(on, /enabled: true/, 'minio toggle honors the configured value');
   });
 });
+
+describe('velero BackupStorageLocation: real MinIO S3 backend', () => {
+  it('velero app renders provider aws, the real bucket, and the MinIO endpoint', () => {
+    const out = renderAppManifest(repoRoot, 'velero');
+    assert.ok(out, 'velero manifest renders');
+    assert.match(out, /provider: "aws"/, 'BSL provider is aws (S3), not the placeholder openebs');
+    assert.match(out, /bucket: "velero-backups"/, 'BSL bucket is the real velero-backups bucket');
+    assert.ok(!out.includes('provider: "openebs"'), 'no placeholder provider remains');
+    assert.ok(!out.includes('bucket: "example"'), 'no placeholder bucket remains');
+    assert.match(out, /region: "us-east-1"/, 'AWS plugin region set (MinIO default)');
+    assert.match(out, /s3ForcePathStyle: "true"/, 'path-style addressing for MinIO');
+    assert.match(
+      out,
+      /s3Url: "http:\/\/\S+-minio\.\S+\.svc\.cluster\.local:9000"/,
+      'BSL points at the in-cluster MinIO tenant service, not an external endpoint',
+    );
+    assert.ok(
+      out.includes('velero-plugin-for-aws:v1.13.1'),
+      'AWS plugin initContainer present — provider aws has no built-in implementation',
+    );
+    assert.match(out, /aws_access_key_id = \S+/, 'cloud credentials carry an access key');
+    assert.match(out, /aws_secret_access_key = \S+/, 'cloud credentials carry a secret key');
+    assert.ok(!out.includes('${THIS_MINIO_ACCESS_KEY}'), 'MinIO access key expands');
+    assert.ok(!out.includes('${THIS_MINIO_SECRET_KEY}'), 'MinIO secret key expands');
+    assert.match(out, /^\s+features:\s*$/m, 'features: stays empty (EnableCSI off — see note)');
+    assert.ok(
+      out.includes('EnableCSI is deliberately NOT enabled'),
+      'the manifest records why CSI snapshots are off',
+    );
+  });
+
+  it('minio-tenant provisions the velero bucket so the BSL validates', () => {
+    const out = renderAppManifest(repoRoot, 'minio-tenant');
+    assert.ok(out, 'minio-tenant manifest renders');
+    assert.match(out, /- name: velero-backups/, 'tenant creates the velero-backups bucket');
+  });
+});
