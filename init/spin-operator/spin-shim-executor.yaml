@@ -1,0 +1,14 @@
+# Vendored verbatim from the spin-operator v0.6.1 release:
+#   https://github.com/spinframework/spin-operator/releases/download/v0.6.1/spin-operator.shim-executor.yaml
+# Body sha256 (without this header): 2d0a0aa0aa1246435ee7c5869aad54058814fa9f690898e9ef629dc3b1cf6b2d
+# The containerd-shim-spin SpinAppExecutor the operator needs before
+# it can run a Spin app (the chart NOTES.txt prescribe this apply).
+apiVersion: core.spinkube.dev/v1alpha1
+kind: SpinAppExecutor
+metadata:
+  name: containerd-shim-spin
+spec:
+  createDeployment: true
+  deploymentConfig:
+    runtimeClassName: wasmtime-spin-v2
+    installDefaultCACerts: true

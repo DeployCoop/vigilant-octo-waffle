@@ -130,6 +130,46 @@ export const APP_CATALOG: AppDefinition[] = [
     icon: 'AppWindow',
     estimatedMemoryMb: 256,
   },
+  {
+    // The Wasm runtime for the wasm studio: its catalog deploys
+    // against RuntimeClass `wasmtime-spin-v2`, which is exactly the
+    // RuntimeClass SpinKube creates (spin-operator 0.6.1, chart
+    // oci://ghcr.io/spinframework/charts/spin-operator). The chart
+    // installs no CRDs / executor / RuntimeClass — those come from
+    // init/spin-operator (vendored v0.6.1 release assets) and from
+    // runtime-class-manager, which owns the RuntimeClass. Requires
+    // cert-manager (webhook Certificate/Issuer) first.
+    id: 'spin-operator',
+    name: 'Spin Operator (SpinKube)',
+    category: 'DevOps & GitOps',
+    description:
+      'SpinKube operator: reconciles SpinApp CRs into Deployments running WebAssembly modules under the wasmtime-spin-v2 RuntimeClass — the runtime the Wasm studio deploys against',
+    enablerVar: 'SPIN_OPERATOR_ENABLED',
+    argoPath: 'argo/spin-operator',
+    initPath: 'init/spin-operator',
+    docsUrl: 'https://www.spinkube.dev/docs/',
+    icon: 'Cpu',
+    estimatedMemoryMb: 128,
+    dependencies: ['certmanager', 'runtime-class-manager'],
+  },
+  {
+    // Installs the containerd-shim-spin Wasm shim onto nodes labelled
+    // `spin=true` and creates the `wasmtime-spin-v2` RuntimeClass
+    // (runtime-class-manager 0.2.0, Shim CR pinned to shim v0.28.0).
+    // Without it the spin-operator chart alone leaves the studio's
+    // `supported` check false: no RuntimeClass, no shim on any node.
+    id: 'runtime-class-manager',
+    name: 'Runtime Class Manager (SpinKube)',
+    category: 'DevOps & GitOps',
+    description:
+      'Installs the containerd-shim-spin Wasm shim onto labelled nodes and creates the wasmtime-spin-v2 RuntimeClass the Wasm studio needs',
+    enablerVar: 'RUNTIME_CLASS_MANAGER_ENABLED',
+    argoPath: 'argo/runtime-class-manager',
+    initPath: 'init/runtime-class-manager',
+    docsUrl: 'https://github.com/spinframework/runtime-class-manager',
+    icon: 'Layers',
+    estimatedMemoryMb: 128,
+  },
 
   // Security & Identity
   {
