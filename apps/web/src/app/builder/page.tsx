@@ -114,7 +114,7 @@ CMD ["pnpm", "start"]`
             <span>Local OCI Image Builder & Registry Studio</span>
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Build container images directly in-cluster and push to local registry (localhost:5000) for instant sub-second ArgoCD deployment.
+            Build container images directly in-cluster and push to local registry (localhost:5001) for instant sub-second ArgoCD deployment.
           </p>
         </div>
 
@@ -181,7 +181,7 @@ CMD ["pnpm", "start"]`
                 onChange={(e) => setPushLocal(e.target.checked)}
                 className="rounded border-slate-800 bg-slate-950 text-sky-500 focus:ring-0"
               />
-              <span>Push to local cluster registry (localhost:5000)</span>
+              <span>Push to local cluster registry (localhost:5001)</span>
             </label>
           </div>
         </div>
@@ -226,7 +226,7 @@ CMD ["pnpm", "start"]`
       <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-slate-800">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Local Container Image Registry (localhost:5000)
+            Local Container Image Registry (localhost:5001)
           </h3>
           <span className="text-xs text-slate-500">{images.length} Images</span>
         </div>
