@@ -953,7 +953,7 @@ spec:
         
             ## How long to retain metrics
             ##
-            retention: 10d
+            retention: 30d
         
             ## Maximum size of metrics
             ##

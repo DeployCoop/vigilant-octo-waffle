@@ -51,11 +51,11 @@
  * never an invented value, and never a 503 for the page: only a
  * down cluster throws ClusterUnavailableError.
  *
- * Caveat: KPS retention is 10d (see
- * argo/kube-prometheus-stack/argocd.yaml), so sloth's 30d
- * `ratio_rate30d` / period-burn rules average only the retained
- * window until retention is raised — the measured consumption is
- * real, but over ~10d of history, not 30d.
+ * KPS retention is 30d (see
+ * argo/kube-prometheus-stack/argocd.yaml), matching sloth's 30d
+ * `ratio_rate30d` / period-burn windows — the measured consumption
+ * is real over the full 30d of history. (Raised from 10d, which
+ * covered only ~10d of the 30d window.)
  * - The circuit breaker is a REAL Rollout pause: trip pauses the
  *   workload (`kubectl argo rollouts pause` for Rollout CRs,
  *   `kubectl rollout pause` for plain workloads), reset resumes it,
