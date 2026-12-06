@@ -31,7 +31,8 @@ GitHub Pages on pushes to `main` that touch `apps/githubio/**` (PRs get a
 build-only check). A project Pages site is served from `/<repo-name>`, so
 the deploy build sets `GITHUBIO_BASE_PATH=/vigilant-octo-waffle`, which
 `next.config.ts` turns into the export's `basePath`/`assetPrefix`. Local
-and PR builds leave it unset.
+builds leave it unset; PR builds set it too, so the PR check verifies the
+exact variant main deploys.
 
 One-time setup: in the repository settings, set **Pages → Source** to
 **GitHub Actions**.

@@ -4,11 +4,12 @@
 # summary table (gate -> PASS / SKIPPED / FAIL).
 #
 # Gates mirrored from .github/workflows/ci.yml:
-#   1. Tests & typecheck   (orchestrator / web / ink tests; web+ink+
-#                            githubio typechecks; orchestrator typechecks
-#                            via its build)
-#   2. Production build    (pnpm build; plus the Docker image build when
-#                            docker is present)
+#   1. Tests & typecheck   (orchestrator / web / ink / githubio tests;
+#                            web+ink+githubio typechecks; orchestrator
+#                            typechecks via its build)
+#   2. Production build    (pnpm build; plus the Docker image build and
+#                            the compose boot + catalog smoke when docker
+#                            is present)
 #   3. Lint                (pnpm -r lint, with each package's budget)
 #   4. ShellCheck          (error severity gate + warning budget, exactly
 #                            as CI invokes it)
@@ -97,6 +98,11 @@ if ! pnpm --filter @vow/web typecheck; then GATE1_FAIL=1; fi
 if ! pnpm --filter @vow/ink typecheck; then GATE1_FAIL=1; fi
 if ! pnpm --filter @vow/githubio typecheck; then GATE1_FAIL=1; fi
 
+# E4: the githubio base-path test ran nowhere (not in any CI job, not
+# here) — it pins the asset-prefix contract a wrong GITHUBIO_BASE_PATH
+# breaks, silently, on Pages.
+if ! pnpm --filter @vow/githubio test; then GATE1_FAIL=1; fi
+
 if [ "$GATE1_FAIL" -eq 0 ]; then record "Tests & typecheck" "PASS"; else record "Tests & typecheck" "FAIL"; fi
 
 # ------------------------------------------------------- 2. Production build
@@ -105,11 +111,79 @@ GATE2_FAIL=0
 if ! pnpm build; then GATE2_FAIL=1; fi
 if have docker; then
   if ! docker build -t vow-web:ci .; then GATE2_FAIL=1; fi
+  # Compose smoke (E4, mirrors the CI build job): boot the image under
+  # the repo's docker-compose.yaml and probe GET /api/apps — 200 plus a
+  # non-empty catalog with at least one deployable app. Plain
+  # `docker run` + polling `/` passes on an image whose deploy paths and
+  # compose mounts are broken; this probe fails on the pre-fix shape
+  # (E2: .env mounted as a directory -> EISDIR -> 500; E1: no argo/ or
+  # charts/ trees -> every app deployable:false). E3 (missing binaries)
+  # is not covered — /api/apps shells out to nothing.
+  if docker compose version >/dev/null 2>&1 && have curl; then
+    SMOKE_FAIL=0
+    compose_cleanup() {
+      docker compose down >/dev/null 2>&1 || true
+      # Compose's short-syntax mounts create host directories for
+      # missing files (E2). Remove only directories Docker may have
+      # created — never a real file.
+      for p in .env .env.enabler .secrets .argo_overrides; do
+        if [ -d "$p" ]; then rm -rf "$p"; fi
+      done
+    }
+    if docker compose up -d --build; then
+      ok=""
+      for i in $(seq 1 60); do
+        if ! docker inspect -f '{{.State.Running}}' vow-control-plane 2>/dev/null | grep -q '^true$'; then
+          note "compose container is no longer running on attempt $i"
+          break
+        fi
+        code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ || true)
+        case "$code" in
+          200|301|302|303|307|308|401) ok=1; note "app answered HTTP $code on attempt $i"; break ;;
+        esac
+        sleep 2
+      done
+      docker logs vow-control-plane || true
+      if [ -z "$ok" ]; then SMOKE_FAIL=1; fi
+      if [ "$SMOKE_FAIL" -eq 0 ]; then
+        apps_code=$(curl -s -o /tmp/vow-apps.json -w '%{http_code}' http://127.0.0.1:3000/api/apps)
+        note "GET /api/apps answered HTTP $apps_code"
+        if [ "$apps_code" != "200" ]; then
+          head -c 2000 /tmp/vow-apps.json 2>/dev/null || true; echo
+          SMOKE_FAIL=1
+        elif ! node --input-type=module -e '
+          import fs from "node:fs";
+          const body = JSON.parse(fs.readFileSync("/tmp/vow-apps.json", "utf8"));
+          if (!Array.isArray(body.apps) || body.apps.length === 0) {
+            throw new Error("GET /api/apps returned an empty apps catalog");
+          }
+          const deployable = body.apps.filter((a) => a.deployable === true);
+          console.log("catalog apps: " + body.apps.length + ", deployable: " + deployable.length);
+          if (deployable.length === 0) {
+            throw new Error("no catalog app is deployable: argo/ and charts/ data trees are missing from the image or mounts (E1)");
+          }
+        '; then
+          SMOKE_FAIL=1
+        fi
+      fi
+    else
+      SMOKE_FAIL=1
+    fi
+    compose_cleanup
+    if [ "$SMOKE_FAIL" -ne 0 ]; then GATE2_FAIL=1; fi
+  else
+    loud_skip "Docker compose smoke test (part of the CI Production build job)" \
+      "docker compose or curl is not installed. CI boots the image with" \
+      "'docker compose up' and probes GET /api/apps (200, non-empty" \
+      "catalog, at least one deployable app). The image build above is" \
+      "the gate that ran locally."
+  fi
 else
   loud_skip "Docker image build (part of the CI Production build job)" \
-    "docker is not installed. CI builds the image and boots it (node" \
-    "version assertion, non-root uid assertion, HTTP smoke). The pnpm" \
-    "build above is the gate that ran locally."
+    "docker is not installed. CI builds the image and boots it under" \
+    "compose (node version assertion, non-root uid assertion, HTTP" \
+    "smoke + /api/apps catalog probe). The pnpm build above is the" \
+    "gate that ran locally."
 fi
 if [ "$GATE2_FAIL" -eq 0 ]; then record "Production build" "PASS"; else record "Production build" "FAIL"; fi
 
