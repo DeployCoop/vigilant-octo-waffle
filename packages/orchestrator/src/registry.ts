@@ -99,7 +99,7 @@ export const APP_CATALOG: AppDefinition[] = [
     id: 'velero',
     name: 'Velero',
     category: 'DevOps & GitOps',
-    description: 'Backup and migrate Kubernetes applications and persistent volumes',
+    description: 'Backup and migrate Kubernetes applications and persistent volumes (CSI snapshots via the NFS driver)',
     enablerVar: 'VELERO_ENABLED',
     argoPath: 'argo/velero',
     docsUrl: 'https://velero.io/docs/',

@@ -8,7 +8,10 @@
 # in-cluster as ${THIS_NAME}-minio:9000 (argo/opencti uses it); SeaweedFS
 # ships with its S3 gateway disabled (filer.s3.enabled and s3.enabled
 # both false in argo/seaweedFS) and would need a new component + auth
-# wiring. EnableCSI stays off — see the `features:` note below.
+# wiring. EnableCSI is ON — see the `features:` note below: the NFS CSI
+# driver supports snapshots (csi-driver-nfs ships the snapshotter
+# sidecar, the snapshot-controller, and a VolumeSnapshotClass), so
+# Velero snapshots nfs-csi PVCs via the built-in CSI path.
 # Dr drills (packages/orchestrator/src/dr.ts) create real Backup/Restore
 # CRs in namespace `velero` and restore into `vow-dr-scratch`; this BSL
 # is the default location those backups land in.
@@ -32,6 +35,10 @@ spec:
     targetRevision: 12.2.5
     helm:
       values: |
+        # Snapshots on: the VolumeSnapshotLocation below only renders
+        # when this is true (chart default, set explicitly so the
+        # intent is visible here rather than inherited silently).
+        snapshotsEnabled: true
         configuration:
           # Parameters for the BackupStorageLocation(s). Configure multiple by adding other element(s) to the backupStorageLocation slice.
           # See https://velero.io/docs/v1.6/api-types/backupstoragelocation/
@@ -91,12 +98,20 @@ spec:
         
           # Parameters for the VolumeSnapshotLocation(s). Configure multiple by adding other element(s) to the volumeSnapshotLocation slice.
           # See https://velero.io/docs/v1.6/api-types/volumesnapshotlocation/
+          # CSI snapshots use Velero's built-in CSI provider
+          # (velero.io/csi — no plugin, no credentials): the snapshot
+          # itself is a Kubernetes VolumeSnapshot against the
+          # VolumeSnapshotClass the csi-driver-nfs app creates
+          # (${THIS_NFS_SNAPSHOT_CLASS}), served by the
+          # snapshot-controller that app deploys. No data movement:
+          # defaultSnapshotMoveData stays false, so snapshots live
+          # in-cluster for the lifetime of the backup.
           volumeSnapshotLocation:
             # name is the name of the volume snapshot location where snapshots are being taken. If a name is not provided,
             # a volume snapshot location will be created with the name "default". Optional.
-          - name:
+          - name: ${THIS_VELERO_DEFAULT_SNAPSHOT_LOCATION}
             # provider is the name for the volume snapshot provider.
-            provider: ""
+            provider: "${THIS_VELERO_SNAPSHOT_PROVIDER}"
             credential:
               # name of the secret used by this volumeSnapshotLocation.
               name:
@@ -141,7 +156,7 @@ spec:
           # How long to wait by default before backups can be garbage collected. Default: 72h
           defaultBackupTTL:
           # Name of the default volume snapshot location.
-          defaultVolumeSnapshotLocations:
+          defaultVolumeSnapshotLocations: ${THIS_VELERO_DEFAULT_SNAPSHOT_LOCATION}
           # `velero server` default: empty
           disableControllers:
           # `velero server` default: false
@@ -171,20 +186,24 @@ spec:
           # Bool flag to configure Velero server to move data by default for all snapshots supporting data movement. Default: false
           defaultSnapshotMoveData:
           # Comma separated list of velero feature flags. default: empty
-          # EnableCSI is deliberately NOT enabled: the cluster's default
-          # StorageClass is hostpath (local-path provisioner, not CSI),
-          # every OpenEBS CSI driver ships with csi.volumeSnapshots.enabled:
-          # false (argo/openebs), and no VolumeSnapshotClass exists in any
-          # Argo-managed app (csi-driver-nfs installs the CRDs but sets
-          # volumeSnapshotClass.create: false; the only VSC in the repo is
-          # a Longhorn one in the standalone src/k3s_storage.sh helper
-          # and Longhorn is not deployed). Enabling it without a snapshot
-          # controller + VolumeSnapshotClass would make Velero attempt CSI
-          # snapshots that can never complete. Revisit when a CSI driver
-          # with snapshots + a VolumeSnapshotClass lands; until then the
-          # dr drill restores objects, and volume bytes only to the extent
-          # Velero captured them (see packages/orchestrator/src/dr.ts).
-          features:
+          # EnableCSI is ON: the NFS CSI driver supports snapshots at
+          # the v1 API level (csi-driver-nfs 4.13.6, nfsplugin v4.11.0
+          # — the csi-snapshotter sidecar was already enabled in the
+          # controller), the snapshot-controller is deployed by that
+          # app, the snapshot CRDs are installed by the openebs app
+          # (openebs-crds), and the VolumeSnapshotClass
+          # ${THIS_NFS_SNAPSHOT_CLASS} exists for driver
+          # nfs.csi.k8s.io. Velero 1.18 has the CSI plugin built in
+          # (no separate plugin to install) and picks the class by
+          # the is-default-class annotation on it. Scope: CSI
+          # snapshots cover nfs-csi PVCs only. Hostpath (local-path)
+          # volumes still get no volume data — there is no fs-backup
+          # (node-agent not deployed) — and a snapshot is only as
+          # durable as the NFS server it is a tar copy on. Live
+          # verification still owed: after sync, a backup with
+          # --snapshot-volumes must show a ReadyToUse VolumeSnapshot
+          # (see packages/orchestrator/src/dr.ts).
+          features: ${THIS_VELERO_FEATURES}
           # Configures the timeout for provisioning the volume created from the CSI snapshot. Default: 30m
           dataMoverPrepareTimeout:
           # Repository-maintenance job settings now live in a ConfigMap

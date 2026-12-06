@@ -66,13 +66,18 @@
  *   forbids, and there is no psql client pod in the drill.
  * - Volume data is only restored to the extent Velero captured it:
  *   argo/velero pins chart 12.2.5 (Velero 1.18.x) with a real MinIO S3
- *   BackupStorageLocation (provider aws, bucket "velero-backups") but
- *   `features:` empty: EnableCSI stays off because the cluster's
- *   default StorageClass is hostpath (not CSI) and no
- *   VolumeSnapshotClass exists in any Argo-managed app, so a backup
- *   captures objects without CSI volume snapshots. The drill reports
- *   what Velero actually did; it does not claim volume bytes were
- *   restored.
+ *   BackupStorageLocation (provider aws, bucket "velero-backups") and
+ *   `features: EnableCSI`: CSI snapshots cover nfs-csi PVCs — the
+ *   csi-driver-nfs app deploys the snapshot-controller and the
+ *   VolumeSnapshotClass `csi-nfs-snapclass` for driver nfs.csi.k8s.io
+ *   (snapshot CRDs come from the openebs app). Hostpath (local-path)
+ *   volumes still get no volume data (no fs-backup: the node-agent
+ *   is not deployed), and a snapshot is only as durable as the NFS
+ *   server it is a tar copy on — there is no data movement to object
+ *   storage. The drill reports what Velero actually did; it does not
+ *   claim volume bytes were restored. Live verification still owed:
+ *   a backup with --snapshot-volumes must show a ReadyToUse
+ *   VolumeSnapshot before any drill claims CSI coverage.
  */
 import { ClusterUnavailableError } from './errors.js';
 import { K8sClient, type PodInfo } from './k8s.js';
