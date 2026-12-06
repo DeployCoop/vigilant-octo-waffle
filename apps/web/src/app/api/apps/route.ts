@@ -68,15 +68,17 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: authorize before parsing the body — the permission does not
+  // depend on the body, so there is no reason to read it first.
+  const denied = await authorizeRequest(req, 'apps:deploy');
+  if (denied) return denied;
+
   try {
     const root = getProjectRoot();
     const body = await req.json();
 
     // Presets, batch toggles, and single-app toggles all rewrite which
     // apps are enabled for deployment.
-    const denied = await authorizeRequest(req, 'apps:deploy');
-    if (denied) return denied;
-
     const config = loadProjectConfig(root);
 
     // Case 1: Apply a Preset

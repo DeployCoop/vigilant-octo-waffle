@@ -21,12 +21,27 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: the network:manage grant is scoped to the target namespace and
+  // app id, which come from the body — so derive them from a clone (a
+  // malformed body falls back to {}, i.e. the default namespace) and
+  // authorize before the handler's own body parse. An unauthenticated
+  // caller with a malformed body gets 401/403, never 400.
+  const {
+    appId: authAppId,
+    namespace: authNamespace = 'default',
+  } = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+  const denied = await authorizeRequest(req, 'network:manage', {
+    namespace: authNamespace,
+    appId: authAppId,
+  });
+  if (denied) return denied;
+
   try {
     const body = await req.json();
     const { action, appId, namespace = 'default', allowedCallers = [] } = body;
-
-    const denied = await authorizeRequest(req, 'network:manage', { namespace, appId });
-    if (denied) return denied;
 
     if (action === 'scaffold') {
       if (!appId) {

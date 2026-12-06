@@ -27,21 +27,29 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: the permission depends on body.action (execute → data:migrate,
+  // anything else → data:query) — so derive it from a clone (a
+  // malformed body falls back to {}, i.e. the data:query gate) and
+  // authorize before the handler's own body parse. An unauthenticated
+  // caller with a malformed body gets 401/403, never 400.
+  const { action: authAction } = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+
+  // BUG FIX (bug hunt B6): linting is read-only analysis and stays
+  // on data:query, but executing a migration now requires the new
+  // data:migrate permission — the old single gate let any data:query
+  // holder apply migrations.
+  const denied = await authorizeRequest(
+    req,
+    authAction === 'execute' ? 'data:migrate' : 'data:query'
+  );
+  if (denied) return denied;
+
   try {
     const body = await req.json();
     const { action } = body;
-
-    // BUG FIX (bug hunt B6): linting is read-only analysis and stays
-    // on data:query, but executing a migration now requires the new
-    // data:migrate permission — the old single gate let any data:query
-    // holder apply migrations.
-    if (action === 'execute') {
-      const denied = await authorizeRequest(req, 'data:migrate');
-      if (denied) return denied;
-    } else {
-      const denied = await authorizeRequest(req, 'data:query');
-      if (denied) return denied;
-    }
 
     if (action === 'lint') {
       // C7: sql validated inside the branch, after the data:query gate.

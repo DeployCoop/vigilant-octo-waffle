@@ -24,13 +24,25 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: the chaos:run grant is scoped to the target namespace, which
+  // comes from the body — so derive it from a clone (a malformed body
+  // falls back to {}) and authorize before the handler's own body
+  // parse. An unauthenticated caller with a malformed body gets
+  // 401/403, never 400.
+  const { namespace: authNamespace } = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+
+  // Critical permission: chaos injection, scoped to the target namespace.
+  const denied = await authorizeRequest(req, 'chaos:run', {
+    namespace: authNamespace,
+  });
+  if (denied) return denied;
+
   try {
     const body = await req.json();
     const { type, namespace, podName, durationSec = 10, latencyMs = 200 } = body;
-
-    // Critical permission: chaos injection, scoped to the target namespace.
-    const denied = await authorizeRequest(req, 'chaos:run', { namespace });
-    if (denied) return denied;
 
     if (!namespace || !podName) {
       return apiError(400, 'namespace and podName are required');
