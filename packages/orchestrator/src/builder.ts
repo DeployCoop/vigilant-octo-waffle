@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { execFileAsync, assertImageRef, ExecArgvError } from './exec-argv.js';
+import { execFileAsync, assertImageRef } from './exec-argv.js';
 
 export interface LocalImage {
   repository: string;
@@ -92,23 +92,31 @@ export async function buildLocalContainerImage(options: {
   let logs = `[buildkit] Initiating container image compilation for ${fullTag}...\n`;
 
   try {
-    // Attempt building with docker
+    // Attempt building with docker. A docker failure (CLI absent, daemon
+    // unreachable, non-zero build exit) must NOT be swallowed: it
+    // propagates to the catch below, which reports success: false.
+    // Previously this .catch() folded the failure into the logs and the
+    // function still returned success: true for an image that was never
+    // built (PR #163 found it, this fix closes it).
     assertImageRef(fullTag);
-    const buildRes = await execFileAsync('docker', ['build', '-t', fullTag, '-f', dockerfilePath, tmpDir]).catch(
-      (e: unknown) => {
-        const execErr = e instanceof ExecArgvError ? e : null;
-        return {
-          stdout: execErr?.stdout ?? '',
-          stderr: execErr?.stderr ?? String(e instanceof Error ? e.message : e),
-        };
-      }
-    );
+    const buildRes = await execFileAsync('docker', ['build', '-t', fullTag, '-f', dockerfilePath, tmpDir]);
     logs += buildRes.stdout || buildRes.stderr || 'Image build finished successfully.\n';
 
+    let pushedToRegistry = false;
     if (options.pushToLocalRegistry) {
       logs += `[registry] Pushing image ${fullTag} to local registry at localhost:5001...\n`;
-      await execFileAsync('docker', ['push', fullTag]).catch(() => {});
-      logs += `[registry] Pushed digest for ${fullTag} successfully.\n`;
+      try {
+        await execFileAsync('docker', ['push', fullTag]);
+        logs += `[registry] Pushed digest for ${fullTag} successfully.\n`;
+        pushedToRegistry = true;
+      } catch (pushErr) {
+        // Same class of bug as the build swallow above: a failed push
+        // used to log "Pushed digest ... successfully" and report
+        // pushedToRegistry: true. The image itself was built, so
+        // success stays true — but the push outcome is reported
+        // honestly in pushedToRegistry and in the logs.
+        logs += `[registry] Push failed for ${fullTag}: ${pushErr instanceof Error ? pushErr.message : String(pushErr)}\n`;
+      }
     }
 
     return {
@@ -116,7 +124,7 @@ export async function buildLocalContainerImage(options: {
       imageTag: fullTag,
       logs,
       durationMs: Date.now() - start,
-      pushedToRegistry: !!options.pushToLocalRegistry,
+      pushedToRegistry,
     };
   } catch (err) {
     return {
