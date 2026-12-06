@@ -164,8 +164,15 @@ spec:
                 cpu: 10m
                 memory: 20Mi
         
+        # Snapshot-controller: enabled so CSI VolumeSnapshots can
+        # complete. The csi-snapshotter sidecar is already on in the
+        # controller (controller.enableSnapshotter: true) and the NFS
+        # driver implements CreateSnapshot, but without this controller
+        # nothing ever turns a VolumeSnapshot into a
+        # VolumeSnapshotContent — the failure mode PR #163 refused to
+        # ship. Velero's EnableCSI (argo/velero) depends on this.
         externalSnapshotter:
-          enabled: false
+          enabled: true
           name: snapshot-controller
           priorityClassName: system-cluster-critical
           deletionPolicy: Delete
@@ -178,13 +185,36 @@ spec:
               cpu: 10m
               memory: 20Mi
           # Create volume snapshot CRDs.
+          # false: the snapshot CRDs (VolumeSnapshot,
+          # VolumeSnapshotContent, VolumeSnapshotClass) are already
+          # installed by the openebs app — argo/openebs sets
+          # openebs-crds.csi.volumeSnapshots.enabled: true (verified
+          # against the openebs 4.6.2 chart source). Letting this
+          # chart install them too would put the same CRDs under two
+          # Argo-managed releases fighting over the object.
           customResourceDefinitions:
-            enabled: true   #if set true, VolumeSnapshot, VolumeSnapshotContent and VolumeSnapshotClass CRDs will be created. Set it false, If they already exist in cluster.
+            enabled: false   #if set true, VolumeSnapshot, VolumeSnapshotContent and VolumeSnapshotClass CRDs will be created. Set it false, If they already exist in cluster.
         
-        ## volumeSnapshotClass resource example:
+        ## volumeSnapshotClass resource:
+        # Created for the NFS CSI driver so Velero's CSI path has a
+        # class to snapshot against. Velero 1.18
+        # (pkg/util/csi/volume_snapshot.go,
+        # GetVolumeSnapshotClassForStorageClass) picks the VSC for a
+        # driver by the velero.io/csi-volumesnapshot-class label first
+        # and by the snapshot.storage.kubernetes.io/is-default-class
+        # annotation second; this chart's VSC template exposes
+        # annotations only (its labels come from the shared nfs.labels
+        # helper, which would stamp the Velero label on every resource
+        # in the release), so the annotation carries the selection —
+        # and this is the only VSC for nfs.csi.k8s.io. Snapshots are
+        # tar copies on the NFS server, not array snapshots: snapshot
+        # durability is the NFS server's durability, and a snapshot
+        # costs disk + time proportional to the volume.
         volumeSnapshotClass:
-          create: false
-          name: csi-nfs-snapclass
+          create: true
+          annotations:
+            snapshot.storage.kubernetes.io/is-default-class: "true"
+          name: ${THIS_NFS_SNAPSHOT_CLASS}
           deletionPolicy: Delete
           
         ## Reference to one or more secrets to be used when pulling images

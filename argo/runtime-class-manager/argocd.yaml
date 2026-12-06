@@ -19,13 +19,23 @@
 # so skipCrds stays false — the CRD must install with the chart,
 # before the Shim CR in init/runtime-class-manager/ is applied.
 #
-# The Shim CR itself (init/runtime-class-manager/spin-v2-shim.yaml)
-# is the upstream v0.28.0 sample vendored verbatim: it selects nodes
-# labelled `spin=true`, fetches containerd-shim-spin v2 v0.28.0
-# (latest release, published 2026-12-02, sha256-pinned per arch),
-# and creates RuntimeClass `wasmtime-spin-v2` with handler `spin-v2`
-# — the name the wasm studio's catalog deploys against. Nodes are
-# labelled by src/runtime-class-manager.sh (the docs' required step).
+# The Shim CRs themselves (init/runtime-class-manager/) are the
+# upstream samples vendored with sha256 pins: `spin-v2-shim.yaml`
+# is the upstream v0.28.0 sample (containerd-shim-spin v2 v0.28.0,
+# latest release, published 2026-12-02) — it selects nodes labelled
+# `spin=true`, fetches containerd-shim-spin v2 v0.28.0 (sha256-pinned
+# per arch), and creates RuntimeClass `wasmtime-spin-v2` with handler
+# `spin-v2` — the name the wasm studio's catalog deploys against.
+# `wasmedge-v1-shim.yaml` is the same pattern for WasmEdge, adapted
+# from the upstream wasmtime sample (there is no upstream wasmedge
+# sample): runwasi containerd-shim-wasmedge v0.6.1 (latest release,
+# published 2026-06-12), nodes labelled `wasmedge=true`, RuntimeClass
+# `wasmedge` (the studio name) with handler `wasmedge-v1` (the
+# containerd runtime name — the Shim must be named `wasmedge-v1`
+# because the tarball contains `containerd-shim-wasmedge-v1`; see
+# that file's header). Nodes are labelled by
+# src/runtime-class-manager.sh (both labels) or src/wasmedge.sh
+# (wasmedge alone).
 #
 # Resources are modest single-node values (the chart leaves them
 # unset by default); there is nothing else to override.

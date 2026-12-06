@@ -1,0 +1,60 @@
+# wasm/hello — the first real module for the wasm studio
+#
+# A minimal Spin HTTP hello-world (Rust, spin-sdk 3.0.1, Spin CLI
+# 2.7.0), built from the stock `http-rust` template of Spin 2.7.0
+# with exactly one deviation: the template builds for
+# `wasm32-wasi`, a target current Rust toolchains no longer ship
+# (rustc 1.100.1: "toolchain does not support target 'wasm32-wasi';
+# did you mean 'wasm32-wasip1'?"). The build target here is
+# `wasm32-wasip1` — same WASI 0.1 ABI, the renamed target.
+#
+# Image the studio deploys (packages/orchestrator/src/wasm.ts,
+# `wasmImageFor('wasm-hello')`):
+#   localhost:5001/wasm/wasm-hello:v1.0.0
+#
+# Build + push (operator machine / cluster host — needs cargo,
+# the wasm32-wasip1 target, and the kind local registry on :5001):
+#   ./build.sh
+#
+# Then deploy through the studio (or directly):
+#   curl -s -X POST http://localhost:3000/api/wasm/deploy \
+#     -H 'Content-Type: application/json' \
+#     -d '{"serviceId": "wasm-hello", "namespace": "default"}'
+#
+# What the studio checks before it applies anything (wasm.ts
+# `deployWasmMicroservice`): RuntimeClass `wasmtime-spin-v2`
+# installed (SpinKube: src/spin-operator.sh), and tag `v1.0.0`
+# listed at http://localhost:5001/v2/wasm/wasm-hello/tags/list.
+# `build.sh` verifies that same tags-list endpoint after pushing.
+#
+# NOTE on the pod manifest: the studio sets
+# `command: ["/wasm-hello.wasm"]`. For a `spin registry push` image
+# that value is inert, not load-bearing — containerd-shim-spin
+# v0.28.0 (the version this repo vendors) loads the module from the
+# image's OCI wasm layer (`Source::Oci`) whenever wasm layers are
+# present, and only falls back to the command as a file path when
+# the image has no wasm layers (runwasi
+# `containerd-shim-wasm/src/sandbox/context.rs`, `entrypoint()`).
+# The shim's own plain-Deployment example uses `command: ["/"]`
+# (deployments/workloads/workload.yaml at v0.28.0). Whether the
+# studio's manifest should say `["/"]` instead is a follow-up
+# decision — the deploy works either way, so this batch leaves the
+# studio untouched.
+spin_manifest_version = 2
+
+[application]
+name = "wasm-hello"
+version = "0.1.0"
+description = "Minimal Spin HTTP hello-world: the first real module for the wasm studio."
+authors = ["DeployCoop"]
+
+[[trigger.http]]
+route = "/..."
+component = "wasm-hello"
+
+[component.wasm-hello]
+source = "target/wasm32-wasip1/release/wasm_hello.wasm"
+allowed_outbound_hosts = []
+[component.wasm-hello.build]
+command = "cargo build --target wasm32-wasip1 --release"
+watch = ["src/**/*.rs", "Cargo.toml"]

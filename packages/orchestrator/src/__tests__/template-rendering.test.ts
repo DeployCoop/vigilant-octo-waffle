@@ -226,10 +226,18 @@ describe('velero BackupStorageLocation: real MinIO S3 backend', () => {
     assert.match(out, /aws_secret_access_key = \S+/, 'cloud credentials carry a secret key');
     assert.ok(!out.includes('${THIS_MINIO_ACCESS_KEY}'), 'MinIO access key expands');
     assert.ok(!out.includes('${THIS_MINIO_SECRET_KEY}'), 'MinIO secret key expands');
-    assert.match(out, /^\s+features:\s*$/m, 'features: stays empty (EnableCSI off — see note)');
+    assert.match(out, /^\s+features: EnableCSI$/m, 'EnableCSI on — NFS CSI snapshots (see note)');
+    assert.match(out, /provider: "velero.io\/csi"/, 'VSL uses Velero built-in CSI provider');
+    assert.match(out, /- name: default/, 'VSL is named default');
+    assert.match(
+      out,
+      /defaultVolumeSnapshotLocations: default/,
+      'default snapshot location is the CSI VSL',
+    );
+    assert.match(out, /snapshotsEnabled: true/, 'snapshotsEnabled on — the VSL only renders when true');
     assert.ok(
-      out.includes('EnableCSI is deliberately NOT enabled'),
-      'the manifest records why CSI snapshots are off',
+      out.includes('EnableCSI is ON'),
+      'the manifest records what backs CSI snapshots',
     );
   });
 
@@ -237,5 +245,46 @@ describe('velero BackupStorageLocation: real MinIO S3 backend', () => {
     const out = renderAppManifest(repoRoot, 'minio-tenant');
     assert.ok(out, 'minio-tenant manifest renders');
     assert.match(out, /- name: velero-backups/, 'tenant creates the velero-backups bucket');
+  });
+});
+
+describe('csi-driver-nfs snapshot support: the pieces Velero EnableCSI depends on', () => {
+  it('enables the snapshot-controller, creates a default VSC, and leaves the CRDs to openebs', () => {
+    const out = renderAppManifest(repoRoot, 'csi-driver-nfs');
+    assert.ok(out, 'csi-driver-nfs manifest renders');
+    // Snapshot-controller: without it a VolumeSnapshot never becomes a
+    // VolumeSnapshotContent — the failure mode PR #163 refused to ship.
+    assert.match(
+      out,
+      /externalSnapshotter:\n\s+enabled: true/,
+      'snapshot-controller enabled',
+    );
+    // CRDs: installed by the openebs app (openebs-crds), not here —
+    // two Argo-managed releases must not fight over the same CRDs.
+    assert.match(
+      out,
+      /customResourceDefinitions:\n\s+enabled: false/,
+      'snapshot CRDs left to openebs-crds',
+    );
+    // VSC: created for the NFS driver, marked the default class so
+    // Velero 1.18 picks it up by the is-default-class annotation.
+    assert.match(
+      out,
+      /volumeSnapshotClass:\n\s+create: true/,
+      'VolumeSnapshotClass created',
+    );
+    assert.match(out, /name: csi-nfs-snapclass/, 'VSC name is csi-nfs-snapclass');
+    assert.match(
+      out,
+      /snapshot\.storage\.kubernetes\.io\/is-default-class: "true"/,
+      'VSC carries the is-default-class annotation Velero selects on',
+    );
+    // The driver side was already snapshot-ready: the csi-snapshotter
+    // sidecar is on in the controller.
+    assert.match(
+      out,
+      /enableSnapshotter: true/,
+      'csi-snapshotter sidecar enabled in the controller',
+    );
   });
 });

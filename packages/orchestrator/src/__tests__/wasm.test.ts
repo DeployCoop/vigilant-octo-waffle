@@ -175,8 +175,11 @@ describe('getWasmCatalog', () => {
   it('derives status from live Deployment reads', async () => {
     const { calls, run } = readStub();
     const catalog = await getWasmCatalog(clusterUp({ run }));
-    assert.equal(catalog.length, 3);
+    assert.equal(catalog.length, 4);
     const byId = new Map(catalog.map((s) => [s.id, s]));
+    // wasm-hello: no Deployment in the stubbed list.
+    assert.equal(byId.get('wasm-hello')?.status, 'Available');
+    assert.equal(byId.get('wasm-hello')?.runtimeClass, 'wasmtime-spin-v2');
     // Available replica present in the stubbed list.
     assert.equal(byId.get('wasm-rust-kv')?.status, 'Deployed');
     // Present with 0 available replicas.
