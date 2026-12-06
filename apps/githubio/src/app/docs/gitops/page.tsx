@@ -64,10 +64,10 @@ THIS_CD_RUNNER=argocd   # argocd | flux | both`}</code>
       </p>
       <ul>
         <li>
-          Bash: <code>src/cdRunner.bash &lt;app&gt;</code> dispatches to{' '}
-          <code>argoRunner.bash</code> and/or <code>fluxRunner.bash</code>{' '}
-          according to <code>THIS_CD_RUNNER</code> — including delegating
-          transparently when only one is selected.
+          Bash: <code>source src/cdRunner.bash &amp;&amp; cdRunner &lt;app&gt;</code>{' '}
+          dispatches to <code>argoRunner.bash</code> and/or{' '}
+          <code>fluxRunner.bash</code> according to <code>THIS_CD_RUNNER</code>{' '}
+          — including delegating transparently when only one is selected.
         </li>
         <li>
           TypeScript: <code>FluxManager</code> in the orchestrator mirrors{' '}
