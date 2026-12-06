@@ -134,11 +134,17 @@ describe('Docker image ships the app catalog data trees (Batch E/E1)', () => {
     const volumes = compose.services?.['control-plane']?.volumes ?? [];
     const mounts = new Map<string, string>();
     for (const entry of volumes) {
-      if (typeof entry !== 'string') {
-        assert.fail(`expected short-syntax volume strings, got: ${JSON.stringify(entry)}`);
+      if (typeof entry === 'string') {
+        const [source, target] = entry.split(':');
+        mounts.set(source, target);
+        continue;
       }
-      const [source, target] = entry.split(':');
-      mounts.set(source, target);
+      // Long-syntax mounts (Batch E/E2: .env / .env.enabler are fail-fast
+      // binds, not auto-created dirs) carry source/target as fields.
+      const obj = entry as { source?: string; target?: string };
+      if (typeof obj.source === 'string' && typeof obj.target === 'string') {
+        mounts.set(obj.source, obj.target);
+      }
     }
     for (const dir of OVERRIDE_DIRS) {
       assert.equal(
@@ -146,6 +152,11 @@ describe('Docker image ships the app catalog data trees (Batch E/E1)', () => {
         `/app/${dir}`,
         `compose is missing the ./${dir} -> /app/${dir} mount`
       );
+      // Override dirs stay SHORT syntax (read-write, auto-created): long
+      // syntax with create_host_path: false would make a missing dir a
+      // hard error at `up` time and break fresh checkouts (E1).
+      const raw = volumes.find((v) => typeof v === 'string' && v.startsWith(`./${dir}:`));
+      assert.ok(raw, `expected ./${dir} as a short-syntax bind mount, got long syntax`);
     }
   });
 
