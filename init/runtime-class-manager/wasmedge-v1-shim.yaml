@@ -1,0 +1,93 @@
+# The `wasmedge-v1` Shim for runtime-class-manager: installs the
+# runwasi WasmEdge containerd shim onto nodes and creates the
+# RuntimeClass `wasmedge` — the name the wasm studio's catalog
+# deploys against (`wasm-auth-filter`, packages/orchestrator/src/wasm.ts).
+#
+# WHY THIS SHIM (and why the names split three ways):
+# - The studio expects RuntimeClass NAME `wasmedge`; the handler is a
+#   separate field, and the Shim CR's own metadata.name is a third
+#   name. All three are pinned here deliberately, because
+#   runtime-class-manager derives each one from a different place:
+#   - Shim metadata.name MUST be `wasmedge-v1`: the RCM downloader
+#     init container downloads the artifact to
+#     `containerd-shim-<shim-name>` and then copies
+#     `/tmp/containerd-shim-<shim-name>` out of the extracted
+#     tarball (images/downloader/download_shim.sh). The runwasi
+#     tarball contains exactly `containerd-shim-wasmedge-v1` — name
+#     the Shim anything else and the copy finds no file.
+#   - RuntimeClass HANDLER must be `wasmedge-v1`: the provisioner
+#     registers the shim in containerd under
+#     `RuntimeName(binary)` = the binary name minus the
+#     `containerd-shim-` prefix (internal/shim/shim.go), i.e.
+#     `wasmedge-v1`, and the RuntimeClass handler is the name as it
+#     is referenced in the containerd config (docs/runtimeclass.md).
+#   - RuntimeClass NAME is `wasmedge`: the name the studio checks
+#     for (`runtimeClasses.includes('wasmedge')`) and deploys with
+#     (`runtimeClassName: wasmedge`). Name and handler are
+#     independent fields of spec.runtimeClass, so the studio name
+#     and the containerd handler name can — and here must — differ.
+#   This mirrors the upstream RCM wasmtime sample
+#   (config/samples/sample_shim_wasmtime.yaml: Shim `wasmtime-v1`,
+#   RuntimeClass `wasmtime-v1`, handler `wasmtime-v1`), except the
+#   RuntimeClass name here is the studio's `wasmedge`, not the shim
+#   name. There is no upstream wasmedge sample in the RCM repo.
+#
+# VERSION (verified live 2026-12-06): runwasi
+# `containerd-shim-wasmedge/v0.6.1` is the latest release (GitHub
+# API: published 2026-06-12; v0.6.0 was 2025-05-21). The shim
+# embeds WasmEdge via wasmedge-sdk 0.14.0
+# (crates/containerd-shim-wasmedge/Cargo.toml at the release tag).
+# Both artifact sha256s below are from the release's SHA256SUMS
+# file AND were verified locally against the downloaded tarballs
+# (x86_64 99f7f56c…, aarch64 4a0fbd83…). The tarballs also contain
+# `.sig`/`.pem` sidecars; the RCM downloader copies only the shim
+# binary into /assets, so they are never installed. On upgrade,
+# re-verify the SHA256SUMS AND update the version + both pins.
+#
+# The nodeSelector label is applied by src/wasmedge.sh (and by
+# src/runtime-class-manager.sh, which applies this whole dir).
+# SystemdCgroup is the runwasi option the spin-v2 Shim sets for the
+# same reason (runwasi's default cgroup driver is cgroupfs; k3s runs
+# containerd with the systemd driver, and a mismatch breaks pod
+# metrics propagation).
+apiVersion: runtime.spinkube.dev/v1alpha1
+kind: Shim
+metadata:
+  name: wasmedge-v1
+  labels:
+    app.kubernetes.io/name: wasmedge-v1
+    app.kubernetes.io/instance: wasmedge-v1
+    app.kubernetes.io/part-of: runtime-class-manager
+spec:
+  nodeSelector:
+    wasmedge: "true"
+
+  fetchStrategy:
+    platforms:
+      - os: linux
+        arch: aarch64
+        location: "https://github.com/containerd/runwasi/releases/download/containerd-shim-wasmedge%2Fv0.6.1/containerd-shim-wasmedge-aarch64-linux-musl.tar.gz"
+        sha256: "4a0fbd8323d401ec9ff30e3d666c6b83d278070a9c26490f616b23a97f1bc546"
+      - os: linux
+        arch: x86_64
+        location: "https://github.com/containerd/runwasi/releases/download/containerd-shim-wasmedge%2Fv0.6.1/containerd-shim-wasmedge-x86_64-linux-musl.tar.gz"
+        sha256: "99f7f56c64a0524ea1ec3922cd095b108825a513d0212db75a5dfb08ba196cce"
+
+  # Each runtime can provide a set of containerd runtime options to be set in the containerd
+  # configuration file.
+  containerdRuntimeOptions:
+    # The following option to pass cgroup driver information is available to runwasi based runtimes.
+    # For runwasi, the default cgroup driver is cgroupfs. Failure to configure the correct cgroup
+    # driver for runwasi shims may result in pod metrics failing to propagate accurately.
+    SystemdCgroup: "true"
+
+  runtimeClass:
+    # Name: the wasm studio's catalog deploys wasm-auth-filter
+    # against RuntimeClass `wasmedge`. Handler: the containerd
+    # runtime name RCM registers for containerd-shim-wasmedge-v1.
+    # They differ on purpose — see the header.
+    name: wasmedge
+    handler: wasmedge-v1
+
+  rolloutStrategy:
+    type: recreate

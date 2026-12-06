@@ -158,6 +158,9 @@ export const APP_CATALOG: AppDefinition[] = [
     // (runtime-class-manager 0.2.0, Shim CR pinned to shim v0.28.0).
     // Without it the spin-operator chart alone leaves the studio's
     // `supported` check false: no RuntimeClass, no shim on any node.
+    // Its init dir also carries the wasmedge-v1 Shim (runwasi
+    // containerd-shim-wasmedge v0.6.1), which creates the `wasmedge`
+    // RuntimeClass — see the `wasmedge` entry below.
     id: 'runtime-class-manager',
     name: 'Runtime Class Manager (SpinKube)',
     category: 'DevOps & GitOps',
@@ -169,6 +172,32 @@ export const APP_CATALOG: AppDefinition[] = [
     docsUrl: 'https://github.com/spinframework/runtime-class-manager',
     icon: 'Layers',
     estimatedMemoryMb: 128,
+  },
+  {
+    // The WasmEdge runtime for the wasm studio: its catalog deploys
+    // wasm-auth-filter against RuntimeClass `wasmedge`, which only
+    // exists once the wasmedge-v1 Shim is installed (runwasi
+    // containerd-shim-wasmedge v0.6.1, sha256-pinned per arch in
+    // init/runtime-class-manager/wasmedge-v1-shim.yaml). No separate
+    // ArgoCD app: runtime-class-manager is the shared install — its
+    // chart + init dir carry both Shims, so this entry has no
+    // argoPath and depends on it. The Shim is named `wasmedge-v1`
+    // (the binary the runwasi tarball contains) while the
+    // RuntimeClass it creates is `wasmedge` (the studio name) with
+    // handler `wasmedge-v1` (the containerd runtime name) — see the
+    // Shim file's header for the full derivation. It adds no pod of
+    // its own (a node-side shim binary), so estimatedMemoryMb is 0.
+    id: 'wasmedge',
+    name: 'WasmEdge Runtime (runwasi)',
+    category: 'DevOps & GitOps',
+    description:
+      'Installs the runwasi WasmEdge containerd shim onto nodes labelled wasmedge=true and creates the wasmedge RuntimeClass the Wasm studio deploys wasm-auth-filter against',
+    enablerVar: 'WASMEDGE_ENABLED',
+    initPath: 'init/runtime-class-manager',
+    docsUrl: 'https://wasmedge.org/docs/develop/deploy/cri-runtime/containerd/',
+    icon: 'Container',
+    estimatedMemoryMb: 0,
+    dependencies: ['runtime-class-manager'],
   },
 
   // Security & Identity
