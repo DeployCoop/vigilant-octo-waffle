@@ -12,7 +12,10 @@ if (dispatch === 'authz') {
   const { runAuthzCommand } = await import('@vow/orchestrator');
   process.exitCode = await runAuthzCommand(rawArgs.slice(1));
 } else if (dispatch === 'tui') {
-  render(<App />);
+  // Batch D10: --interactive --dry-run threads dry-run through to the
+  // App (ClusterUpView auto-starts only dry-run bring-up; a live
+  // bring-up needs confirmation) instead of dropping --dry-run.
+  render(<App dryRun={rawArgs.includes('--dry-run')} />);
 } else {
   createProgram().parse(process.argv);
 }

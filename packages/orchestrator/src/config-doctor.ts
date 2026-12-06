@@ -27,6 +27,8 @@ export interface ConfigDoctorReport {
   };
   issues: ConfigIssue[];
   fixesApplied?: Record<string, { from: string; to: string }>;
+  /** Path of the `.env` backup written before fixes were applied, if any (Batch D10). */
+  backupPath?: string;
   config: VowConfig;
 }
 
@@ -364,6 +366,14 @@ export function reconcileConfig(
   const userContent = fs.existsSync(userEnvPath) ? fs.readFileSync(userEnvPath, 'utf-8') : '';
   let envMap = parseEnvFile(userContent);
 
+  // Batch D10: back up .env before rewriting it, so a bad --fix can be
+  // undone. Only when a .env exists and fixes are about to be written.
+  let backupPath: string | undefined;
+  if (fs.existsSync(userEnvPath)) {
+    backupPath = `${userEnvPath}.bak`;
+    fs.copyFileSync(userEnvPath, backupPath);
+  }
+
   const fixesApplied: Record<string, { from: string; to: string }> = {};
 
   // Run up to 3 iterations for multi-hop cascade convergence
@@ -384,5 +394,6 @@ export function reconcileConfig(
 
   const postReport = checkConfig(projectRoot);
   postReport.fixesApplied = fixesApplied;
+  if (backupPath) postReport.backupPath = backupPath;
   return postReport;
 }

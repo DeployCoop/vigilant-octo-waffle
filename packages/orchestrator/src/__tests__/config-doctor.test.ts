@@ -125,6 +125,17 @@ describe('Config Doctor & Variable Cascading Engine (Phase 1)', () => {
     assert.ok(fixedContent.includes('THIS_NAMESPACE="acme"'));
     assert.ok(fixedContent.includes('THIS_SECRETS="acme-secrets"'));
 
+    // Batch D10: --fix backs up .env first, and the returned report is
+    // the post-fix state (remaining issues, not the pre-fix list).
+    const backupPath = path.join(mockDir, '.env.bak');
+    assert.equal(reportAfter.backupPath, backupPath);
+    assert.ok(fs.existsSync(backupPath), '.env.bak should exist after --fix');
+    const backupContent = fs.readFileSync(backupPath, 'utf-8');
+    assert.ok(backupContent.includes('THIS_NAMESPACE="example"'), 'backup holds the pre-fix .env');
+    assert.ok(backupContent.includes('THIS_SECRETS="example-secrets"'));
+    assert.ok(!reportAfter.issues.some((i) => i.key === 'THIS_NAMESPACE'), 'fixed keys must not remain as issues');
+    assert.ok(!reportAfter.issues.some((i) => i.key === 'THIS_SECRETS'));
+
     // Clean up mock directory
     fs.rmSync(mockDir, { recursive: true, force: true });
   });
