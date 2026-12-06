@@ -88,6 +88,29 @@ RUN pnpm build
 # already built above; nothing needs to re-run.
 RUN CI=true pnpm install --prod --frozen-lockfile --ignore-scripts
 
+# The orchestrator reads the app catalog data trees at runtime — argo/<app>/argocd.yaml
+# to create the Application (argocd.ts), flux/<app>/flux.yaml (or the argo manifest,
+# synthesized into Flux when no native file exists: flux.ts), charts/ for local
+# charts (helm.ts), and init/ for cluster initialization manifests (bringup.ts) —
+# so all four must ship in the image (Batch E/E1: deploy paths threw or returned
+# [] inside Docker without them).
+# COPY, not a compose bind-mount: the image is also built standalone in CI
+# (`docker build`, .github/workflows/ci.yml), where no repo bind-mount exists.
+# Placed last in the builder so catalog-data changes do not invalidate the
+# install/build layers above. The runner inherits /app whole via
+# COPY --from=builder below, so the trees land in the runner too.
+# Weight: ~11M total (init/ is 10M, almost all one vendored manifest,
+# init/kubeflow_exp/kubeflow.yaml at 9.4M); the trees hold only YAML/MD/TXT
+# manifests — no binaries or fixtures. Secret note: the trees are already
+# tracked in git, so the image exposes nothing the repo does not — but
+# argo/goharbor/argocd.yaml does carry two plaintext passwords in git
+# (bug-hunt S5-H3, pre-existing, rotation pending); that is not new
+# exposure from this COPY and fixing it is out of E1 scope.
+COPY argo/ ./argo/
+COPY charts/ ./charts/
+COPY init/ ./init/
+COPY flux/ ./flux/
+
 FROM base AS runner
 WORKDIR /app
 ENV NODE_ENV=production

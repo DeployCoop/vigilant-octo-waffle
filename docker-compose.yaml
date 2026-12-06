@@ -16,6 +16,19 @@ services:
       - ./.env.enabler:/app/.env.enabler
       - ./.secrets:/app/.secrets
       - ./.argo_overrides:/app/.argo_overrides
+      # Override dirs: short syntax on purpose, matching .argo_overrides.
+      # These dirs are gitignored local state that usually does not exist
+      # on a fresh checkout, and every consumer tolerates their absence
+      # (existsSync guards; saveOverride mkdirs on demand). Compose has no
+      # skip-if-missing bind mount: long syntax with
+      # bind.create_host_path: false makes a missing source a hard error
+      # at `up` time ("bind source path does not exist"), which would break
+      # fresh checkouts — the E2 failure mode. Short syntax auto-creates
+      # the empty dir instead. Read-write, not :ro: the app writes
+      # overrides (saveOverride, profile import).
+      - ./.flux_overrides:/app/.flux_overrides
+      - ./.init_overrides:/app/.init_overrides
+      - ./.chart_overrides:/app/.chart_overrides
     environment:
       - NODE_ENV=production
     restart: unless-stopped
