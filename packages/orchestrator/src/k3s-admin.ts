@@ -358,7 +358,13 @@ export async function getK3sNodes(projectRoot: string): Promise<K3sNodeDetail[]>
 }
 
 /**
- * Drains a node safely for maintenance or upgrade
+ * Drains a node safely for maintenance or upgrade.
+ *
+ * Fail-closed (Batch D10): the destructive flags default to OFF. A
+ * caller that wants to evict DaemonSet pods, delete emptyDir data, or
+ * force eviction must opt in explicitly (the Ink CLI exposes this as
+ * `vow k3s drain <node> --force`). Previously all three defaulted to
+ * true, so a bare drain silently did the most destructive thing.
  */
 export async function drainK3sNodeLive(
   projectRoot: string,
@@ -370,9 +376,9 @@ export async function drainK3sNodeLive(
   } = {}
 ): Promise<{ success: boolean; output: string }> {
   const flags: string[] = [];
-  if (options.ignoreDaemonsets ?? true) flags.push('--ignore-daemonsets');
-  if (options.deleteEmptyDir ?? true) flags.push('--delete-emptydir-data');
-  if (options.force ?? true) flags.push('--force');
+  if (options.ignoreDaemonsets ?? false) flags.push('--ignore-daemonsets');
+  if (options.deleteEmptyDir ?? false) flags.push('--delete-emptydir-data');
+  if (options.force ?? false) flags.push('--force');
 
   try {
     const { stdout, stderr } = await execFileAsync('kubectl', ['drain', nodeName, ...flags], { cwd: projectRoot });
