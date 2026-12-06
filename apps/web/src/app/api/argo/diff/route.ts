@@ -64,6 +64,20 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: the apps:override grant is scoped to the app id, which comes
+  // from the body — so derive it from a clone (a malformed body falls
+  // back to {}) and authorize before the handler's own body parse. An
+  // unauthenticated caller with a malformed body gets 401/403, never
+  // 400. The 400 validations below therefore run only after auth.
+  const { app: authApp } = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+  const denied = await authorizeRequest(req, 'apps:override', {
+    appId: authApp,
+  });
+  if (denied) return denied;
+
   try {
     const root = getProjectRoot();
     const body = await req.json();
@@ -77,9 +91,6 @@ export async function POST(req: Request) {
     }
 
     // This POST writes (or deletes) an Argo override manifest.
-    const denied = await authorizeRequest(req, 'apps:override', { appId: app });
-    if (denied) return denied;
-
     const overrideDir = path.join(root, '.argo_overrides', app);
     const overridePath = path.join(overrideDir, 'argocd.yaml');
 

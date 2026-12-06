@@ -34,12 +34,14 @@ export async function GET(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  // F5: authorize before parsing the body — cancelling a running task
+  // is a task action, not a read, and the permission does not depend
+  // on the body.
+  const denied = await authorizeRequest(req, 'tasks:run');
+  if (denied) return denied;
+
   try {
     const { taskId } = await req.json();
-
-    // Cancelling a running task is a task action, not a read.
-    const denied = await authorizeRequest(req, 'tasks:run');
-    if (denied) return denied;
 
     if (!taskId) {
       return apiError(400, 'Missing taskId');

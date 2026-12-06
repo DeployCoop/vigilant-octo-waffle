@@ -27,15 +27,16 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: authorize before parsing the body. The `reset` action is gone
+  // with the in-memory drift store (Phase 1 wiring): the scan is
+  // stateless, so there is no remediation record to wipe. Unknown
+  // actions keep the argo:sync gate, then 400.
+  const denied = await authorizeRequest(req, 'argo:sync');
+  if (denied) return denied;
+
   try {
     const body = await req.json();
     const { action } = body;
-
-    // The `reset` action is gone with the in-memory drift store (Phase 1
-    // wiring): the scan is stateless, so there is no remediation record
-    // to wipe. Unknown actions keep the argo:sync gate, then 400.
-    const denied = await authorizeRequest(req, 'argo:sync');
-    if (denied) return denied;
 
     const projectRoot = getProjectRoot();
 
