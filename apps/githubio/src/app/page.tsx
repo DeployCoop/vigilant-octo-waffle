@@ -200,11 +200,11 @@ export default function Home() {
                 <code>./up</code> builds the cluster end to end
               </li>
               <li>
-                <code>src/cdRunner.bash &lt;app&gt;</code> deploys via either
-                GitOps runner
+                <code>source src/cdRunner.bash &amp;&amp; cdRunner &lt;app&gt;</code>{' '}
+                deploys via either GitOps runner
               </li>
               <li>
-                <code>./up k3s:add-node</code> grows a K3s cluster across
+                <code>./src/k3s_add_node.sh</code> grows a K3s cluster across
                 machines
               </li>
               <li>164 scripts under <code>src/</code>, mirrored by the TypeScript engine with parity tests</li>
