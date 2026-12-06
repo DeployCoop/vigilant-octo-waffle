@@ -20,6 +20,27 @@ describe('isSecretKey', () => {
     }
   });
 
+  it('matches the Batch F4 gaps: clientKey, tlsKey, bare key, kubeconfig, certificate', () => {
+    for (const key of [
+      'clientKey',
+      'client_key',
+      'CLIENT_KEY',
+      'tlsKey',
+      'tls_key',
+      'key',
+      'KEY',
+      'kubeconfig',
+      'KUBECONFIG',
+      'kubeconfigPath',
+      'certificate',
+      'clientCertificate',
+      'tlsCertificate',
+      'certificate-authority-data',
+    ]) {
+      expect(isSecretKey(key), key).toBe(true);
+    }
+  });
+
   it('does not match ordinary config keys', () => {
     for (const key of ['THIS_DOMAIN', 'APP_NAME', 'ENABLED', 'NAMESPACE', 'monkey', 'keyboard']) {
       expect(isSecretKey(key), key).toBe(false);
@@ -55,6 +76,27 @@ describe('redactSecrets', () => {
     expect(out.profiles[0].nested.GITHUB_TOKEN).toBe(REDACTED_VALUE);
     expect(out.profiles[0].name).toBe('prod');
     expect(input.profiles[0].nested.GITHUB_TOKEN).toBe('ghp_x');
+  });
+
+  it('masks the Batch F4 key names in nested responses', () => {
+    const input = {
+      tls: {
+        clientKey: '-----BEGIN PRIVATE KEY-----',
+        tlsKey: '-----BEGIN PRIVATE KEY-----',
+        certificate: '-----BEGIN CERTIFICATE-----',
+        kubeconfig: 'apiVersion: v1\nusers:\n- user:\n    token: abc',
+      },
+      generic: { key: 's3cr3t', keyboard: 'us', monkey: 'banana' },
+    };
+    const out = redactSecrets(input);
+    expect(out.tls.clientKey).toBe(REDACTED_VALUE);
+    expect(out.tls.tlsKey).toBe(REDACTED_VALUE);
+    expect(out.tls.certificate).toBe(REDACTED_VALUE);
+    expect(out.tls.kubeconfig).toBe(REDACTED_VALUE);
+    expect(out.generic.key).toBe(REDACTED_VALUE);
+    // Near-misses stay visible: 'keyboard'/'monkey' merely contain 'key'.
+    expect(out.generic.keyboard).toBe('us');
+    expect(out.generic.monkey).toBe('banana');
   });
 
   it('passes primitives through', () => {

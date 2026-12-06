@@ -359,10 +359,34 @@ export function assertK8sLabel(value: string, what: string): string {
   return value;
 }
 
+/**
+ * Minimal guard for caller-supplied values that reach a script or CLI as a
+ * flag value or bare positional (Batch F4 dash-led vacuous success): host
+ * names, file paths, runbook/snapshot names and the like have no shape
+ * rule of their own, but a value that is empty or starts with `-` would
+ * be re-read as a flag by the downstream parser (`--help` exits 0 and
+ * the task is marked `completed`). Trims and returns the value so call
+ * sites can use it directly in place of `.trim()`.
+ */
+export function assertNotFlag(value: string, what: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.startsWith('-')) {
+    throw new Error(
+      `Invalid ${what}: ${JSON.stringify(value)} (must not be empty or start with '-')`
+    );
+  }
+  return trimmed;
+}
+
+/** Dotted-quad IPv4 literal with in-range octets. */
+export function isIpv4Literal(value: string): boolean {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
+  return v4 !== null && v4.slice(1).every((octet) => Number(octet) <= 255);
+}
+
 /** IP address literal (dotted-quad IPv4 with in-range octets, or an IPv6 form). */
 export function isIpAddressLiteral(value: string): boolean {
-  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
-  if (v4) return v4.slice(1).every((octet) => Number(octet) <= 255);
+  if (isIpv4Literal(value)) return true;
   return /^[0-9a-fA-F:]+$/.test(value) && value.includes(':') && value.length <= 45;
 }
 

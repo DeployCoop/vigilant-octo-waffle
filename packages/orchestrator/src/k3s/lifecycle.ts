@@ -4,6 +4,7 @@
  */
 import * as path from 'node:path';
 import { processManager, type TaskRun } from '../executor.js';
+import { assertNotFlag } from '../exec-argv.js';
 
 export interface K3sTuneOptions {
   remoteHost?: string;
@@ -20,16 +21,16 @@ export function tuneK3sNode(projectRoot: string, options?: K3sTuneOptions): Task
   const args: string[] = [scriptPath];
 
   if (options?.remoteHost) {
-    args.push('--remote', options.remoteHost.trim());
+    args.push('--remote', assertNotFlag(options.remoteHost, 'remote host'));
   }
   if (options?.targetsFile) {
-    args.push('--targets', options.targetsFile.trim());
+    args.push('--targets', assertNotFlag(options.targetsFile, 'targets file'));
   }
   if (options?.sshPort) {
     args.push('--ssh-port', String(options.sshPort));
   }
   if (options?.sshKey) {
-    args.push('--ssh-key', options.sshKey.trim());
+    args.push('--ssh-key', assertNotFlag(options.sshKey, 'SSH key path'));
   }
 
   return processManager.runCommand('bash', args, { cwd: projectRoot });
@@ -51,19 +52,20 @@ export function kmodK3sNode(projectRoot: string, options?: K3sKmodOptions): Task
   const args: string[] = [scriptPath];
 
   if (options?.remoteHost) {
-    args.push('--remote', options.remoteHost.trim());
+    args.push('--remote', assertNotFlag(options.remoteHost, 'remote host'));
   }
   if (options?.targetsFile) {
-    args.push('--targets', options.targetsFile.trim());
+    args.push('--targets', assertNotFlag(options.targetsFile, 'targets file'));
   }
   if (options?.sshPort) {
     args.push('--ssh-port', String(options.sshPort));
   }
   if (options?.sshKey) {
-    args.push('--ssh-key', options.sshKey.trim());
+    args.push('--ssh-key', assertNotFlag(options.sshKey, 'SSH key path'));
   }
   if (options?.modules && options.modules.length > 0) {
-    args.push(...options.modules);
+    // Bare positionals: a dash-led module name would be re-read as a flag.
+    args.push(...options.modules.map((m) => assertNotFlag(m, 'kernel module')));
   }
 
   return processManager.runCommand('bash', args, { cwd: projectRoot });
@@ -85,16 +87,16 @@ export function pingK3sNodes(projectRoot: string, options?: K3sPingOptions): Tas
   const args: string[] = [scriptPath];
 
   if (options?.remoteHost) {
-    args.push('--ssh', options.remoteHost.trim());
+    args.push('--ssh', assertNotFlag(options.remoteHost, 'remote host'));
   }
   if (options?.targetsFile) {
-    args.push('--targets', options.targetsFile.trim());
+    args.push('--targets', assertNotFlag(options.targetsFile, 'targets file'));
   }
   if (options?.sshPort) {
     args.push('--ssh-port', String(options.sshPort));
   }
   if (options?.sshKey) {
-    args.push('--ssh-key', options.sshKey.trim());
+    args.push('--ssh-key', assertNotFlag(options.sshKey, 'SSH key path'));
   }
   if (options?.parallel && options.parallel > 1) {
     args.push('-j', String(options.parallel));
@@ -130,16 +132,16 @@ export function killK3sCluster(projectRoot: string, options?: K3sKillOptions): T
     args.push('--local');
   }
   if (options?.remoteHost) {
-    args.push('--remote', options.remoteHost.trim());
+    args.push('--remote', assertNotFlag(options.remoteHost, 'remote host'));
   }
   if (options?.targetsFile) {
-    args.push('--targets', options.targetsFile.trim());
+    args.push('--targets', assertNotFlag(options.targetsFile, 'targets file'));
   }
   if (options?.sshPort) {
     args.push('--ssh-port', String(options.sshPort));
   }
   if (options?.sshKey) {
-    args.push('--ssh-key', options.sshKey.trim());
+    args.push('--ssh-key', assertNotFlag(options.sshKey, 'SSH key path'));
   }
   if (options?.parallel && options.parallel > 1) {
     args.push('-j', String(options.parallel));
@@ -173,7 +175,7 @@ export function buildK3sCluster(projectRoot: string, options?: K3sBuildOptions):
     args.push('--rebuild');
   }
   if (options?.targetsFile) {
-    args.push('--targets', options.targetsFile.trim());
+    args.push('--targets', assertNotFlag(options.targetsFile, 'targets file'));
   }
   if (options?.parallel && options.parallel > 1) {
     args.push('-j', String(options.parallel));
@@ -188,7 +190,7 @@ export function buildK3sCluster(projectRoot: string, options?: K3sBuildOptions):
     args.push('--skip-up');
   }
   if (options?.registriesFile) {
-    args.push('--registries-file', options.registriesFile.trim());
+    args.push('--registries-file', assertNotFlag(options.registriesFile, 'registries file'));
   }
 
   return processManager.runCommand('bash', args, { cwd: projectRoot });
@@ -211,13 +213,13 @@ export function deployK3sRegistries(projectRoot: string, options?: K3sRegistries
   const args: string[] = [scriptPath];
 
   if (options?.remoteHost) {
-    args.push('--remote', options.remoteHost.trim());
+    args.push('--remote', assertNotFlag(options.remoteHost, 'remote host'));
   }
   if (options?.targetsFile) {
-    args.push('--targets', options.targetsFile.trim());
+    args.push('--targets', assertNotFlag(options.targetsFile, 'targets file'));
   }
   if (options?.registriesFile) {
-    args.push('--file', options.registriesFile.trim());
+    args.push('--file', assertNotFlag(options.registriesFile, 'registries file'));
   }
   if (options?.copyKubeconfig) {
     args.push('--copy-kubeconfig');
@@ -226,7 +228,7 @@ export function deployK3sRegistries(projectRoot: string, options?: K3sRegistries
     args.push('--ssh-port', String(options.sshPort));
   }
   if (options?.sshKey) {
-    args.push('--ssh-key', options.sshKey.trim());
+    args.push('--ssh-key', assertNotFlag(options.sshKey, 'SSH key path'));
   }
 
   return processManager.runCommand('bash', args, { cwd: projectRoot });
@@ -253,7 +255,7 @@ export function upK3sCluster(projectRoot: string, options?: K3sUpOptions): TaskR
     args.push('--dry-run');
   }
   if (options?.targetsFile) {
-    args.push('--targets', options.targetsFile.trim());
+    args.push('--targets', assertNotFlag(options.targetsFile, 'targets file'));
   }
   if (options?.parallel && options.parallel > 1) {
     args.push('-j', String(options.parallel));
@@ -268,7 +270,7 @@ export function upK3sCluster(projectRoot: string, options?: K3sUpOptions): TaskR
     args.push('--run-platform-up');
   }
   if (options?.registriesFile) {
-    args.push('--registries-file', options.registriesFile.trim());
+    args.push('--registries-file', assertNotFlag(options.registriesFile, 'registries file'));
   }
 
   return processManager.runCommand('bash', args, { cwd: projectRoot });
@@ -289,10 +291,10 @@ export function upgradeK3sCluster(projectRoot: string, options?: K3sUpgradeOptio
   const args: string[] = [scriptPath];
 
   if (options?.targetVersion) {
-    args.push(options.targetVersion.trim());
+    args.push(assertNotFlag(options.targetVersion, 'target version'));
   }
   if (options?.targetsFile) {
-    args.push('--targets', options.targetsFile.trim());
+    args.push('--targets', assertNotFlag(options.targetsFile, 'targets file'));
   }
   if (options?.skipSnapshot) {
     args.push('--skip-snapshot');
