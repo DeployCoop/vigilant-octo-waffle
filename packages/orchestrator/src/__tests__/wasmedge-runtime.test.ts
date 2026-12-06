@@ -215,7 +215,9 @@ describe('WasmEdge runtime install (wasm follow-up)', () => {
       str(containers[0].image),
       `${WASM_IMAGE_REGISTRY}/wasm/wasm-auth-filter:v1.0.0`
     );
-    assert.deepEqual(containers[0].command, ['/wasm-auth-filter.wasm']);
+    // The manifest command is the spin runtime entrypoint `/` — the module
+    // ships in the image's OCI wasm layer, so `/${id}.wasm` was inert.
+    assert.deepEqual(containers[0].command, ['/']);
   });
 
   it('installer scripts apply the Shim and label nodes wasmedge=true', () => {
