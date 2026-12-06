@@ -1,0 +1,23 @@
+# wasm-hello — minimal Spin HTTP hello-world (Rust).
+#
+# Follows the stock `http-rust` template of Spin 2.7.0 verbatim
+# except for the SDK pin: the template says `spin-sdk = "3.0.1"`
+# (a caret requirement, which would resolve to the latest 3.x);
+# this crate pins it exactly so the build is reproducible.
+# spin-sdk 3.x is the SDK line for Spin CLI 2.x — the major
+# versions are deliberately decoupled upstream.
+[package]
+name = "wasm-hello"
+authors = ["DeployCoop"]
+description = "Minimal Spin HTTP hello-world: the first real module for the wasm studio."
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1"
+spin-sdk = "=3.0.1"
+
+[workspace]

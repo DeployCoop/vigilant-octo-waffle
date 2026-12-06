@@ -121,6 +121,21 @@ interface WasmCatalogDefinition {
 
 const WASM_CATALOG_DEFINITIONS: WasmCatalogDefinition[] = [
   {
+    id: 'wasm-hello',
+    name: 'Hello-World Example Module',
+    language: 'Rust',
+    // Measured, not declared: the built component at
+    // wasm/hello/target/wasm32-wasip1/release/wasm_hello.wasm is
+    // 310,825 bytes (0.3 MB to one decimal), built in the sandbox
+    // 2026-12-06 with rustc 1.100.1; see wasm/hello/README.md.
+    binarySizeMb: 0.3,
+    description:
+      'Minimal Spin HTTP hello-world — the first real module for the wasm studio (source + build script in wasm/hello/).',
+    ports: [8083],
+    sampleRequest: 'curl http://localhost:8083/',
+    runtimeClass: 'wasmtime-spin-v2',
+  },
+  {
     id: 'wasm-rust-kv',
     name: 'Rust Fast Key-Value Store',
     language: 'Rust',

@@ -28,3 +28,8 @@ dist/
 !apps/web/src/app/api/secrets/**
 server_url
 targets
+
+# Rust build output for the wasm example module (wasm/hello/);
+# the operator rebuilds it with wasm/hello/build.sh.
+wasm/hello/target/
+wasm/hello/.spin/
