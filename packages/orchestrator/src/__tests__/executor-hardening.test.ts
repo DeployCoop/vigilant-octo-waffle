@@ -140,6 +140,30 @@ describe('ProcessManager lifecycle', () => {
     assert.equal(task.status, 'failed');
   });
 
+  it('missing binary fails the task with a typed not-available-in-image error, not a bare ENOENT', async () => {
+    // Batch E3: k3s is deliberately absent from the image (see the
+    // Dockerfile). With a PATH that resolves nothing, runCommand must
+    // fail the task with the typed message instead of a raw
+    // `spawn k3s ENOENT` — the operator sees why the route cannot run
+    // here. The empty temp dir (rather than a munged real PATH) keeps
+    // the test hermetic: it passes whether or not the machine has k3s.
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-no-bin-'));
+    try {
+      const pm = new ProcessManager();
+      const task = pm.runCommand('k3s', ['--version'], {
+        cwd: workDir,
+        env: { PATH: emptyDir },
+      });
+      await waitFor(() => task.status !== 'running', 5000, 'task to fail');
+      assert.equal(task.status, 'failed');
+      const logs = task.logs.map((l) => l.message).join('\n');
+      assert.match(logs, /Binary "k3s" is not available in this image/);
+      assert.equal(logs.includes('ENOENT'), false, 'must not leak a bare spawn ENOENT');
+    } finally {
+      fs.rmSync(emptyDir, { recursive: true, force: true });
+    }
+  });
+
   it('cancel is final: the later close event does not overwrite cancelled', async () => {
     const pm = new ProcessManager();
     const task = pm.runCommand('kubectl', ['sleeper'], { cwd: workDir, env: env() });

@@ -122,6 +122,9 @@ jobs:
       - name: Web tests
         run: pnpm --filter @vow/web test
 
+      - name: GitHub Pages site tests
+        run: pnpm --filter @vow/githubio test
+
       - name: Ink tests
         run: |
           pnpm --filter @vow/ink build
@@ -158,7 +161,8 @@ jobs:
       # The Dockerfile is the shipped artifact: prove it builds, that
       # the runtime inside it is the declared Node version (.nvmrc),
       # that the pruned runner image runs as the non-root node user,
-      # and that it actually boots and answers HTTP (Plan III §8.4).
+      # and that it actually boots and answers HTTP under compose
+      # (Plan III §8.4; see the compose smoke step below).
       - name: Build Docker image and verify its Node version
         run: |
           docker build -t vow-web:ci .
@@ -172,14 +176,48 @@ jobs:
           # root's eslint and the web app's vitest (both dev-only) are
           # gone, while the production `next` install is present.
           docker run --rm --entrypoint sh vow-web:ci -c 'test ! -e /app/node_modules/eslint && test ! -e /app/apps/web/node_modules/vitest && test -e /app/apps/web/node_modules/next'
-          # Boot smoke: start the image with its default CMD and poll
-          # until the control plane answers HTTP. 200 / a redirect to
-          # the login page / 401 all prove the server is up; a refused
-          # connection does not, and the step fails if none arrive.
-          docker run -d --name vow-web-smoke -p 3000:3000 vow-web:ci
+
+      # Boot smoke under compose + catalog probe (E4): the old plain
+      # `docker run` smoke passed on an image whose deploy paths,
+      # compose mounts, and missing binaries were broken, because it
+      # never exercised them. `docker compose up` is the honest shape —
+      # it applies the repo's docker-compose.yaml mounts — and
+      # GET /api/apps is the probe:
+      #   * 200 (not 500) proves loadProjectConfig survived the mounts:
+      #     on a fresh checkout the pre-fix short-syntax .env mounts
+      #     land as directories and readFileSync throws EISDIR
+      #     (config.ts), which routeError maps to 500 (E2).
+      #   * a non-empty apps array with at least one deployable app
+      #     proves the catalog data trees are present: listCatalogApps
+      #     returns [] when argo/ and charts/ are absent from the image
+      #     (E1), so every app reports deployable:false. The apps array
+      #     alone is NOT the check — APP_CATALOG is static and non-empty
+      #     even with no data trees.
+      # Auth is off by default (no authz store, VOW_AUTHZ unset), so the
+      # route answers 200 unauthenticated here, as it does locally.
+      # NOTE: E3 (binaries absent from the image) is NOT covered by this
+      # probe — /api/apps shells out to nothing; a deploy/sync attempt
+      # would need a live cluster and is out of scope for a smoke test.
+      # NOTE: this smoke test has never run live — there is no docker in
+      # the authoring sandbox. It was verified by construction only
+      # (YAML validation, route/code-path review); run it in CI before
+      # trusting it.
+      - name: Boot smoke under compose + catalog probe
+        run: |
+          cleanup() {
+            docker compose down || true
+            # Compose's short-syntax mounts create host directories for
+            # missing files (E2). Remove only directories Docker may
+            # have created — never a real file.
+            for p in .env .env.enabler .secrets .argo_overrides; do
+              if [ -d "$p" ]; then rm -rf "$p"; fi
+            done
+          }
+          trap cleanup EXIT
+          docker compose up -d --build
           ok=""
           for i in $(seq 1 60); do
-            if ! docker inspect -f '{{.State.Running}}' vow-web-smoke 2>/dev/null | grep -q '^true$'; then
+            if ! docker inspect -f '{{.State.Running}}' vow-control-plane 2>/dev/null | grep -q '^true$'; then
               echo "container is no longer running on attempt $i"
               break
             fi
@@ -189,9 +227,29 @@ jobs:
             esac
             sleep 2
           done
-          docker logs vow-web-smoke || true
-          docker rm -f vow-web-smoke || true
+          docker logs vow-control-plane || true
           test -n "$ok"
+          # Catalog probe: GET /api/apps must be 200 with a non-empty
+          # catalog and at least one deployable app (see header comment).
+          apps_code=$(curl -s -o /tmp/vow-apps.json -w '%{http_code}' http://127.0.0.1:3000/api/apps)
+          echo "GET /api/apps answered HTTP $apps_code"
+          if [ "$apps_code" != "200" ]; then
+            echo "--- /api/apps body (first 2000 bytes):"
+            head -c 2000 /tmp/vow-apps.json 2>/dev/null || true; echo
+          fi
+          test "$apps_code" = "200"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const body = JSON.parse(fs.readFileSync("/tmp/vow-apps.json", "utf8"));
+            if (!Array.isArray(body.apps) || body.apps.length === 0) {
+              throw new Error("GET /api/apps returned an empty apps catalog");
+            }
+            const deployable = body.apps.filter((a) => a.deployable === true);
+            console.log("catalog apps: " + body.apps.length + ", deployable: " + deployable.length);
+            if (deployable.length === 0) {
+              throw new Error("no catalog app is deployable: argo/ and charts/ data trees are missing from the image or mounts (E1)");
+            }
+          '
 
   lint:
     name: Lint

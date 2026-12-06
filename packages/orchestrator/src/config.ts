@@ -186,6 +186,27 @@ export function findProjectRoot(startDir: string = process.cwd()): string {
 }
 
 /**
+ * Reads a file only when it is a regular file. Returns undefined when the
+ * path is missing, is a directory, or cannot be stat'ed.
+ *
+ * `.env` and `.env.enabler` are git-ignored, so a fresh checkout has
+ * neither file — and a short-syntax compose mount used to create a
+ * DIRECTORY at each path. Callers treat undefined as "no user file" and
+ * fall back to defaults / the next enabler source instead of throwing
+ * EISDIR on the read.
+ */
+function readRegularFile(filePath: string): string | undefined {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    return undefined;
+  }
+  if (!stat.isFile()) return undefined;
+  return fs.readFileSync(filePath, 'utf-8');
+}
+
+/**
  * Loads entire configuration from project root directory
  */
 export function loadProjectConfig(projectRoot: string = findProjectRoot()): VowConfig {
@@ -199,13 +220,13 @@ export function loadProjectConfig(projectRoot: string = findProjectRoot()): VowC
 
   let configMap: Record<string, string> = {};
 
-  if (fs.existsSync(defaultEnvPath)) {
-    const defaultContent = fs.readFileSync(defaultEnvPath, 'utf-8');
+  const defaultContent = readRegularFile(defaultEnvPath);
+  if (defaultContent !== undefined) {
     configMap = parseDefaultEnv(defaultContent);
   }
 
-  if (fs.existsSync(userEnvPath)) {
-    const userContent = fs.readFileSync(userEnvPath, 'utf-8');
+  const userContent = readRegularFile(userEnvPath);
+  if (userContent !== undefined) {
     const userMap = parseEnvFile(userContent);
     configMap = { ...configMap, ...userMap };
   }
@@ -227,18 +248,26 @@ export function loadProjectConfig(projectRoot: string = findProjectRoot()): VowC
     }
   }
 
-  // Load enablers
+  // Load enablers — a directory at any of these paths (e.g. created by an
+  // old short-syntax compose mount) is treated as "no file", same as a
+  // missing file, and the chain falls through to the next source.
   let enablers: Record<string, boolean> = {};
   const axonwallEnablerPath = '/etc/axonwall/vow/.env.enabler';
-  if (fs.existsSync(enablerPath)) {
-    enablers = parseEnablerFile(fs.readFileSync(enablerPath, 'utf-8'));
-  } else if (fs.existsSync(axonwallEnablerPath)) {
-    const rawAxonwallEnv = fs.readFileSync(axonwallEnablerPath, 'utf-8');
-    enablers = parseEnablerFile(rawAxonwallEnv);
-    const parsedEnv = parseEnvFile(rawAxonwallEnv);
-    configMap = { ...parsedEnv, ...configMap };
-  } else if (fs.existsSync(exampleEnablerPath)) {
-    enablers = parseEnablerFile(fs.readFileSync(exampleEnablerPath, 'utf-8'));
+  const enablerContent = readRegularFile(enablerPath);
+  if (enablerContent !== undefined) {
+    enablers = parseEnablerFile(enablerContent);
+  } else {
+    const axonwallContent = readRegularFile(axonwallEnablerPath);
+    if (axonwallContent !== undefined) {
+      enablers = parseEnablerFile(axonwallContent);
+      const parsedEnv = parseEnvFile(axonwallContent);
+      configMap = { ...parsedEnv, ...configMap };
+    } else {
+      const exampleEnablerContent = readRegularFile(exampleEnablerPath);
+      if (exampleEnablerContent !== undefined) {
+        enablers = parseEnablerFile(exampleEnablerContent);
+      }
+    }
   }
 
   const k8sType = (
