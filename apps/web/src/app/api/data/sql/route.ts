@@ -6,13 +6,25 @@ import { apiError, routeError } from '@/lib/route-error';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
+  // F5: the data:query grant is scoped to the target namespace, which
+  // comes from the body — so derive it from a clone (a malformed body
+  // falls back to {}) and authorize before the handler's own body
+  // parse. An unauthenticated caller with a malformed body gets
+  // 401/403, never 400.
+  const { namespace: authNamespace } = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+
+  // Critical permission: arbitrary SQL against cluster databases.
+  const denied = await authorizeRequest(req, 'data:query', {
+    namespace: authNamespace,
+  });
+  if (denied) return denied;
+
   try {
     const body = await req.json();
     const { query, database, namespace } = body;
-
-    // Critical permission: arbitrary SQL against cluster databases.
-    const denied = await authorizeRequest(req, 'data:query', { namespace });
-    if (denied) return denied;
 
     if (!query || typeof query !== 'string') {
       return apiError(400, 'query string is required');

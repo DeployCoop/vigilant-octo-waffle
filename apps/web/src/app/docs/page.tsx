@@ -1108,7 +1108,7 @@ spec:
                   copiedKey={copiedKey} runningCmd={runningCmd} onCopy={handleCopy} onRunCommand={handleRunCommand}
                   id="cli-add-node"
                   language="bash"
-                  code="./up k3s:add-node --role agent"
+                  code="./src/k3s_add_node.sh --role agent"
                   allowRun
                 />
               </div>
@@ -1122,7 +1122,7 @@ spec:
                   copiedKey={copiedKey} runningCmd={runningCmd} onCopy={handleCopy} onRunCommand={handleRunCommand}
                   id="cli-ssh-join"
                   language="bash"
-                  code="./up k3s:add-node --role agent --ssh ubuntu@192.168.1.50"
+                  code="./src/k3s_add_node.sh --role agent --ssh ubuntu@192.168.1.50"
                   allowRun
                 />
               </div>

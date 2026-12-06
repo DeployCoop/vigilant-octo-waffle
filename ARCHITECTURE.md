@@ -86,8 +86,8 @@ Task *records* (`processManager` in `executor.ts`) persist to SQLite at `.vow/st
 
 When running K3s (`THIS_K8S_TYPE="k3s"`), Vigilant Octo Waffle provides a comprehensive multi-node expansion system:
 
-*   #### [src/k3s_add_node.sh](src/k3s_add_node.sh) & `./up k3s:add-node`
-    CLI utility supporting:
+*   #### [src/k3s_add_node.sh](src/k3s_add_node.sh)
+    CLI utility supporting (run the script directly — there is no `./up k3s:add-node` or `vow k3s add-node` command; `vow k3s` handles only `health`, `cis`, `nodes`, `drain`, `cordon`, `uncordon`):
     - **Worker (Agent) Node Joining**: Outputs single-line curl commands or writes `.secrets/k3s_join_agent.sh` for worker nodes executing workloads.
     - **Control-Plane (Server) Node Joining**: Generates HA server join scripts (`.secrets/k3s_join_server.sh`) with etcd quorum integration.
     - **Automated Remote SSH Provisioning**: With `--ssh user@target-host`, securely deploys and joins the target node over SSH non-interactively.

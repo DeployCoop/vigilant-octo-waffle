@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getProjectRoot } from '@/lib/project';
 import { ClusterOrchestrator, K8sClient } from '@vow/orchestrator';
 import { authorizeRequest, withAuthz } from '@/lib/authz';
-import { routeError } from '@/lib/route-error';
+import { apiError, routeError } from '@/lib/route-error';
 
 export async function GET(req: Request) {
   const denied = await authorizeRequest(req, 'cluster:read');
@@ -45,11 +45,19 @@ export const POST = withAuthz('cluster:manage', async (req: Request) => {
     const body = await req.json().catch(() => ({}));
     const orchestrator = new ClusterOrchestrator(root);
 
+    // Only the actions the dashboard sends are valid (Batch F4, S2-L2):
+    // anything else used to fall through to `startCluster()`, so a typo
+    // or an unknown action silently started the cluster instead of
+    // failing. Unknown actions are rejected before any cluster work.
     let task;
     if (body.action === 'up') {
       task = orchestrator.runFullDeployment();
-    } else {
+    } else if (body.action === 'start') {
       task = orchestrator.startCluster();
+    } else {
+      return apiError(400, `Unknown action: ${String(body.action ?? '')}. Allowed: up, start`, {
+        reason: 'invalid_action',
+      });
     }
 
     return NextResponse.json({

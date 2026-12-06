@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { loadProjectConfig } from '../config.js';
 import { processManager, type TaskRun } from '../executor.js';
-import { assertK8sLabel } from '../exec-argv.js';
+import { assertK8sLabel, assertNotFlag } from '../exec-argv.js';
 
 // ---------------------------------------------------------------------------
 // Shell quoting + identifier validation for the generated join artifacts.
@@ -419,7 +419,7 @@ export function provisionK3sNodeViaSsh(projectRoot: string, options: K3sSshProvi
   }
 
   if (options.sshKey && options.sshKey.trim()) {
-    args.push('--ssh-key', options.sshKey.trim());
+    args.push('--ssh-key', assertNotFlag(options.sshKey, 'SSH key path'));
   }
 
   if (options.serverUrl && options.serverUrl.trim()) {
@@ -460,7 +460,7 @@ export function provisionK3sNodeViaSsh(projectRoot: string, options: K3sSshProvi
   }
 
   if (options.registriesFile && options.registriesFile.trim()) {
-    args.push('--registries-file', options.registriesFile.trim());
+    args.push('--registries-file', assertNotFlag(options.registriesFile, 'registries file'));
   }
 
   if (options.copyKubeconfig) {
@@ -496,7 +496,7 @@ export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchPro
   const args: string[] = [scriptPath, '--role', role];
 
   if (options.targetsFile && options.targetsFile.trim()) {
-    args.push('--targets', options.targetsFile.trim());
+    args.push('--targets', assertNotFlag(options.targetsFile, 'targets file'));
   }
   if (options.parallel && options.parallel > 1) {
     args.push('-j', String(options.parallel));
@@ -508,7 +508,7 @@ export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchPro
     args.push('--copy-registries');
   }
   if (options.registriesFile && options.registriesFile.trim()) {
-    args.push('--registries-file', options.registriesFile.trim());
+    args.push('--registries-file', assertNotFlag(options.registriesFile, 'registries file'));
   }
   if (options.copyKubeconfig) {
     args.push('--copy-kubeconfig');
@@ -517,7 +517,7 @@ export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchPro
     args.push('--ssh-port', String(options.port));
   }
   if (options.sshKey && options.sshKey.trim()) {
-    args.push('--ssh-key', options.sshKey.trim());
+    args.push('--ssh-key', assertNotFlag(options.sshKey, 'SSH key path'));
   }
   if (options.serverUrl && options.serverUrl.trim()) {
     args.push('--server', options.serverUrl.trim());
@@ -527,7 +527,7 @@ export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchPro
   }
   if (options.targets && options.targets.length > 0) {
     for (const t of options.targets) {
-      if (t && t.trim()) args.push(t.trim());
+      if (t && t.trim()) args.push(assertNotFlag(t, 'target'));
     }
   }
 
