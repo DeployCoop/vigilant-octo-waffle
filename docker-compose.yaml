@@ -12,8 +12,24 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ~/.kube:/home/node/.kube:ro
-      - ./.env:/app/.env
-      - ./.env.enabler:/app/.env.enabler
+      # .env / .env.enabler are git-ignored, so a fresh checkout has neither
+      # file. Long syntax with create_host_path: false stops Docker from
+      # silently creating a DIRECTORY at a missing path (short syntax does,
+      # and the loader then died with EISDIR); a missing file instead fails
+      # `docker compose up` loudly with "bind source path does not exist".
+      # Create the files first — see README "Running with Docker Compose"
+      # (cp src/example.env .env). The mounts stay read-write: the control
+      # plane saves .env / .env.enabler back through the UI.
+      - type: bind
+        source: ./.env
+        target: /app/.env
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env.enabler
+        target: /app/.env.enabler
+        bind:
+          create_host_path: false
       - ./.secrets:/app/.secrets
       - ./.argo_overrides:/app/.argo_overrides
       # Override dirs: short syntax on purpose, matching .argo_overrides.
