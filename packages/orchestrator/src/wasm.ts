@@ -393,7 +393,12 @@ function buildManifest(
             {
               name: service.id,
               image,
-              command: [`/${service.id}.wasm`],
+              // The module ships in the image's OCI wasm layer (spin
+              // registry push), which containerd-shim-spin loads directly;
+              // the command is only a fallback for images without a layer.
+              // `/` is the spin runtime entrypoint in those images — the old
+              // `/${id}.wasm` path was inert for every spin-pushed image.
+              command: ['/'],
               resources: {
                 limits: { cpu: '100m', memory: '32Mi' },
                 requests: { cpu: '10m', memory: '8Mi' },
