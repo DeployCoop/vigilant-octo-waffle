@@ -1,4 +1,14 @@
 import type { WafflePipeline } from './waffle.js';
+import {
+  ARR_APP_TEMPLATE_VERSION,
+  ARR_DATA_CLAIM_NAME,
+  ARR_NAMESPACE,
+  ARR_NFS_STORAGE_CLASS,
+  ARR_SEERR_CHART_VERSION,
+  ARR_SUPABASE_HOST,
+  ARR_SUPABASE_PORT,
+  buildArrStackStages,
+} from './waffle/arr-stack.js';
 
 /**
  * 1. NextJS Application + Supabase Blueprint
@@ -738,6 +748,82 @@ export const BLUEPRINT_HOMELAB: WafflePipeline = {
 };
 
 /**
+ * 7. *arr Media Stack — Axonwall NFS variant (slice B)
+ * Prowlarr + Sonarr + Radarr + Lidarr + Bazarr + qBittorrent/gluetun +
+ * Jellyfin + Seerr + Jellystat + Recyclarr, sharing ONE /data tree on the
+ * Axonwall NFS export. Stages come from the shared helper in
+ * waffle/arr-stack.ts (slice C reuses it for the OpenEBS RWX variant).
+ *
+ * PREREQUISITES — the blueprint fails closed on these, but NOT all at preflight:
+ * - Supabase blueprint FIRST. Seerr and Jellystat connect to Supabase
+ *   Postgres at supabase-postgres.supabase.svc.cluster.local:5432, and the
+ *   operator must CREATE DATABASE seerr / CREATE DATABASE jellystat there
+ *   before running this blueprint (both apps create tables, never the DB).
+ *   Missing DB credentials (THIS_SUPA_DB_USERNAME / THIS_SUPA_DB_PASSWORD /
+ *   JELLYSTAT_JWT_SECRET) throw in the runner before any helm call; a
+ *   wholly absent Supabase only fails at app start (helm --wait). There is
+ *   no cross-blueprint dependsOn or preflight for this in the schema.
+ * - The `nfs-csi` StorageClass must exist and point at the Axonwall NFS
+ *   export. The server/export are operator-supplied parameters of that
+ *   StorageClass (argo/csi-driver-nfs/argocd.yaml), NOT blueprint values —
+ *   this repo currently points nfs-csi at the in-cluster nfs-server, which
+ *   is NOT Axonwall; re-point it before running this blueprint. Absence of
+ *   the class is asserted by the Prowlarr step's storageClass healthCheck.
+ * - WG_CONF (full wg.conf contents) and RECYCLARR_YML (full recyclarr.yml)
+ *   must be set in the operator environment: unset = hard failure, never a
+ *   silent no-VPN / no-config deploy.
+ *
+ * CHART VERSIONS — intended: app-template 5.3.0, seerr-chart 3.11.1. The
+ * runner cannot pass --version to helm and helm rejects :tag in OCI refs,
+ * so a bare OCI ref resolves to the highest semver tag (app-template
+ * already resolves to 5.4.0, not 5.3.0). Every `set:` key was validated
+ * against the real 5.3.0 / 3.11.1 values schemas with `helm template`;
+ * enforcing the versions at deploy time needs a runner `version` field or
+ * vendored charts.
+ *
+ * vpn:none escape (manual): remove the gluetun container and the `keys:`
+ * entry from the qbittorrent step. Authelia is a separate blueprint, not
+ * part of this stack.
+ */
+export const BLUEPRINT_ARR_STACK_NFS: WafflePipeline = {
+  apiVersion: 'waffle.dev/v1',
+  kind: 'WafflePipeline',
+  metadata: {
+    name: 'blueprint-arr-stack-nfs',
+    version: '1.0.0',
+    description:
+      `Full *arr media stack (Prowlarr, Sonarr, Radarr, Lidarr, Bazarr, qBittorrent+gluetun, Jellyfin, Seerr, Jellystat, Recyclarr) sharing one /data tree on the Axonwall NFS export (StorageClass ${ARR_NFS_STORAGE_CLASS}, claim ${ARR_DATA_CLAIM_NAME}). ` +
+      'Requires the Supabase blueprint first (Seerr/Jellystat use Supabase Postgres at ' +
+      `${ARR_SUPABASE_HOST}:${ARR_SUPABASE_PORT}; CREATE DATABASE seerr/jellystat first). ` +
+      `Intended charts: app-template ${ARR_APP_TEMPLATE_VERSION}, seerr-chart ${ARR_SEERR_CHART_VERSION} (see version caveat). ` +
+      'WG_CONF and RECYCLARR_YML must be set; unset = hard failure.',
+    authors: [
+      { name: 'Vigilant Octo Waffle Community' },
+    ],
+    tags: ['arr', 'sonarr', 'radarr', 'lidarr', 'prowlarr', 'bazarr', 'qbittorrent', 'gluetun', 'jellyfin', 'seerr', 'jellystat', 'recyclarr', 'nfs', 'homelab', 'media'],
+  },
+  settings: {
+    defaultNamespace: ARR_NAMESPACE,
+    defaultStorageClass: 'openebs-hostpath',
+    defaultClusterIssuer: 'letsencrypt-prod',
+    globalTimeout: '30m',
+    rollbackOnFailure: true,
+  },
+  preflight: {
+    storage: {
+      // The class the shared /data tree requires. The runner only acts on
+      // the 'openebs' substring (kept alive via settings.defaultStorageClass
+      // above); nfs-csi existence is asserted by the Prowlarr step's
+      // storageClass healthCheck. No schema field exists for the Axonwall
+      // server/export — those live on the StorageClass itself.
+      requireStorageClass: ARR_NFS_STORAGE_CLASS,
+      autoInstallOpenEBS: true,
+    },
+  },
+  stages: buildArrStackStages({ variant: 'nfs', dataStorageClass: ARR_NFS_STORAGE_CLASS }),
+};
+
+/**
  * Built-in open-source blueprints catalog
  */
 export const BUILTIN_BLUEPRINTS: WafflePipeline[] = [
@@ -747,6 +833,7 @@ export const BUILTIN_BLUEPRINTS: WafflePipeline[] = [
   BLUEPRINT_KCTF,
   BLUEPRINT_ZERO_TRUST_STORAGE,
   BLUEPRINT_HOMELAB,
+  BLUEPRINT_ARR_STACK_NFS,
 ];
 
 /**
