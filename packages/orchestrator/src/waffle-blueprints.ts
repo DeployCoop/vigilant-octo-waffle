@@ -1010,6 +1010,280 @@ export const BLUEPRINT_ARR_STACK_OPENebs_RWX: WafflePipeline = {
 };
 
 /**
+ * 9. Authelia SSO / 2FA Blueprint (Slice D — standalone, optional)
+ * Single-sign-on portal + second factor in front of the *arr stack (ForwardAuth /
+ * AuthRequest via ingress-nginx) and OpenID Connect IdP for Jellyfin's SSO plugin.
+ * Official chart authelia 0.11.23 (app 4.39.24), vendored in charts/authelia/.
+ *
+ * CHART PIN: the official OCI ref oci://ghcr.io/authelia/chartrepo/authelia exists
+ * (verified 2026-12-10: helm pull --version 0.11.23 OK, digest
+ * sha256:052e83b4a10ed50680e75843fddc81dbd36e06a07aefe0bd1a9f7ac2c3332cd1) but the
+ * waffle runner passes no --version flag and helm 3.16.4 rejects the :tag form
+ * (oci://...:0.11.23 -> "invalid_reference: invalid tag"), so an OCI ref would be
+ * UNPINNED. The vendored copy is the pin; re-vendor to upgrade.
+ *
+ * ORDERING: standalone optional blueprint — run AFTER the *arr waffle and AFTER the
+ * Supabase blueprint. There is no dependsOn across blueprints, so ordering is the
+ * operator's job; this blueprint does NOT create the Supabase database.
+ *
+ * PREREQUISITE (operator, before running): the Supabase blueprint must already be
+ * deployed, and the operator must create the database + role on Supabase Postgres.
+ * The repo has NO per-app-DB mechanism for Supabase: src/supabase.sh only runs
+ * GoTrue compat migrations, and src/mkdb.sh targets the repo's own per-app postgres
+ * pods (THIS_NAME-postgres-1-0 + a db-admin-pass Secret), not supabase-postgres-0.
+ * Run this once (same kubectl-exec-as-postgres pattern as ensure_supabase_compat):
+ *   kubectl exec -i -n supabase supabase-postgres-0 -- psql -U postgres -d postgres \
+ *     -c "CREATE DATABASE authelia;" \
+ *     -c "CREATE USER authelia WITH PASSWORD '<AUTHELIA_POSTGRES_PASSWORD>';" \
+ *     -c "GRANT ALL PRIVILEGES ON DATABASE authelia TO authelia;" \
+ *     -c "GRANT USAGE, CREATE ON SCHEMA public TO authelia;"
+ * Authelia creates its own tables on first start; the password must match
+ * AUTHELIA_POSTGRES_PASSWORD below.
+ *
+ * SECRETS (all via pipeline keys: literals ${...} — fail-closed: a missing variable
+ * aborts the run naming the variable. fromEnv is NOT used: it silently stores an
+ * empty string when unset. No secret value appears in this file or in any YAML):
+ *   AUTHELIA_POSTGRES_PASSWORD — role password, must match the CREATE USER above.
+ *   AUTHELIA_SESSION_ENCRYPTION_KEY — session cookie encryption (openssl rand -hex 64).
+ *   AUTHELIA_STORAGE_ENCRYPTION_KEY — storage encryption (openssl rand -hex 64).
+ *   AUTHELIA_OIDC_HMAC_SECRET — OIDC HMAC secret (openssl rand -hex 64).
+ *   AUTHELIA_RESET_PASSWORD_JWT_SECRET — reset-password JWT HMAC secret (openssl rand -hex 64).
+ *   AUTHELIA_OIDC_JWKS_PRIVATE_KEY_PEM — full PEM of an RSA >=2048-bit private key
+ *     (RS256 signing key; openssl genrsa 4096, or: authelia crypto generate rsa).
+ *   AUTHELIA_OIDC_CLIENT_JELLYFIN_SECRET — Jellyfin OIDC client secret, as it must
+ *     appear in Authelia config: "$plaintext$<random>" or a "$pbkdf2-sha512$..."
+ *     digest from: authelia crypto hash generate pbkdf2 --password '<secret>'.
+ *   AUTHELIA_USERS_FILE — full contents of users_database.yml (users: {name:
+ *     {displayname, password: <argon2 hash>, email, groups: [admins]}}). Generate a
+ *     hash with: authelia crypto hash generate argon2 --password '<password>'.
+ *     The first user must be in group admins.
+ *   MULTI-LINE LIMIT: AUTHELIA_OIDC_JWKS_PRIVATE_KEY_PEM and AUTHELIA_USERS_FILE
+ *     MUST be exported in the operator's shell environment. The waffle
+ *     .env/.env.production loader splits on newlines and cannot carry multi-line
+ *     values (a PEM or YAML file pasted into .env is silently truncated).
+ *
+ * BOOTSTRAP: after the first deploy, the first user signs in at
+ * https://auth.example.com and registers TOTP in the portal (QR code; no email
+ * needed). The filesystem notifier covers the flows that need email (password
+ * reset / identity validation) by writing them to /config/notification.txt in the
+ * pod — read it with: kubectl exec -n authelia deploy/authelia -- cat
+ * /config/notification.txt. No SMTP server is configured.
+ * SESSIONS: in-memory only (no Redis configured); a pod restart logs all users out.
+ *
+ * INTEGRATION CONTRACT for the *arr blueprints (slice B/C owns those — this
+ * blueprint does NOT edit them):
+ *   - Authelia Service (ClusterIP, port 80 -> 9091): authelia.authelia.svc.cluster.local.
+ *     Portal: https://auth.example.com (ingress class nginx; host derived from the
+ *     session-cookie subdomain + domain). Replace example.com with the real parent
+ *     domain in the session cookie, the access-control rules, the OIDC redirect URI
+ *     and every *arr host — all protected apps MUST share the cookie's parent domain
+ *     or the session cookie is never sent.
+ *   - ingress-nginx protection (official Authelia docs): nginx auth_request uses the
+ *     AuthRequest endpoint, NOT ForwardAuth (ForwardAuth is for Traefik/Caddy).
+ *     Apply these annotations to each protected *arr Ingress, NEVER to the Authelia
+ *     Ingress itself:
+ *       nginx.ingress.kubernetes.io/auth-method: 'GET'
+ *       nginx.ingress.kubernetes.io/auth-url: 'http://authelia.authelia.svc.cluster.local/api/authz/auth-request'
+ *       nginx.ingress.kubernetes.io/auth-signin: 'https://auth.example.com?rm=$request_method'
+ *       nginx.ingress.kubernetes.io/auth-response-headers: 'Remote-User,Remote-Name,Remote-Groups,Remote-Email'
+ *     Both /api/authz/auth-request and /api/authz/forward-auth are enabled here.
+ *   - Access control in this blueprint: default_policy deny; bypass auth.example.com;
+ *     two_factor *.example.com. API-only / machine clients that cannot do a browser
+ *     login must be exempted by the operator (one_factor/bypass rule or separate
+ *     host) — out of scope here.
+ *   - OIDC IdP for Jellyfin: issuer https://auth.example.com; client_id jellyfin;
+ *     client_secret from AUTHELIA_OIDC_CLIENT_JELLYFIN_SECRET; redirect_uri
+ *     https://media.example.com/sso/OID/redirect/authelia (the Jellyfin SSO plugin
+ *     provider name must be exactly "authelia"); scopes openid profile email groups;
+ *     token_endpoint_auth_method client_secret_post; authorization_policy two_factor.
+ *     The Jellyfin side (SSO plugin install + provider named "authelia" + host
+ *     media.example.com) is the *arr blueprint's job. Note: upstream
+ *     9p4/jellyfin-plugin-sso was archived by its owner on 2026-05-12; this OIDC
+ *     client works with the plugin or its forks.
+ *
+ * UNVERIFIED — LOCALHOST COOKIE DOMAIN: Authelia session cookies need a real HTTPS
+ * hostname. Whether they work on the localhost-only + mkcert setup is UNPROVEN —
+ * do not assume it works; verify live on the cluster (portal login, ForwardAuth /
+ * auth-request on a protected *arr, and the Jellyfin OIDC flow are all UNVERIFIED
+ * until a live run proves them).
+ *
+ * CHART NOTES (grounded in charts/authelia/values.yaml + templates/):
+ *   - Chart default pod.kind is DaemonSet; this blueprint pins Deployment, replicas 1.
+ *   - Secrets reach Authelia as files under /secrets/authelia-secrets/ (the chart's
+ *     secret_name mechanism + secret.additionalSecrets mount); the chart's own
+ *     generated Secret renders empty because every secret_name is set here.
+ *   - The users file is a directory mount (Secret authelia-users -> /config-users,
+ *     file.watch=true) so Secret updates propagate; a subPath file mount would NOT
+ *     propagate updates. /config is re-added as a 100Mi emptyDir because adding any
+ *     pod.extraVolumes disables the chart's built-in /config emptyDir, and the
+ *     filesystem notifier needs a writable /config/notification.txt.
+ *   - No PVC: all Authelia state lives in Supabase Postgres.
+ */
+export const BLUEPRINT_AUTHELIA: WafflePipeline = {
+  apiVersion: 'waffle.dev/v1',
+  kind: 'WafflePipeline',
+  metadata: {
+    name: 'blueprint-authelia',
+    version: '1.0.0',
+    description: 'Optional standalone Authelia 4.39.24 SSO / 2FA portal (official chart 0.11.23, vendored in charts/authelia/): ForwardAuth/AuthRequest protection for the *arrs via ingress-nginx plus an OIDC IdP for Jellyfin. Runs AFTER the *arr waffle and AFTER the Supabase blueprint (no cross-blueprint dependsOn — ordering is the operator\'s job). Postgres storage on Supabase Postgres; file users with argon2 hashes; all secrets via keys:. UNVERIFIED: whether Authelia session cookies work on the localhost-only + mkcert setup — live login, ForwardAuth and OIDC flows are unproven until a live cluster run.',
+    authors: [
+      { name: 'Vigilant Octo Waffle Community' },
+    ],
+    tags: ['authelia', 'sso', 'oidc', '2fa', 'forwardauth', 'auth-request', 'security', 'openebs'],
+  },
+  settings: {
+    defaultNamespace: 'authelia',
+    defaultStorageClass: 'openebs-hostpath',
+    defaultClusterIssuer: 'letsencrypt-prod',
+    globalTimeout: '15m',
+    rollbackOnFailure: true,
+  },
+  preflight: {
+    storage: {
+      requireStorageClass: 'openebs-hostpath',
+      autoInstallOpenEBS: true,
+    },
+    ingress: {
+      requireController: 'nginx',
+    },
+  },
+  keys: {
+    secrets: [
+      {
+        name: 'authelia-secrets',
+        namespace: 'authelia',
+        literals: {
+          // Key names are the chart's secret file paths (see
+          // charts/authelia/templates/_secrets.tpl): each is mounted at
+          // /secrets/authelia-secrets/<key> and referenced by Authelia via a
+          // *_FILE env var or a {{ secret "<path>" }} config filter.
+          'storage.postgres.password.txt': '${AUTHELIA_POSTGRES_PASSWORD}',
+          'session.encryption.key': '${AUTHELIA_SESSION_ENCRYPTION_KEY}',
+          'storage.encryption.key': '${AUTHELIA_STORAGE_ENCRYPTION_KEY}',
+          'identity_providers.oidc.hmac.key': '${AUTHELIA_OIDC_HMAC_SECRET}',
+          'identity_validation.reset_password.jwt.hmac.key': '${AUTHELIA_RESET_PASSWORD_JWT_SECRET}',
+          'oidc.jwks.RS256.pem': '${AUTHELIA_OIDC_JWKS_PRIVATE_KEY_PEM}',
+          'oidc.client.jellyfin.value': '${AUTHELIA_OIDC_CLIENT_JELLYFIN_SECRET}',
+        },
+      },
+      {
+        name: 'authelia-users',
+        namespace: 'authelia',
+        literals: {
+          // Full users_database.yml contents (multi-line: shell env only, never .env).
+          'users_database.yml': '${AUTHELIA_USERS_FILE}',
+        },
+      },
+    ],
+  },
+  stages: [
+    {
+      id: '10-authelia',
+      name: 'Authelia SSO / 2FA Portal',
+      description: 'Deploy Authelia (Deployment, replicas 1) with Postgres storage on Supabase, file users, filesystem notifier, AuthRequest + ForwardAuth endpoints, and a Jellyfin OIDC client. Prerequisite: Supabase blueprint deployed AND the authelia database + role created by the operator (see blueprint description).',
+      mode: 'series',
+      steps: [
+        {
+          id: 'authelia',
+          name: 'Authelia SSO Portal',
+          chart: 'authelia',
+          releaseName: 'authelia',
+          namespace: 'authelia',
+          createNamespace: true,
+          wait: true,
+          timeout: '8m',
+          healthCheck: {
+            type: 'podReady',
+            timeout: '5m',
+            expectedStatus: 200,
+          },
+          set: {
+            // Deployment, not the chart's DaemonSet default.
+            'pod.kind': 'Deployment',
+            // Session cookie: portal at https://auth.example.com; the Ingress host
+            // is auto-derived from these cookies by the chart.
+            'configMap.session.cookies[0].subdomain': 'auth',
+            'configMap.session.cookies[0].domain': 'example.com',
+            'configMap.session.cookies[0].default_redirection_url': 'https://auth.example.com',
+            // File users (argon2id, Authelia's recommended parameters).
+            'configMap.authentication_backend.file.enabled': true,
+            'configMap.authentication_backend.file.path': '/config-users/users_database.yml',
+            'configMap.authentication_backend.file.watch': true,
+            'configMap.authentication_backend.file.password.algorithm': 'argon2',
+            'configMap.authentication_backend.file.password.argon2.variant': 'argon2id',
+            'configMap.authentication_backend.file.password.argon2.iterations': 3,
+            'configMap.authentication_backend.file.password.argon2.memory': 65536,
+            'configMap.authentication_backend.file.password.argon2.parallelism': 4,
+            'configMap.authentication_backend.file.password.argon2.key_length': 32,
+            'configMap.authentication_backend.file.password.argon2.salt_length': 16,
+            // Access control: portal bypasses auth; everything else two-factor.
+            'configMap.access_control.default_policy': 'deny',
+            'configMap.access_control.rules[0].domain': 'auth.example.com',
+            'configMap.access_control.rules[0].policy': 'bypass',
+            'configMap.access_control.rules[1].domain': '*.example.com',
+            'configMap.access_control.rules[1].policy': 'two_factor',
+            // Postgres storage on Supabase (database + role are an operator
+            // prerequisite — see blueprint description).
+            'configMap.storage.postgres.enabled': true,
+            'configMap.storage.postgres.address': 'tcp://supabase-postgres.supabase.svc.cluster.local:5432',
+            'configMap.storage.postgres.timeout': '5 seconds',
+            'configMap.storage.postgres.database': 'authelia',
+            'configMap.storage.postgres.schema': 'public',
+            'configMap.storage.postgres.username': 'authelia',
+            'configMap.storage.postgres.password.secret_name': 'authelia-secrets',
+            // All chart secrets point at the waffle-provisioned Secret so the
+            // chart generates none of them (its Secret renders empty).
+            'configMap.storage.encryption_key.secret_name': 'authelia-secrets',
+            'configMap.session.encryption_key.secret_name': 'authelia-secrets',
+            'configMap.identity_validation.reset_password.secret.secret_name': 'authelia-secrets',
+            // OIDC IdP + Jellyfin client (provider name in Jellyfin must be "authelia").
+            'configMap.identity_providers.oidc.enabled': true,
+            'configMap.identity_providers.oidc.hmac_secret.secret_name': 'authelia-secrets',
+            'configMap.identity_providers.oidc.jwks[0].key_id': 'authelia',
+            'configMap.identity_providers.oidc.jwks[0].algorithm': 'RS256',
+            'configMap.identity_providers.oidc.jwks[0].use': 'sig',
+            'configMap.identity_providers.oidc.jwks[0].key.path': '/secrets/authelia-secrets/oidc.jwks.RS256.pem',
+            'configMap.identity_providers.oidc.clients[0].client_id': 'jellyfin',
+            'configMap.identity_providers.oidc.clients[0].client_name': 'Jellyfin',
+            'configMap.identity_providers.oidc.clients[0].client_secret.path': '/secrets/authelia-secrets/oidc.client.jellyfin.value',
+            'configMap.identity_providers.oidc.clients[0].redirect_uris[0]': 'https://media.example.com/sso/OID/redirect/authelia',
+            'configMap.identity_providers.oidc.clients[0].scopes[0]': 'openid',
+            'configMap.identity_providers.oidc.clients[0].scopes[1]': 'profile',
+            'configMap.identity_providers.oidc.clients[0].scopes[2]': 'email',
+            'configMap.identity_providers.oidc.clients[0].scopes[3]': 'groups',
+            'configMap.identity_providers.oidc.clients[0].token_endpoint_auth_method': 'client_secret_post',
+            'configMap.identity_providers.oidc.clients[0].authorization_policy': 'two_factor',
+            // Filesystem notifier (no SMTP): notifications land in /config/notification.txt.
+            'configMap.notifier.filesystem.enabled': true,
+            'configMap.notifier.filesystem.filename': '/config/notification.txt',
+            // Authz endpoints: AuthRequest for ingress-nginx, ForwardAuth for Traefik/Caddy.
+            'configMap.server.endpoints.automatic_authz_implementations[0]': 'AuthRequest',
+            'configMap.server.endpoints.automatic_authz_implementations[1]': 'ForwardAuth',
+            // Ingress (nginx class; host auth.example.com auto-derived from the cookie).
+            'ingress.enabled': true,
+            'ingress.className': 'nginx',
+            // Mount the waffle-provisioned authelia-secrets Secret at /secrets/authelia-secrets.
+            'secret.additionalSecrets.authelia-secrets.path': 'authelia-secrets',
+            // Volumes: re-add writable /config (any extraVolumes disables the
+            // chart's built-in /config emptyDir) + users Secret as a directory
+            // mount so updates propagate (subPath would not).
+            'pod.extraVolumes[0].name': 'authelia-config',
+            'pod.extraVolumes[0].emptyDir.sizeLimit': '100Mi',
+            'pod.extraVolumes[1].name': 'users',
+            'pod.extraVolumes[1].secret.secretName': 'authelia-users',
+            'pod.extraVolumeMounts[0].name': 'authelia-config',
+            'pod.extraVolumeMounts[0].mountPath': '/config',
+            'pod.extraVolumeMounts[1].name': 'users',
+            'pod.extraVolumeMounts[1].mountPath': '/config-users',
+            'pod.extraVolumeMounts[1].readOnly': true,
+          },
+        },
+      ],
+    },
+  ],
+};
+
+/**
  * Built-in open-source blueprints catalog
  */
 export const BUILTIN_BLUEPRINTS: WafflePipeline[] = [
@@ -1021,6 +1295,7 @@ export const BUILTIN_BLUEPRINTS: WafflePipeline[] = [
   BLUEPRINT_HOMELAB,
   BLUEPRINT_ARR_STACK_NFS,
   BLUEPRINT_ARR_STACK_OPENebs_RWX,
+  BLUEPRINT_AUTHELIA,
 ];
 
 /**
