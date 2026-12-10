@@ -2,7 +2,7 @@ import type { WafflePipeline } from './waffle.js';
 
 /**
  * 1. NextJS Application + Supabase Blueprint
- * Full-stack React / Next.js web application paired with Supabase backend (PostgreSQL 16, GoTrue Auth, REST)
+ * Full-stack React / Next.js web application paired with Supabase backend (PostgreSQL 15, GoTrue Auth, REST)
  * backed by OpenEBS dynamic LocalPV storage.
  */
 export const BLUEPRINT_NEXTJS_SUPABASE: WafflePipeline = {
@@ -11,7 +11,7 @@ export const BLUEPRINT_NEXTJS_SUPABASE: WafflePipeline = {
   metadata: {
     name: 'blueprint-nextjs-supabase',
     version: '1.0.0',
-    description: 'Modern Full-Stack Next.js SSR application with self-hosted Supabase Auth, PostgreSQL 16 with pgvector, and OpenEBS LocalPV storage.',
+    description: 'Modern Full-Stack Next.js SSR application with self-hosted Supabase Auth, PostgreSQL 15 with pgvector, and OpenEBS LocalPV storage.',
     authors: [
       { name: 'Vigilant Octo Waffle Community' },
     ],
@@ -61,7 +61,7 @@ export const BLUEPRINT_NEXTJS_SUPABASE: WafflePipeline = {
     {
       id: '10-data-backend',
       name: 'Data & Authentication Engine',
-      description: 'Deploy self-hosted Supabase with PostgreSQL 16, pgvector, and Auth REST API.',
+      description: 'Deploy self-hosted Supabase with PostgreSQL 15, pgvector, and Auth REST API.',
       mode: 'series',
       steps: [
         {
@@ -73,9 +73,111 @@ export const BLUEPRINT_NEXTJS_SUPABASE: WafflePipeline = {
           createNamespace: true,
           wait: true,
           timeout: '8m',
+          // Secrets are provisioned from the operator's environment via
+          // keys.literals (${THIS_SUPA_*} interpolation is fail-closed:
+          // an unset variable or a change_me placeholder aborts the run).
+          // They land in one Secret; each chart section points at it via
+          // secretRef with secretRefKey remapping, because one Secret
+          // cannot hold the same key name (e.g. "password") with different
+          // values per section. Never put secret values in set: or values:.
+          keys: {
+            name: 'supabase-secrets',
+            namespace: 'nextjs-supabase',
+            literals: {
+              jwtSecret: '${THIS_SUPA_SECRET}',
+              jwtAnonKey: '${THIS_SUPA_ANON_KEY}',
+              jwtServiceKey: '${THIS_SUPA_SERVICEKEY}',
+              dbPassword: '${THIS_SUPA_DB_PASSWORD}',
+              dbDatabase: '${THIS_SUPA_DB_DATABASE}',
+              smtpUsername: '${THIS_SUPA_SMTP_USERNAME}',
+              smtpPassword: '${THIS_SUPA_SMTP_PASSWORD}',
+              dashboardUsername: '${THIS_SUPA_DASHBOARD_USERNAME}',
+              dashboardPassword: '${THIS_SUPA_DASHBOARD_PASSWORD}',
+            },
+          },
+          // Values ONLY via set: (the runner never reads values:).
+          // Image pins are carried from argo/supabase/argocd.yaml and
+          // remapped onto the current chart schema (image.<component>.tag;
+          // the old per-component <component>.image.tag paths no longer
+          // exist and Helm silently ignores them). The db pin holds
+          // PostgreSQL 15; the vendored chart default is PG17
+          // (17.6.1.136) — adopting PG17 is a separate decision.
           set: {
-            'postgresql.persistence.storageClass': 'openebs-hostpath',
-            'postgresql.persistence.size': '20Gi',
+            'image.db.tag': '15.1.0.147',
+            'image.auth.tag': 'v2.143.0',
+            'image.rest.tag': 'v12.0.1',
+            'image.realtime.tag': 'v2.27.5',
+            'image.meta.tag': 'v0.80.0',
+            'image.storage.tag': 'v0.46.4',
+            'image.imgproxy.tag': 'v3.8.0',
+            'image.kong.tag': '2.8.1',
+            'image.analytics.tag': '1.4.0',
+            'image.vector.tag': '0.34.0-alpine',
+            'image.functions.tag': 'v1.41.2',
+            'image.studio.tag': '20240326-5e5586d',
+            // Analytics and vector are disabled by default in the current
+            // chart; the VOW ArgoCD values configure them as running, so
+            // enable them to preserve that shape.
+            'deployment.analytics.enabled': 'true',
+            'deployment.vector.enabled': 'true',
+            // Persistence: 8Gi RWO on OpenEBS hostpath for the stateful
+            // stores (db per the slice spec; storage/imgproxy per the VOW
+            // ArgoCD values). Every other persistence volume gets the same
+            // storage class so no PVC pends on a missing default class.
+            'persistence.db.enabled': 'true',
+            'persistence.db.storageClassName': 'openebs-hostpath',
+            'persistence.db.size': '8Gi',
+            'persistence.storage.storageClassName': 'openebs-hostpath',
+            'persistence.storage.size': '8Gi',
+            'persistence.imgproxy.storageClassName': 'openebs-hostpath',
+            'persistence.imgproxy.size': '8Gi',
+            'persistence.functions.storageClassName': 'openebs-hostpath',
+            'persistence.minio.storageClassName': 'openebs-hostpath',
+            'persistence.snippets.storageClassName': 'openebs-hostpath',
+            'persistence.deno.storageClassName': 'openebs-hostpath',
+            'persistence.pgsodium.storageClassName': 'openebs-hostpath',
+            // Liveness probes carried from the VOW ArgoCD values, remapped
+            // to deployment.<component>.livenessProbe.
+            'deployment.db.livenessProbe.exec.command': '{pg_isready,-U,postgres}',
+            'deployment.db.livenessProbe.initialDelaySeconds': '3',
+            'deployment.studio.livenessProbe.httpGet.path': '/api/profile',
+            'deployment.studio.livenessProbe.httpGet.port': '3000',
+            'deployment.studio.livenessProbe.initialDelaySeconds': '3',
+            'deployment.realtime.livenessProbe.httpGet.path': '/',
+            'deployment.realtime.livenessProbe.httpGet.port': '4000',
+            'deployment.realtime.livenessProbe.initialDelaySeconds': '3',
+            'deployment.storage.livenessProbe.httpGet.path': '/status',
+            'deployment.storage.livenessProbe.httpGet.port': '5000',
+            'deployment.storage.livenessProbe.initialDelaySeconds': '3',
+            'deployment.imgproxy.livenessProbe.exec.command': '{imgproxy,health}',
+            'deployment.imgproxy.livenessProbe.initialDelaySeconds': '3',
+            'deployment.analytics.livenessProbe.httpGet.path': '/health',
+            'deployment.analytics.livenessProbe.httpGet.port': '4000',
+            'deployment.analytics.livenessProbe.initialDelaySeconds': '3',
+            'deployment.vector.livenessProbe.httpGet.path': '/health',
+            'deployment.vector.livenessProbe.httpGet.port': '9001',
+            'deployment.vector.livenessProbe.initialDelaySeconds': '3',
+            // Vector needs control-plane pod logs at /var/log/pods (VOW
+            // ArgoCD values); the chart default mounts are empty.
+            'deployment.vector.volumeMounts[0].name': 'pod-logs',
+            'deployment.vector.volumeMounts[0].mountPath': '/var/log/pods',
+            'deployment.vector.volumes[0].name': 'pod-logs',
+            'deployment.vector.volumes[0].hostPath.path': '/var/log/pods',
+            // Secret wiring: point each section at the keys-provisioned
+            // Secret (see keys above) with per-section key remapping.
+            'secret.jwt.secretRef': 'supabase-secrets',
+            'secret.jwt.secretRefKey.secret': 'jwtSecret',
+            'secret.jwt.secretRefKey.anonKey': 'jwtAnonKey',
+            'secret.jwt.secretRefKey.serviceKey': 'jwtServiceKey',
+            'secret.db.secretRef': 'supabase-secrets',
+            'secret.db.secretRefKey.password': 'dbPassword',
+            'secret.db.secretRefKey.database': 'dbDatabase',
+            'secret.smtp.secretRef': 'supabase-secrets',
+            'secret.smtp.secretRefKey.username': 'smtpUsername',
+            'secret.smtp.secretRefKey.password': 'smtpPassword',
+            'secret.dashboard.secretRef': 'supabase-secrets',
+            'secret.dashboard.secretRefKey.username': 'dashboardUsername',
+            'secret.dashboard.secretRefKey.password': 'dashboardPassword',
           },
           healthCheck: {
             type: 'podReady',
