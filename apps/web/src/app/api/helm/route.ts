@@ -98,15 +98,24 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: the helm:manage grant is scoped to the target namespace, which
+  // comes from the body — so derive it from a clone (a malformed body
+  // falls back to {}) and authorize before the handler's own body
+  // parse. An unauthenticated caller with a malformed body gets
+  // 401/403, never 400.
+  const { namespace: authNamespace } = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+  const denied = await authorizeRequest(req, 'helm:manage', {
+    namespace: authNamespace,
+  });
+  if (denied) return denied;
+
   try {
     const root = getProjectRoot();
     const body = await req.json().catch(() => ({}));
     const action = body.action;
-
-    const denied = await authorizeRequest(req, 'helm:manage', {
-      namespace: body.namespace,
-    });
-    if (denied) return denied;
 
     // Action 1: Change local charts directory
     if (action === 'set-charts-dir') {

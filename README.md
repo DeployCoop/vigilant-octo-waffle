@@ -80,16 +80,16 @@ Visit **`http://127.0.0.1:3000`** to access the web control plane.
 - **Optional API Token Guard (legacy)**: Setting `VOW_API_TOKEN` in `.env` activates mandatory Bearer authentication (`Authorization: Bearer <token>` or `x-vow-token: <token>`) on all mutating routes (HTTP 401 on missing/invalid token). Once authorization is enabled (below), this token instead acts as a **bootstrap owner** credential — migrate to per-principal tokens and unset it.
 
 - **Webhook Service Token**: Setting `VOW_WEBHOOK_TOKEN` in `.env` gives `POST /api/argo/webhook` (the ArgoCD sync accelerator) its own least-privilege credential (`Authorization: Bearer <token>` or `x-vow-webhook-token: <token>`, HTTP 401 on missing/invalid token). When set, the middleware defers that one path to the webhook token so external automation (CI, git hooks) can trigger syncs without the full control-plane token. Dashboard Instant Sync callers are prompted for the token once and remember it in the browser's local storage. When unset and no authz store is active, the webhook route behaves as before (with a logged warning). When unset and an authz store IS active, unauthenticated webhook calls are denied — set `VOW_WEBHOOK_TOKEN` or call with a principal holding `webhook:argo`. Principals holding the `webhook:argo` permission (see below) can also call this route with their principal token.
-- **Strict Command Allowlist & `shell: false`**: Arbitrary shell commands and subshell spawns (`shell: true`) are completely disabled in [`packages/orchestrator/src/executor.ts`](packages/orchestrator/src/executor.ts). Only pre-approved binaries (`kubectl`, `helm`, `kind`, `k3d`, `k3s`, `argocd`, `flux`, `velero`, `docker`, `mkcert`, `echo`, `ssh`) and approved repository scripts (`./up`, `src/*.sh`) can execute. Shell evaluation flags (`-c`, `-s`) and directory traversal are blocked.
+- **Strict Command Allowlist & `shell: false`**: Arbitrary shell commands and subshell spawns (`shell: true`) are completely disabled in [`packages/orchestrator/src/executor.ts`](packages/orchestrator/src/executor.ts). Only pre-approved binaries (`kubectl`, `helm`, `kind`, `k3d`, `k3s`, `argocd`, `flux`, `velero`, `docker`, `mkcert`, `echo`, `ssh`, `scp`, `git`, `hubble`) and approved repository scripts (`./up`, `src/*.sh`) can execute. Shell evaluation flags (`-c`, `-s`) and directory traversal are blocked.
 - **Safe Overrides**: App override mutations (`.argo_overrides/`, `.flux_overrides/`) are strictly validated against `APP_CATALOG` with path traversal guards.
-- **In-Memory Process Management**: Tasks and log streams are tracked in-memory by `processManager`. Multi-instance or serverless runtimes require an external persistence adapter (e.g. Redis/PostgreSQL).
+- **Process Management**: Task *records* are tracked by `processManager` and persisted to SQLite at `.vow/state.db` (live tasks are also held in memory and written through on start/log-flush/completion); PTY exec sessions and log streams are deliberately ephemeral session state that does not survive a restart. Multi-instance or serverless runtimes require an external persistence adapter (e.g. Redis/PostgreSQL).
 
 #### 🔑 Authorization: principals, roles & permissions (optional, off by default)
 
 Beyond the shared-token guard, the control plane has a full authorization model (modeled on Paperclip, enforced with [CASL](https://casl.js.org/)). It is **off by default** — a fresh deployment behaves exactly as described above. Enable it when more than one person or service touches the control plane:
 
 - **Enable**: In the dashboard, open **Access & Audit** (Settings) → *Enable authorization*, or run `vow authz init`. This creates `.vow/authz.yaml` (mode `0600`, gitignored) and a first **owner** principal whose token is shown **once** — store it safely. Setting `VOW_AUTHZ=on` also activates authorization; with no store file yet it starts in bootstrap mode (see below).
-- **Principals & tokens**: Each human or service gets a principal with a `vow_…` token. Only the token's SHA-256 hash is stored; plaintext is shown once at creation/rotation. The dashboard keeps your token in the browser's `localStorage` and attaches it to API calls. Manage principals in **Access & Audit** or via `vow authz add|list|revoke|rotate|check`.
+- **Principals & tokens**: Each human or service gets a principal with a `vow_…` token. Only the token's SHA-256 hash is stored; plaintext is shown once at creation/rotation. The dashboard exchanges the token once for an httpOnly server-side session cookie (`POST /api/authz/session`); the browser stores no token. Manage principals in **Access & Audit** or via `vow authz add|list|revoke|rotate|check`.
 - **Roles**: Defaults are bundled per role; per-principal **grants** add permissions (optionally scoped to one app and/or namespace) and **revocations** subtract them.
 
   | Role | Bundle |
@@ -125,7 +125,7 @@ Vigilant Octo Waffle supports both **ArgoCD** and **FluxCD** ([fluxcd.io](https:
   - `both`: Deploys both GitOps engines concurrently for hybrid or side-by-side migration testing.
 - **Dynamic Manifest Synthesis**: Applications in `argo/` work automatically with FluxCD without requiring duplicate manifests. If no custom file is present in `flux/<app>/flux.yaml`, `fluxRunner.bash` and the web orchestrator dynamically synthesize equivalent Flux `GitRepository` and `HelmRelease`/`Kustomization` manifests.
 - **App Overrides**: ArgoCD overrides are stored in `.argo_overrides/<app>/argocd.yaml`, and FluxCD overrides in `.flux_overrides/<app>/flux.yaml`.
-- **CLI & Web Controls**: Use `src/cdRunner.bash <app>`, `src/fluxRunner.bash <app>`, or the web UI's app detail runner switch to deploy, inspect, and reconcile apps with either runner.
+- **CLI & Web Controls**: `src/cdRunner.bash` and `src/fluxRunner.bash` only *define* their functions — executing the file does nothing. From the repo root, source the file first, then call the function: `source src/cdRunner.bash && cdRunner <app>` (or `source src/fluxRunner.bash && fluxRunner <app>` to call one runner directly). The web UI's app detail runner switch does the same deploy/inspect/reconcile work.
 
 ### 🌐 K3s Multi-Node Expansion & Node Joining
 
@@ -134,20 +134,22 @@ When running K3s (`THIS_K8S_TYPE="k3s"`), you can seamlessly expand your cluster
 - **Join Worker (Agent) Node**:
   ```bash
   # Print the single-line curl join command
-  ./up k3s:add-node --role agent
+  ./src/k3s_add_node.sh --role agent
 
   # Or save to a standalone script
-  ./up k3s:add-node --role agent -o ./.secrets/k3s_join_agent.sh
+  ./src/k3s_add_node.sh --role agent -o ./.secrets/k3s_join_agent.sh
 
   # Or remotely provision a target machine over SSH
-  ./up k3s:add-node --role agent --ssh ubuntu@192.168.1.50 --node-name worker-1
+  ./src/k3s_add_node.sh --role agent --ssh ubuntu@192.168.1.50 --node-name worker-1
   ```
 - **Join HA Control-Plane (Server) Node**:
   ```bash
-  ./up k3s:add-node --role server --ssh root@192.168.1.51 --node-name master-2
+  ./src/k3s_add_node.sh --role server --ssh root@192.168.1.51 --node-name master-2
   ```
 - **Web Control Plane GUI**:
   Navigate to `/cluster` on the web dashboard, click **"Join K3s Node"**, choose Worker vs Control-Plane, configure labels/taints, copy the generated curl one-liner, or run automated SSH provisioning with real-time log streaming.
+
+> **Note:** there is no `./up k3s:add-node` or `vow k3s add-node` command — `vow k3s` only handles `health`, `cis`, `nodes`, `drain`, `cordon`, and `uncordon`, and an unknown action exits silently. Run `src/k3s_add_node.sh` directly (above) or use the dashboard.
 
 
 
@@ -254,7 +256,7 @@ Swap:          65535         407       65128
    cp src/example.env .env
    ```
    Edit the `.env` file to customize domain names, secrets, and other parameters.   
-   There are many defaults in src/defaults.env, any that you want to change either set in your environment file beforehand or set them in a local .env file.
+   There are many defaults in src/default.env, any that you want to change either set in your environment file beforehand or set them in a local .env file.
 
 2. **Populate `/etc/hosts`**:
    ```bash

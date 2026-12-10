@@ -38,8 +38,8 @@ Each package has its own suite; CI runs all of them.
 
 Warning budgets (Plan II §6.2/§7.1): lint warnings and ShellCheck warnings
 are ratcheted. Each package's `lint` script carries a `--max-warnings`
-budget set at the count when the ratchet landed (web 376, orchestrator
-152, ink 13, githubio 1), and `.github/shellcheck-warning-budget.txt`
+budget set at the count when the ratchet landed (web 310, orchestrator
+0, ink 13, githubio 1), and `.github/shellcheck-warning-budget.txt`
 holds the ShellCheck warning budget (70). CI fails if a count rises;
 when you lower a count, lower its budget in the same PR.
 
@@ -84,7 +84,7 @@ Waves 1–6). To update a chart:
 
 ## useful regex
 
-This one readies an env var for the defaults.env
+This one readies an env var for the default.env
 ```
 s/^\(.*\)=\(.*\)/: "${\1:=\2}"/
 ```

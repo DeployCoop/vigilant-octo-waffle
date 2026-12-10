@@ -32,18 +32,32 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: the permission depends on body.action (toggle → security:manage,
+  // anything else → security:read) — so derive it from a clone (a
+  // malformed body falls back to {}, i.e. the read gate) and authorize
+  // before the handler's own body parse. An unauthenticated caller
+  // with a malformed body gets 401/403, never 400.
+  const { action: authAction } = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+
+  // BUG FIX (bug hunt B3): toggling mutates shared admission policy,
+  // so it requires the manage permission — the old single
+  // security:read gate let any viewer disable policies. The pure
+  // manifest-evaluation path below stays read-gated (chaos route
+  // precedent: chaos:run POST / security:read GET).
+  const denied = await authorizeRequest(
+    req,
+    authAction === 'toggle' ? 'security:manage' : 'security:read'
+  );
+  if (denied) return denied;
+
   try {
     const body = await req.json();
     const { action } = body;
 
-    // BUG FIX (bug hunt B3): toggling mutates shared admission policy,
-    // so it requires the manage permission — the old single
-    // security:read gate let any viewer disable policies. The pure
-    // manifest-evaluation path below stays read-gated (chaos route
-    // precedent: chaos:run POST / security:read GET).
     if (action === 'toggle') {
-      const denied = await authorizeRequest(req, 'security:manage');
-      if (denied) return denied;
       // C7: enabled must be a real boolean when present (no Boolean() coercion).
       const { ruleId, enabled } = guardToggleSchema.parse(body);
       try {
@@ -60,9 +74,6 @@ export async function POST(req: Request) {
         });
       }
     }
-
-    const denied = await authorizeRequest(req, 'security:read');
-    if (denied) return denied;
 
     // C7: yaml must be a non-empty string.
     const { yaml } = guardEvaluateSchema.parse(body);

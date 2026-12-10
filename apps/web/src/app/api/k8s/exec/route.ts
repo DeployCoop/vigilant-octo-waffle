@@ -6,18 +6,28 @@ import { apiError, routeError } from '@/lib/route-error';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
+  // F5: the k8s:exec grant is scoped to the target namespace for the
+  // 'start' action, and both come from the body — so derive them from
+  // a clone (a malformed body falls back to {}) and authorize before
+  // the handler's own body parse. An unauthenticated caller with a
+  // malformed body gets 401/403, never 400.
+  const { action: authAction, namespace: authNamespace } = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+
+  // Critical permission: pod exec. Authorized before any session is
+  // touched; the 'start' action is checked against its namespace scope.
+  const denied = await authorizeRequest(
+    req,
+    'k8s:exec',
+    authAction === 'start' ? { namespace: authNamespace } : undefined
+  );
+  if (denied) return denied;
+
   try {
     const body = await req.json();
     const { action, sessionId, namespace, podName, containerName, command, data } = body;
-
-    // Critical permission: pod exec. Authorized before any session is
-    // touched; the 'start' action is checked against its namespace scope.
-    const denied = await authorizeRequest(
-      req,
-      'k8s:exec',
-      action === 'start' ? { namespace } : undefined
-    );
-    if (denied) return denied;
 
     if (action === 'start') {
       if (!namespace || !podName) {

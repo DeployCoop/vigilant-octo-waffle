@@ -1,0 +1,260 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`API route authorization coverage > the route → permission matrix is pinned 1`] = `
+{
+  "ai/diagnose/route.ts": [
+    "ai:diagnose",
+  ],
+  "antigravity/route.ts": [
+    "tasks:read",
+    "tasks:run",
+  ],
+  "antigravity/stream/route.ts": [
+    "tasks:run",
+  ],
+  "apps/[id]/route.ts": [
+    "apps:deploy",
+    "apps:override",
+    "apps:read",
+    "argo:sync",
+    "flux:sync",
+  ],
+  "apps/custom/route.ts": [
+    "apps:deploy",
+    "apps:read",
+  ],
+  "apps/route.ts": [
+    "apps:deploy",
+    "apps:read",
+  ],
+  "argo/diff/route.ts": [
+    "apps:override",
+    "apps:read",
+  ],
+  "argo/route.ts": [
+    "apps:read",
+  ],
+  "argo/webhook/route.ts": [
+    "webhook:argo",
+  ],
+  "authz/audit/route.ts": [
+    "users:manage_permissions",
+  ],
+  "authz/init/route.ts": [
+    "users:manage_permissions",
+  ],
+  "authz/me/route.ts": [],
+  "authz/principals/[id]/rotate/route.ts": [
+    "users:manage_permissions",
+  ],
+  "authz/principals/[id]/route.ts": [
+    "users:manage_permissions",
+  ],
+  "authz/principals/route.ts": [
+    "users:manage_permissions",
+  ],
+  "authz/session/route.ts": [
+    "users:manage_permissions",
+  ],
+  "backups/route.ts": [
+    "backups:manage",
+  ],
+  "builder/route.ts": [
+    "builder:run",
+  ],
+  "chaos/route.ts": [
+    "chaos:run",
+    "security:read",
+  ],
+  "cluster/contexts/route.ts": [
+    "cluster:manage",
+    "cluster:read",
+  ],
+  "cluster/k3s/route.ts": [
+    "cluster:manage",
+    "cluster:nodes:join",
+    "cluster:read",
+  ],
+  "cluster/nodes/route.ts": [
+    "cluster:nodes:join",
+    "cluster:read",
+  ],
+  "cluster/route.ts": [
+    "cluster:manage",
+    "cluster:read",
+  ],
+  "config/doctor/route.ts": [
+    "config:read",
+    "config:update",
+    "secrets:read",
+  ],
+  "config/route.ts": [
+    "config:read",
+    "config:update",
+    "secrets:read",
+    "users:manage_permissions",
+  ],
+  "data/s3/route.ts": [
+    "data:query",
+  ],
+  "data/sql/route.ts": [
+    "data:query",
+  ],
+  "dns/route.ts": [
+    "dns:update",
+  ],
+  "dr/route.ts": [
+    "cluster:manage",
+    "cluster:read",
+  ],
+  "drift/route.ts": [
+    "argo:sync",
+    "cluster:read",
+  ],
+  "ebpf/route.ts": [
+    "cluster:read",
+  ],
+  "export/route.ts": [
+    "export:run",
+  ],
+  "finops/route.ts": [
+    "cluster:read",
+  ],
+  "fleet/route.ts": [
+    "cluster:manage",
+    "cluster:read",
+  ],
+  "flux/route.ts": [
+    "apps:read",
+    "config:update",
+    "flux:bootstrap",
+    "flux:sync",
+  ],
+  "guard/route.ts": [
+    "security:manage",
+    "security:read",
+  ],
+  "health/route.ts": [
+    "cluster:read",
+  ],
+  "helm/route.ts": [
+    "helm:manage",
+  ],
+  "k8s/exec/route.ts": [
+    "k8s:exec",
+  ],
+  "k8s/logs/route.ts": [
+    "k8s:logs:read",
+  ],
+  "k8s/metrics/route.ts": [
+    "k8s:read",
+  ],
+  "k8s/pods/route.ts": [
+    "k8s:read",
+  ],
+  "keda/route.ts": [
+    "cluster:manage",
+    "cluster:read",
+  ],
+  "mesh/route.ts": [
+    "security:manage",
+    "security:read",
+  ],
+  "migrate/route.ts": [
+    "data:migrate",
+    "data:query",
+  ],
+  "namespaces/route.ts": [
+    "namespaces:manage",
+  ],
+  "namespaces/sync/route.ts": [
+    "namespaces:manage",
+  ],
+  "network/route.ts": [
+    "network:manage",
+  ],
+  "postmortem/route.ts": [
+    "ai:diagnose",
+    "cluster:read",
+  ],
+  "previews/route.ts": [
+    "apps:deploy",
+    "apps:read",
+  ],
+  "profiles/route.ts": [
+    "config:read",
+    "config:update",
+    "secrets:read",
+  ],
+  "remote/route.ts": [
+    "remote:exec",
+  ],
+  "rewind/route.ts": [
+    "argo:sync",
+    "cluster:manage",
+    "cluster:read",
+  ],
+  "rollouts/route.ts": [
+    "rollouts:manage",
+  ],
+  "secretops/route.ts": [
+    "secrets:manage",
+    "secrets:read",
+  ],
+  "secrets/route.ts": [
+    "secrets:manage",
+    "secrets:read",
+  ],
+  "security/route.ts": [
+    "security:read",
+  ],
+  "slo/route.ts": [
+    "cluster:manage",
+    "cluster:read",
+  ],
+  "storage/route.ts": [
+    "storage:manage",
+  ],
+  "system/route.ts": [
+    "system:manage",
+  ],
+  "tasks/route.ts": [
+    "tasks:read",
+    "tasks:run",
+  ],
+  "tasks/run/route.ts": [
+    "tasks:run",
+  ],
+  "tasks/stream/route.ts": [
+    "tasks:read",
+  ],
+  "topology/route.ts": [
+    "cluster:read",
+  ],
+  "traces/route.ts": [
+    "cluster:read",
+  ],
+  "waffle/abort/route.ts": [
+    "tasks:run",
+  ],
+  "waffle/route.ts": [
+    "tasks:read",
+  ],
+  "waffle/run/route.ts": [
+    "tasks:run",
+  ],
+  "waffle/sources/route.ts": [
+    "config:update",
+  ],
+  "waffle/stream/route.ts": [
+    "tasks:read",
+  ],
+  "waffle/sync/route.ts": [
+    "tasks:run",
+  ],
+  "wasm/route.ts": [
+    "apps:deploy",
+    "apps:read",
+  ],
+}
+`;

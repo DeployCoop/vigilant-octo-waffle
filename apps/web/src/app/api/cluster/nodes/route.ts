@@ -29,12 +29,13 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: authorize before parsing the body — the permission does not
+  // depend on the body, so there is no reason to read it first.
+  const denied = await authorizeRequest(req, 'cluster:nodes:join');
+  if (denied) return denied;
+
   try {
     const body = await req.json();
-
-    // Critical permission: scaling and node-join/provisioning actions.
-    const denied = await authorizeRequest(req, 'cluster:nodes:join');
-    if (denied) return denied;
 
     const root = getProjectRoot();
     const { action, clusterName = 'vigilant-octo-waffle', targetAgentCount, delta = 1 } = body;

@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as yaml from 'yaml';
 import { loadProjectConfig } from './config.js';
 import { processManager, type TaskRun } from './executor.js';
+import { assertK8sLabel, assertK8sObjectName } from './exec-argv.js';
 import { substituteVariables } from './template.js';
 import { deepMergeYaml } from './yaml.js';
 
@@ -275,13 +276,15 @@ export class FluxManager {
    */
   public syncApp(appName: string, namespace?: string): TaskRun {
     const config = loadProjectConfig(this.projectRoot);
-    const targetNs = namespace || config.cluster.namespace || 'default';
+    const targetNs = namespace
+      ? assertK8sLabel(namespace, 'namespace')
+      : config.cluster.namespace || 'default';
     const now = String(Date.now());
 
     // Annotate HelmRelease to trigger immediate reconciliation
     return processManager.runCommand(
       'kubectl',
-      ['annotate', '--overwrite', 'helmrelease', appName, '-n', targetNs, `reconcile.fluxcd.io/requestedAt=${now}`],
+      ['annotate', '--overwrite', 'helmrelease', assertK8sObjectName(appName, 'application name'), '-n', targetNs, `reconcile.fluxcd.io/requestedAt=${now}`],
       {
         cwd: this.projectRoot,
         env: config.raw,

@@ -25,12 +25,23 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: the permission is fixed, but its target (the app id) comes
+  // from the body — so derive it from a clone (a malformed body falls
+  // back to {}) and authorize before the handler's own body parse. An
+  // unauthenticated caller with a malformed body gets 401/403, never
+  // 400.
+  const { id: authAppId } = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+  const denied = await authorizeRequest(req, 'apps:deploy', {
+    appId: authAppId,
+  });
+  if (denied) return denied;
+
   try {
     const root = getProjectRoot();
     const options: CustomAppOptions = await req.json();
-
-    const denied = await authorizeRequest(req, 'apps:deploy', { appId: options.id });
-    if (denied) return denied;
 
     if (!options.id || !options.name || !options.repoURL) {
       return apiError(400, 'id, name, and repoURL are required');

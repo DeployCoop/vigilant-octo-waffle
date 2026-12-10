@@ -50,22 +50,35 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: both the permission and its namespace target come from the
+  // body — so derive them from a clone (a malformed body falls back to
+  // {}, i.e. the default flux:sync gate) and authorize before the
+  // handler's own body parse. An unauthenticated caller with a
+  // malformed body gets 401/403, never 400.
+  const authBody = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+  const { action: authAction, namespace: authNamespace } = authBody;
+
+  // set-runner rewrites project config; bootstrap installs Flux itself and
+  // carries its own grant (Plan II §4.3); the rest are Flux sync actions.
+  const permission =
+    authAction === 'set-runner'
+      ? 'config:update'
+      : authAction === 'bootstrap'
+        ? 'flux:bootstrap'
+        : 'flux:sync';
+  const denied = await authorizeRequest(req, permission, {
+    namespace: authNamespace,
+  });
+  if (denied) return denied;
+
   try {
     const root = getProjectRoot();
     const config = loadProjectConfig(root);
     const body = await req.json().catch(() => ({}));
     const { action, name, namespace, cdRunner } = body;
-
-    // set-runner rewrites project config; bootstrap installs Flux itself and
-    // carries its own grant (Plan II §4.3); the rest are Flux sync actions.
-    const permission =
-      action === 'set-runner'
-        ? 'config:update'
-        : action === 'bootstrap'
-          ? 'flux:bootstrap'
-          : 'flux:sync';
-    const denied = await authorizeRequest(req, permission, { namespace });
-    if (denied) return denied;
 
     if (action === 'set-runner' && cdRunner) {
       if (!['argocd', 'flux', 'both'].includes(cdRunner)) {

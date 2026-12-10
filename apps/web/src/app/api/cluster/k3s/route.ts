@@ -274,13 +274,27 @@ function k3sPostPermission(
 }
 
 export async function POST(req: Request) {
+  // F5: the permission depends on body.action / body.operation (see
+  // k3sPostPermission above) — so derive it from a clone (a malformed
+  // body falls back to {}, i.e. the default 'join-info' action) and
+  // authorize before the handler's own body parse. An unauthenticated
+  // caller with a malformed body gets 401/403, never 400.
+  const authBody = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+  const { action: authAction = 'join-info' } = authBody;
+  const denied = await authorizeRequest(
+    req,
+    k3sPostPermission(authAction, authBody)
+  );
+  if (denied) return denied;
+
   try {
     const root = getProjectRoot();
     const body = await req.json();
 
     const { action = 'join-info' } = body;
-    const denied = await authorizeRequest(req, k3sPostPermission(action, body));
-    if (denied) return denied;
 
     if (action === 'join-info') {
       const joinInfo = getK3sJoinInfo(root, {
