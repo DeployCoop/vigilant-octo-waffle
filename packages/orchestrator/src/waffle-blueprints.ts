@@ -4,6 +4,7 @@ import {
   ARR_DATA_CLAIM_NAME,
   ARR_NAMESPACE,
   ARR_NFS_STORAGE_CLASS,
+  ARR_OPENEBs_RWX_STORAGE_CLASS,
   ARR_SEERR_CHART_VERSION,
   ARR_SUPABASE_HOST,
   ARR_SUPABASE_PORT,
@@ -926,6 +927,89 @@ export const BLUEPRINT_ARR_STACK_NFS: WafflePipeline = {
 };
 
 /**
+ * 8. *arr Media Stack — OpenEBS RWX variant (slice C)
+ * Same apps, stages and image pins as the Axonwall NFS variant (slice B):
+ * Prowlarr + Sonarr + Radarr + Lidarr + Bazarr + qBittorrent/gluetun +
+ * Jellyfin + Seerr + Jellystat + Recyclarr, sharing ONE /data tree. The
+ * ONLY difference is the backing of the shared /data tree.
+ *
+ * STORAGECLASS DETERMINATION (grounded in the repo, not invented): there is
+ * NO separate OpenEBS RWX StorageClass in this repo. The single NFS/RWX
+ * class is `nfs-csi` (argo/csi-driver-nfs/argocd.yaml), and it ALREADY
+ * points at the in-cluster NFS server (`server:
+ * nfs-server.nfs-server.svc.cluster.local`, `share: /`). Slice C therefore
+ * REUSES `nfs-csi` (ARR_OPENEBs_RWX_STORAGE_CLASS === 'nfs-csi') with its
+ * in-cluster backing, where slice B re-points the same class at Axonwall.
+ * The in-cluster server is init/openebs-nfs (Deployment `nfs-server` in
+ * namespace `nfs-server`, itsthenetwork/nfs-server-alpine, Service
+ * nfs-server:2049), backed by a PVC on ${THIS_NFS_STORAGECLASS} (default:
+ * OpenEBS hostpath LocalPV) — so /data ultimately lives on local disk
+ * behind one NFS hop. Single point of failure: if the nfs-server pod or
+ * its node dies, every media app loses /data at once (unlike Axonwall
+ * NFS, which survives a single k3s node loss).
+ *
+ * PREREQUISITES — read before running; the schema cannot express all of
+ * this, so part of it is operator action, not blueprint enforcement:
+ * - Set THIS_OPENEBS_INSTALL_NFS=true AND THIS_OPENEBS_NFS_DISK_SIZE to
+ *   >= the shared /data size (500Gi) BEFORE provisioning the NFS server.
+ *   The disk size defaults to 2Gi (src/default.env); a 500Gi /data PVC on
+ *   a 2Gi share fills up under the media tree (the NFS CSI provisioner
+ *   does not enforce the share's real capacity at bind time).
+ * - Provision the NFS server through the OpenEBS provisioning path
+ *   (storage.ts deployOpenEbs with installNfs, or `src/k3s_storage.sh
+ *   install --engine openebs` / src/openebs.sh), which applies
+ *   init/openebs-nfs. The waffle schema has NO manifest-apply step type
+ *   and NO installNfs field, and the runner never calls deployOpenEbs —
+ *   stage 00 CANNOT provision the server itself. It only installs/verifies
+ *   OpenEBS and asserts the `nfs-csi` class exists (Prowlarr step
+ *   storageClass healthCheck). If the nfs-server Deployment is absent, the
+ *   /data PVC stays Pending and the run fails at helm --wait, not at
+ *   preflight — verify with `kubectl get deploy -n nfs-server` and
+ *   `kubectl get sc nfs-csi` before running.
+ * - Supabase blueprint FIRST, CREATE DATABASE seerr/jellystat, WG_CONF and
+ *   RECYCLARR_YML set — same as slice B (see its comment above). Chart
+ *   versions, vpn:none escape and Authelia notes also carry over unchanged.
+ */
+export const BLUEPRINT_ARR_STACK_OPENebs_RWX: WafflePipeline = {
+  apiVersion: 'waffle.dev/v1',
+  kind: 'WafflePipeline',
+  metadata: {
+    name: 'blueprint-arr-stack-openebs-rwx',
+    version: '1.0.0',
+    description:
+      `Full *arr media stack (Prowlarr, Sonarr, Radarr, Lidarr, Bazarr, qBittorrent+gluetun, Jellyfin, Seerr, Jellystat, Recyclarr) sharing one /data tree on the in-cluster NFS server via StorageClass ${ARR_OPENEBs_RWX_STORAGE_CLASS} (claim ${ARR_DATA_CLAIM_NAME}). ` +
+      'PREREQUISITE: set THIS_OPENEBS_INSTALL_NFS=true and THIS_OPENEBS_NFS_DISK_SIZE >= 500Gi and provision the in-cluster NFS server (init/openebs-nfs) BEFORE running — stage 00 cannot provision it (no manifest-apply step in the schema). ' +
+      'Requires the Supabase blueprint first (Seerr/Jellystat use Supabase Postgres at ' +
+      `${ARR_SUPABASE_HOST}:${ARR_SUPABASE_PORT}; CREATE DATABASE seerr/jellystat first). ` +
+      `Intended charts: app-template ${ARR_APP_TEMPLATE_VERSION}, seerr-chart ${ARR_SEERR_CHART_VERSION} (see version caveat). ` +
+      'WG_CONF and RECYCLARR_YML must be set; unset = hard failure.',
+    authors: [
+      { name: 'Vigilant Octo Waffle Community' },
+    ],
+    tags: ['arr', 'sonarr', 'radarr', 'lidarr', 'prowlarr', 'bazarr', 'qbittorrent', 'gluetun', 'jellyfin', 'seerr', 'jellystat', 'recyclarr', 'nfs', 'openebs', 'homelab', 'media'],
+  },
+  settings: {
+    defaultNamespace: ARR_NAMESPACE,
+    defaultStorageClass: 'openebs-hostpath',
+    defaultClusterIssuer: 'letsencrypt-prod',
+    globalTimeout: '30m',
+    rollbackOnFailure: true,
+  },
+  preflight: {
+    storage: {
+      // Same class as slice B — the repo has exactly one NFS/RWX class.
+      // The runner only acts on the 'openebs' substring (kept alive via
+      // settings.defaultStorageClass above); nfs-csi existence is asserted
+      // by the Prowlarr step's storageClass healthCheck. There is no schema
+      // field for the in-cluster NFS server itself — see the comment above.
+      requireStorageClass: ARR_OPENEBs_RWX_STORAGE_CLASS,
+      autoInstallOpenEBS: true,
+    },
+  },
+  stages: buildArrStackStages({ variant: 'openebs-rwx', dataStorageClass: ARR_OPENEBs_RWX_STORAGE_CLASS }),
+};
+
+/**
  * Built-in open-source blueprints catalog
  */
 export const BUILTIN_BLUEPRINTS: WafflePipeline[] = [
@@ -936,6 +1020,7 @@ export const BUILTIN_BLUEPRINTS: WafflePipeline[] = [
   BLUEPRINT_ZERO_TRUST_STORAGE,
   BLUEPRINT_HOMELAB,
   BLUEPRINT_ARR_STACK_NFS,
+  BLUEPRINT_ARR_STACK_OPENebs_RWX,
 ];
 
 /**
