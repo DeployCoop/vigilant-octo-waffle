@@ -504,6 +504,40 @@ export async function authorizeRequest(
   return authzErrorResponse(new AuthzError(check.reason));
 }
 
+/**
+ * Authentication-only gate (F5 body-before-auth ordering).
+ *
+ * For the rare route whose permission cannot be known until the body is
+ * read (POST /api/apps/[id]: the permission depends on body.action, and
+ * an unknown action has no permission at all), the precise
+ * authorizeRequest cannot run before the body is parsed. This gate runs
+ * the permission-independent layers of decide() — store state,
+ * bootstrap, authentication, disabled — so an unauthenticated caller
+ * still gets 401/403 before any body read, while an authenticated
+ * caller falls through to the precise check unchanged.
+ *
+ * Unlike authorizeRequest it writes no audit entry: there is no
+ * permission (yet) to audit against; the precise check after the body
+ * is read audits exactly as before.
+ */
+export async function requireAuthentication(req: Request): Promise<NextResponse | null> {
+  const ctx = await resolveAuthzContext(req);
+  if (ctx.loaded.status === 'invalid') {
+    return authzErrorResponse(new AuthzError('deny_store_invalid'));
+  }
+  if (ctx.loaded.status === 'disabled') return null;
+  if (ctx.loaded.store.principals.length === 0 && ctx.localBoard) return null;
+  if (!ctx.principal) {
+    return authzErrorResponse(
+      new AuthzError(ctx.unknownPrincipal ? 'deny_unknown_principal' : 'deny_unauthenticated')
+    );
+  }
+  if (ctx.principal.disabled) {
+    return authzErrorResponse(new AuthzError('deny_disabled_principal'));
+  }
+  return null;
+}
+
 type RouteHandler<Ctx = unknown> = (req: Request, ctx: Ctx) => Promise<Response>;
 
 /**

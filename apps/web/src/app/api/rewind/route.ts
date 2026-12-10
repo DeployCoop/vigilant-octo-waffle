@@ -26,19 +26,34 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // F5: the permission depends on body.action (compare → cluster:read,
+  // rewind → cluster:manage, anything else → argo:sync) — so derive it
+  // from a clone (a malformed body falls back to {}, i.e. the argo:sync
+  // gate) and authorize before the handler's own body parse. An
+  // unauthenticated caller with a malformed body gets 401/403, never
+  // 400.
+  const { action: authAction } = await req
+    .clone()
+    .json()
+    .catch(() => ({}));
+
+  // BUG FIX (bug hunt B6): comparing a snapshot is a read, but
+  // rewinding the cluster to one is a cluster-wide rollback, not a
+  // sync — the old single argo:sync gate let any operator roll the
+  // cluster back. Unknown actions keep the previous gate, then 400.
+  const denied = await authorizeRequest(
+    req,
+    authAction === 'compare'
+      ? 'cluster:read'
+      : authAction === 'rewind'
+        ? 'cluster:manage'
+        : 'argo:sync'
+  );
+  if (denied) return denied;
+
   try {
     const body = await req.json();
     const { action } = body;
-
-    // BUG FIX (bug hunt B6): comparing a snapshot is a read, but
-    // rewinding the cluster to one is a cluster-wide rollback, not a
-    // sync — the old single argo:sync gate let any operator roll the
-    // cluster back. Unknown actions keep the previous gate, then 400.
-    const denied = await authorizeRequest(
-      req,
-      action === 'compare' ? 'cluster:read' : action === 'rewind' ? 'cluster:manage' : 'argo:sync'
-    );
-    if (denied) return denied;
 
     // C7: snapshotId validated inside the branches, after the per-action
     // gate, preserving the B6 gate ordering. C8: unknown snapshots 404.

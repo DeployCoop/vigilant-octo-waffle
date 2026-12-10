@@ -9,6 +9,9 @@ The project provides a local Kubernetes environment with:
 - Multi-application support (OpenLDAP, Harbor, Nextcloud, OpenProject, etc.)
 - Configurable via .env and .env.enabler
 - Optional role-based authorization (CASL): named principals with per-principal tokens or OIDC sign-in, scoped grants/revocations, secret redaction, and an audit log — managed in Settings → Access & Audit or via `vow authz` (see ARCHITECTURE.md § Authorization Model)
+- K3D as an alternative cluster platform alongside KinD and K3s (`cluster.ts` supports `kind`/`k3d`/`k3s`; `src/k3dUp.sh` / `src/k3dDown.sh`)
+- CI/CD pipeline (`.github/workflows/ci.yml`, plus CodeQL and the docs-site workflow)
+- Shell-script unit tests (`scripts/tests/run.sh`: 90 tests)
 
 ## Next Steps
 
@@ -29,20 +32,20 @@ The project provides a local Kubernetes environment with:
 - Add health checks for all components
 
 ### Feature Enhancements
-- Add support for K3D as an alternative to KinD
 - Improve documentation for production use cases
 - Add more application templates (e.g., GitLab, Jenkins)
 - Add monitoring and alerting for local cluster
 
 ### Development Process
-- Add CI/CD pipeline for testing changes
-- Add more unit tests for shell scripts
 - Improve code formatting and consistency
 - Add more examples and tutorials
 
 ## Language Considerations
 
-- Currently using Bash for all scripts
+- Bash for the cluster/app shell orchestration in `src/` and `./up`
+- TypeScript for the web control plane, the `vow` Ink CLI, and the orchestrator (`packages/orchestrator`), which mirrors the bash runners with a parity test harness
+- Python for a few utilities (`src/opensearch-hashpass.py`, `src/harbor_pass.py`)
+- Rust for the Wasm hello module (`wasm/hello`)
 - Considering Python for more complex logic
 - Open to Rust for performance-critical components
 

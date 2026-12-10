@@ -11,7 +11,7 @@ import {
 } from '@vow/orchestrator';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { authorizeRequest } from '@/lib/authz';
+import { authorizeRequest, requireAuthentication } from '@/lib/authz';
 import { apiError, routeError } from '@/lib/route-error';
 import type { Permission } from '@vow/orchestrator';
 
@@ -146,25 +146,52 @@ export async function POST(
       return apiError(404, 'App not found in catalog');
     }
 
-    const body = await req.json().catch(() => ({}));
-    const runner = (body.runner || (appDef.isLocalChart ? 'helm' : config.cluster.cdRunner || 'argocd')).toLowerCase();
+    // F5: the permission depends on body.action (and, for sync, on the
+    // runner, which defaults from the catalog entry above) — so derive
+    // it from a clone (a malformed body falls back to {}) and authorize
+    // before the handler's own body parse. An unauthenticated caller
+    // with a malformed body gets 401/403, never 400.
+    //
+    // The id-format check and catalog lookup above stay before auth:
+    // they are side-effect-free reads, and the permission derivation
+    // needs the catalog entry. An unknown action has no permission, so
+    // it gets the authentication-only gate instead: unauthenticated
+    // callers still get 401, authenticated callers still reach the
+    // 400 'Invalid action' below, exactly as before.
+    const authBody = await req
+      .clone()
+      .json()
+      .catch(() => ({}));
+    const authRunner = (
+      typeof authBody.runner === 'string' && authBody.runner
+        ? authBody.runner
+        : appDef.isLocalChart
+          ? 'helm'
+          : config.cluster.cdRunner || 'argocd'
+    ).toLowerCase();
 
     // Per-action permissions: deploy → apps:deploy, sync → the runner's
     // sync key, override writes → apps:override. All scoped to this app.
     const actionPermission: Permission | null =
-      body.action === 'deploy'
+      authBody.action === 'deploy'
         ? 'apps:deploy'
-        : body.action === 'sync'
-          ? runner === 'flux'
+        : authBody.action === 'sync'
+          ? authRunner === 'flux'
             ? 'flux:sync'
             : 'argo:sync'
-          : body.action === 'saveOverride'
+          : authBody.action === 'saveOverride'
             ? 'apps:override'
             : null;
     if (actionPermission) {
       const denied = await authorizeRequest(req, actionPermission, { appId: id });
       if (denied) return denied;
+    } else {
+      const unauthenticated = await requireAuthentication(req);
+      if (unauthenticated) return unauthenticated;
     }
+
+    const body = await req.json().catch(() => ({}));
+    const runner = (body.runner || (appDef.isLocalChart ? 'helm' : config.cluster.cdRunner || 'argocd')).toLowerCase();
 
     // Local Helm Chart deployment
     if (appDef.isLocalChart && body.action === 'deploy') {

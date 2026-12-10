@@ -4,6 +4,7 @@
  */
 import * as path from 'node:path';
 import { processManager, type TaskRun } from '../executor.js';
+import { assertK8sLabel, assertK8sObjectName, assertNotFlag } from '../exec-argv.js';
 import { runSilentJsonQuery } from './shared.js';
 
 // JSON payload shapes emitted by the src/k3s_*.sh scripts queried below.
@@ -140,7 +141,7 @@ export function runK3sHealer(
   const action = options?.autoRemediate ? 'auto' : 'run';
   const args = [scriptPath, action];
   if (options?.dryRun) args.push('--dry-run');
-  if (options?.runbook) args.push('--runbook', options.runbook);
+  if (options?.runbook) args.push('--runbook', assertNotFlag(options.runbook, 'runbook'));
   return processManager.runCommand('bash', args, { cwd: projectRoot });
 }
 
@@ -204,8 +205,8 @@ export function runK3sDrDrill(
   const scriptPath = path.join(projectRoot, 'src', 'k3s_dr_drill.sh');
   const args = [scriptPath, 'run'];
   if (options?.dryRun) args.push('--dry-run');
-  if (options?.snapshot) args.push('--snapshot', options.snapshot);
-  if (options?.namespace) args.push('--namespace', options.namespace);
+  if (options?.snapshot) args.push('--snapshot', assertNotFlag(options.snapshot, 'snapshot name'));
+  if (options?.namespace) args.push('--namespace', assertK8sLabel(options.namespace, 'namespace'));
   return processManager.runCommand('bash', args, { cwd: projectRoot });
 }
 
@@ -263,8 +264,8 @@ export function deployK3sGateway(
 ): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_gateway.sh');
   const args = [scriptPath, 'deploy-gateway'];
-  if (options?.namespace) args.push('--namespace', options.namespace);
-  if (options?.gatewayName) args.push('--gateway-name', options.gatewayName);
+  if (options?.namespace) args.push('--namespace', assertK8sLabel(options.namespace, 'namespace'));
+  if (options?.gatewayName) args.push('--gateway-name', assertK8sObjectName(options.gatewayName, 'gateway name'));
   return processManager.runCommand('bash', args, { cwd: projectRoot });
 }
 
@@ -287,19 +288,19 @@ export function createK3sCanaryRoute(
     scriptPath,
     'create-canary',
     '--name',
-    options.name,
+    assertK8sObjectName(options.name, 'route name'),
     '--stable-svc',
-    options.stableService,
+    assertK8sObjectName(options.stableService, 'stable service'),
     '--stable-weight',
     options.stableWeight.toString(),
     '--canary-svc',
-    options.canaryService,
+    assertK8sObjectName(options.canaryService, 'canary service'),
     '--canary-weight',
     options.canaryWeight.toString(),
   ];
-  if (options.namespace) args.push('--namespace', options.namespace);
-  if (options.hostname) args.push('--hostname', options.hostname);
-  if (options.pathPrefix) args.push('--prefix', options.pathPrefix);
+  if (options.namespace) args.push('--namespace', assertK8sLabel(options.namespace, 'namespace'));
+  if (options.hostname) args.push('--hostname', assertNotFlag(options.hostname, 'hostname'));
+  if (options.pathPrefix) args.push('--prefix', assertNotFlag(options.pathPrefix, 'path prefix'));
   if (options.dryRun) args.push('--dry-run');
   return processManager.runCommand('bash', args, { cwd: projectRoot });
 }
@@ -354,8 +355,8 @@ export function provisionK3sPooledNode(
 ): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_pool.sh');
   const args = [scriptPath, 'provision'];
-  if (options?.hypervisor) args.push('--hypervisor', options.hypervisor);
-  if (options?.role) args.push('--role', options.role);
+  if (options?.hypervisor) args.push('--hypervisor', assertNotFlag(options.hypervisor, 'hypervisor'));
+  if (options?.role) args.push('--role', assertNotFlag(options.role, 'role'));
   if (options?.cpu) args.push('--cpu', options.cpu.toString());
   if (options?.memGb) args.push('--mem', options.memGb.toString());
   if (options?.diskGb) args.push('--disk', options.diskGb.toString());
@@ -463,8 +464,8 @@ export function applyK3sRightSizing(
   options?: { namespace?: string; dryRun?: boolean }
 ): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_finops.sh');
-  const args = [scriptPath, 'apply', '--workload', workload];
-  if (options?.namespace) args.push('--namespace', options.namespace);
+  const args = [scriptPath, 'apply', '--workload', assertK8sObjectName(workload, 'workload')];
+  if (options?.namespace) args.push('--namespace', assertK8sLabel(options.namespace, 'namespace'));
   if (options?.dryRun) args.push('--dry-run');
   return processManager.runCommand('bash', args, { cwd: projectRoot });
 }

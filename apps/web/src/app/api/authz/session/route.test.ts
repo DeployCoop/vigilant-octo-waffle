@@ -54,6 +54,7 @@ vi.mock('@/lib/authz', async (importOriginal) => {
 
 import {
   createSession,
+  findSession,
   generatePrincipalToken,
   hashToken,
   type AuthzStore,
@@ -131,6 +132,38 @@ describe('/api/authz/session', () => {
     const body = await res.json();
     expect(body.principal.id).toBe('p_alice');
     expect(JSON.stringify(body)).not.toContain('tokenHash');
+  });
+
+  it('re-exchange revokes the presented session (rotation, Batch F4)', async () => {
+    const first = await POST(post(aliceToken));
+    expect(first.status).toBe(200);
+    const rawId1 = /vow_session=([^;]+)/.exec(first.headers.get('set-cookie') ?? '')?.[1];
+    expect(rawId1).toBeTruthy();
+    expect(findSession(hoisted.saved[0], rawId1 as string)).not.toBeNull();
+
+    // Present the live session cookie (no token body): re-exchange.
+    hoisted.load = { status: 'ready', store: hoisted.saved[0] };
+    hoisted.saved = [];
+    hoisted.events = [];
+    const second = await POST(
+      new Request('http://localhost:3000/api/authz/session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: `vow_session=${rawId1}` },
+        body: JSON.stringify({}),
+      })
+    );
+    expect(second.status).toBe(200);
+    const rawId2 = /vow_session=([^;]+)/.exec(second.headers.get('set-cookie') ?? '')?.[1];
+    expect(rawId2).toBeTruthy();
+    expect(rawId2).not.toBe(rawId1);
+    expect(hoisted.saved).toHaveLength(1);
+    const stored = hoisted.saved[0];
+    expect(stored.sessions).toHaveLength(1);
+    expect(stored.sessions?.[0].principalId).toBe('p_alice');
+    // The old session id is dead: it no longer resolves, the new one does.
+    expect(findSession(stored, rawId1 as string)).toBeNull();
+    expect(findSession(stored, rawId2 as string)).not.toBeNull();
+    expect(hoisted.events).toContain('session_revoked');
   });
 
   it('rejects an unknown token without setting a cookie', async () => {
