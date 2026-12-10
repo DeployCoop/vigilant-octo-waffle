@@ -196,11 +196,11 @@ curl -X POST http://localhost:3000/api/waffle/sync \
 
 ## 4. Pre-Packaged Community Blueprints
 
-Vigilant Octo Waffle bundles 6 generic, open-source community blueprints ready to run out of the box:
+Vigilant Octo Waffle bundles 9 generic, open-source community blueprints ready to run out of the box:
 
 ### 1. NextJS Application + Supabase
 - **Stage 0**: OpenEBS Dynamic LocalPV provisioner.
-- **Stage 1**: Self-hosted Supabase with PostgreSQL 16 (`pgvector`), GoTrue authentication, and PostgREST API using `openebs-hostpath`.
+- **Stage 1**: Self-hosted Supabase with PostgreSQL 15 (`pgvector`), GoTrue authentication, and PostgREST API using `openebs-hostpath`. The Supabase step deploys the vendored chart (`charts/supabase/`, chart 0.8.0) with image pins carried from the VOW ArgoCD values — the database pin holds PostgreSQL 15 (`15.1.0.147`), not the chart default PG17 and not PG16 as this doc previously claimed.
 - **Stage 2**: Next.js full-stack SSR application wired to Supabase Kong gateway with Ingress TLS.
 
 ### 2. Python Application + MongoDB
@@ -231,6 +231,29 @@ Vigilant Octo Waffle bundles 6 generic, open-source community blueprints ready t
 - **Stage 2**: Home Assistant Core for smart home device orchestration.
 - **Stage 3**: Jellyfin media server and Frigate real-time AI vision NVR.
 - **Stage 4**: Productivity suite: Nextcloud private cloud, OpenProject collaboration, and KitchenOwl meal planner.
+
+### 7. *arr Media Stack — Axonwall NFS variant
+- **Stage 0**: OpenEBS Dynamic LocalPV provisioner for per-app config PVCs; asserts the shared-`/data` StorageClass (`nfs-csi`) exists.
+- **Stage 1**: Prowlarr indexer plus qBittorrent behind a gluetun WireGuard sidecar (one pod, one network namespace). Prowlarr creates the single shared `/data` PVC (500Gi, RWX); every other media app mounts it via `existingClaim: prowlarr-data` at the same path `/data`.
+- **Stage 2**: Sonarr / Radarr / Lidarr media managers plus Recyclarr as a daily CronJob (03:00 UTC).
+- **Stage 3**: Seerr request UI, Jellyfin media server, and Bazarr subtitles — all on the shared `/data` tree.
+- **Stage 4**: Jellystat viewing statistics, backed by Supabase Postgres.
+- All ten apps run on bjw-s app-template (intended 5.3.0) except Seerr (official seerr-chart, intended 3.11.1); config PVCs are small `openebs-hostpath` RWO volumes. `WG_CONF` (full `wg.conf`) and `RECYCLARR_YML` (full `recyclarr.yml`) come from `keys:` — unset means a hard failure, never a silent no-VPN / no-config deploy.
+
+### 8. *arr Media Stack — OpenEBS RWX variant
+- Same five stages and eleven steps as entry 7, built from the same shared helper (`packages/orchestrator/src/waffle/arr-stack.ts`) — same apps, image pins, mount paths, and `set:` keys. The difference is backing, not shape: the shared `/data` tree lives on the in-cluster NFS server (`init/openebs-nfs`) behind the same `nfs-csi` StorageClass, instead of the Axonwall NFS export. There is no separate OpenEBS RWX StorageClass in the repo — do not invent one; a PVC naming a class that does not exist stays Pending forever. The operator must set `THIS_OPENEBS_INSTALL_NFS=true` and `THIS_OPENEBS_NFS_DISK_SIZE` to at least the shared `/data` size (default is only 2Gi) and provision the NFS server before running this blueprint: the waffle schema has no manifest-apply step type, so the blueprint cannot provision the server itself.
+
+### 9. Authelia SSO / 2FA (standalone, optional)
+- **Stage 0**: Authelia 4.39.24 SSO / 2FA portal (official chart 0.11.23, vendored in `charts/authelia/`) as a single Deployment — one stage, one step by design. ForwardAuth / AuthRequest protection for the *arrs via ingress-nginx, plus an OIDC IdP for Jellyfin's SSO plugin.
+- Postgres storage on Supabase Postgres (database `authelia`, role `authelia`); file users with argon2id hashes (watched directory mount); filesystem notifier to `/config/notification.txt`; access control is deny-by-default with two-factor for `*.example.com`.
+- All secrets via pipeline `keys:` literals (`${...}` env refs, fail-closed). The OIDC JWKS private key and the users file are multi-line: they MUST be exported in the operator's shell environment — the `.env` loader splits on newlines and silently truncates them.
+
+#### Limits shared by the new blueprints (do not soften these)
+- **Ordering is the operator's job.** The Supabase blueprint must run BEFORE the *arr blueprints and BEFORE Authelia: there is no cross-blueprint `dependsOn` in the schema and no preflight that asserts another blueprint ran. A wholly absent Supabase only fails at app start (`helm --wait`), not at preflight.
+- **The operator must create the databases first.** Seerr and Jellystat create their own tables but never their database: `CREATE DATABASE seerr` / `CREATE DATABASE jellystat` in Supabase Postgres before running the *arr blueprints. Authelia likewise needs `CREATE DATABASE authelia` plus its role and grants (exact `psql` commands are in the Authelia blueprint description). Missing DB credentials fail closed via `keys:` before any Helm call; a missing database does not.
+- **Chart versions are not pinnable through the runner.** The runner passes no `--version` to Helm and Helm rejects `:tag` in OCI refs, so a bare OCI ref resolves to the highest semver tag: app-template intended 5.3.0 already resolves to 5.4.0, and seerr-chart intended 3.11.1 floats the same way. Every `set:` key was validated against the intended versions with `helm template`; enforcing the versions needs a runner `version` field or vendored charts. (Authelia and Supabase are vendored, so their chart versions ARE pinned — re-vendor to upgrade.)
+- **Authelia localhost cookie-domain behavior is unverified.** Whether Authelia session cookies work on the localhost-only + mkcert setup is unproven; live login, ForwardAuth, and OIDC flows are unverified until a live cluster run.
+- **Live deploy, hardlink probe, and gluetun leak check are unverified.** No live cluster deploy of any new blueprint has happened; the shared-`/data` hardlink behavior across backends and the gluetun no-leak guarantee have not been probed live. Dry-run validation only proves the manifests validate and simulate — it deploys nothing.
 
 ---
 

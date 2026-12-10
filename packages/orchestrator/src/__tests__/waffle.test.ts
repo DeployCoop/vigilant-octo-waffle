@@ -15,6 +15,55 @@ import {
 } from '../index.js';
 import { type WaffleSecretKey } from '../waffle/schema.js';
 
+/**
+ * Recursively collects every value held under an own-key named `key`
+ * anywhere in a pipeline object. Used by the trap tests below: the runner
+ * never reads `values:` and only implements the singular `healthCheck`
+ * field, so neither `values` nor `healthChecks` may appear in any
+ * blueprint, however deeply nested.
+ */
+function collectOwnKeys(value: unknown, key: string, found: unknown[] = []): unknown[] {
+  if (Array.isArray(value)) {
+    for (const item of value) collectOwnKeys(item, key, found);
+    return found;
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (k === key) found.push(v);
+      collectOwnKeys(v, key, found);
+    }
+  }
+  return found;
+}
+
+/**
+ * Returns every string containing a `${...}` interpolation found OUTSIDE a
+ * `keys` subtree. Secrets may only travel via `keys:` (step `keys` or
+ * pipeline `keys.secrets` literals) — a `${...}` in `set:`, a description,
+ * or anywhere else means a secret (or a secret-shaped value) is smuggled
+ * past the fail-closed provisioning path.
+ */
+function interpolationsOutsideKeys(value: unknown, insideKeys = false, out: string[] = []): string[] {
+  if (typeof value === 'string') {
+    if (!insideKeys && value.includes('${')) out.push(value);
+    return out;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) interpolationsOutsideKeys(item, insideKeys, out);
+    return out;
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      interpolationsOutsideKeys(v, insideKeys || k === 'keys', out);
+    }
+  }
+  return out;
+}
+
+function allSteps(bp: WafflePipeline) {
+  return bp.stages.flatMap((stage) => stage.steps);
+}
+
 describe('Waffle Meta-Package Engine Tests', () => {
   const projectRoot = findProjectRoot();
   const sampleValidYaml = `
@@ -130,9 +179,9 @@ stages: []
     assert.match(depResult.errors[0], /references non-existent dependency stage/);
   });
 
-  it('loads and validates all 6 built-in community blueprints', () => {
+  it('loads and validates all 9 built-in community blueprints', () => {
     const blueprints = getBuiltinBlueprints();
-    assert.equal(blueprints.length, 6);
+    assert.equal(blueprints.length, 9);
 
     const expectedNames = [
       'blueprint-nextjs-supabase',
@@ -141,16 +190,251 @@ stages: []
       'blueprint-kctf',
       'blueprint-zero-trust-storage',
       'blueprint-homelab',
+      'blueprint-arr-stack-nfs',
+      'blueprint-arr-stack-openebs-rwx',
+      'blueprint-authelia',
     ];
+
+    // Exact stage/step counts per blueprint (slice E, 2026-12-10).
+    // Authelia is a single-purpose SSO portal — 1 stage / 1 step by design —
+    // so it is exempt from the >= 3 stages/steps floor that applies to the
+    // full-stack blueprints; its 1/1 shape is asserted exactly instead.
+    const expectedCounts: Record<string, { stages: number; steps: number }> = {
+      'blueprint-nextjs-supabase': { stages: 3, steps: 3 },
+      'blueprint-python-mongodb': { stages: 3, steps: 3 },
+      'blueprint-jupyter-cassandra': { stages: 3, steps: 3 },
+      'blueprint-kctf': { stages: 4, steps: 5 },
+      'blueprint-zero-trust-storage': { stages: 4, steps: 4 },
+      'blueprint-homelab': { stages: 5, steps: 9 },
+      'blueprint-arr-stack-nfs': { stages: 5, steps: 11 },
+      'blueprint-arr-stack-openebs-rwx': { stages: 5, steps: 11 },
+      'blueprint-authelia': { stages: 1, steps: 1 },
+    };
 
     for (const name of expectedNames) {
       const bp = getBlueprintById(name);
       assert.ok(bp, `Blueprint "${name}" should be found`);
+      const expected = expectedCounts[name];
+      assert.ok(expected, `Expected counts recorded for "${name}"`);
       const val = validateWafflePipeline(bp);
       assert.equal(val.valid, true, `Blueprint "${name}" must pass validation`);
-      assert.ok(val.stagesCount >= 3, `Blueprint "${name}" should have >= 3 stages`);
-      assert.ok(val.stepsCount >= 3, `Blueprint "${name}" should have >= 3 steps`);
+      assert.equal(val.stagesCount, expected.stages, `Blueprint "${name}" stage count`);
+      assert.equal(val.stepsCount, expected.steps, `Blueprint "${name}" step count`);
+      if (name !== 'blueprint-authelia') {
+        assert.ok(val.stagesCount >= 3, `Blueprint "${name}" should have >= 3 stages`);
+        assert.ok(val.stepsCount >= 3, `Blueprint "${name}" should have >= 3 steps`);
+      }
     }
+  });
+
+  it('validates the rewritten Supabase blueprint step (slice A)', () => {
+    const bp = getBlueprintById('blueprint-nextjs-supabase')!;
+    const val = validateWafflePipeline(bp);
+    assert.equal(val.valid, true);
+    assert.equal(val.stagesCount, 3);
+    assert.equal(val.stepsCount, 3);
+    assert.equal(bp.settings?.defaultStorageClass, 'openebs-hostpath');
+
+    const supabase = bp.stages[1].steps[0];
+    assert.equal(supabase.id, 'supabase');
+    // 62 set: entries (slice A rewrote the step onto the vendored chart
+    // 0.8.0 schema); the runner never reads values:, so there must be none.
+    assert.equal(Object.keys(supabase.set ?? {}).length, 62);
+    assert.equal(collectOwnKeys(bp, 'values').length, 0, 'Supabase blueprint must not use values:');
+    assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
+    assert.equal(supabase.healthCheck?.type, 'podReady');
+    // PG15, not PG16 (docs said PG16) and not the vendored chart's PG17
+    // default: the db image pin holds PostgreSQL 15.
+    assert.equal(supabase.set?.['image.db.tag'], '15.1.0.147');
+    assert.match(bp.metadata.description ?? '', /PostgreSQL 15/);
+    // Secrets only via keys: — every literal is a fail-closed ${...} env ref,
+    // and no interpolation appears anywhere outside a keys subtree.
+    const keys = supabase.keys as WaffleSecretKey;
+    assert.equal(keys.name, 'supabase-secrets');
+    assert.ok(Object.values(keys.literals ?? {}).every((v) => v.startsWith('${THIS_SUPA_')));
+    assert.deepEqual(interpolationsOutsideKeys(bp), []);
+  });
+
+  it('validates the *arr NFS blueprint (slice B)', () => {
+    const bp = getBlueprintById('blueprint-arr-stack-nfs')!;
+    const val = validateWafflePipeline(bp);
+    assert.equal(val.valid, true);
+    assert.equal(val.stagesCount, 5);
+    assert.equal(val.stepsCount, 11);
+    assert.equal(bp.settings?.defaultStorageClass, 'openebs-hostpath');
+    assert.deepEqual(
+      bp.stages.map((s) => s.id),
+      ['00-storage-foundation', '20-indexers-download', '30-managers', '40-requests-playback', '50-stats']
+    );
+    assert.deepEqual(
+      bp.stages.map((s) => s.steps.length),
+      [1, 2, 4, 3, 1]
+    );
+
+    // Trap checks: no values: anywhere, singular healthCheck only, and the
+    // only implemented healthCheck types (podReady / storageClass).
+    assert.equal(collectOwnKeys(bp, 'values').length, 0, '*arr NFS blueprint must not use values:');
+    assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
+    for (const step of allSteps(bp)) {
+      if (step.healthCheck) {
+        assert.ok(
+          ['podReady', 'storageClass'].includes(step.healthCheck.type ?? ''),
+          `Step "${step.id}" uses an unimplemented healthCheck type`
+        );
+      }
+    }
+    // Secrets only via keys: — no ${...} interpolation outside a keys subtree.
+    assert.deepEqual(interpolationsOutsideKeys(bp), []);
+
+    // One shared /data tree: Prowlarr creates the RWX PVC on nfs-csi and
+    // every other media app mounts it via existingClaim at the same path.
+    const steps = Object.fromEntries(allSteps(bp).map((s) => [s.id, s]));
+    assert.equal(steps.prowlarr.set?.['persistence.data.storageClass'], 'nfs-csi');
+    assert.equal(steps.prowlarr.set?.['persistence.data.accessMode'], 'ReadWriteMany');
+    assert.equal(steps.prowlarr.set?.['persistence.data.size'], '500Gi');
+    assert.equal(steps.prowlarr.healthCheck?.type, 'storageClass');
+    assert.equal(steps.prowlarr.healthCheck?.name, 'nfs-csi');
+    for (const id of ['sonarr', 'radarr', 'lidarr', 'jellyfin', 'bazarr', 'qbittorrent']) {
+      assert.equal(steps[id].set?.['persistence.data.existingClaim'], 'prowlarr-data', `${id} must mount the shared /data PVC`);
+    }
+    // Fail-closed secrets: wg.conf and recyclarr.yml come from keys: only.
+    assert.equal((steps.qbittorrent.keys as Record<string, string>)['wg.conf'], '${WG_CONF}');
+    assert.equal((steps.recyclarr.keys as Record<string, string>)['recyclarr.yml'], '${RECYCLARR_YML}');
+    // Seerr/Jellystat point at Supabase Postgres and create tables, never
+    // the database — the operator must CREATE DATABASE first (see docs §4).
+    assert.equal(steps.seerr.set?.['extraEnv[1].value'], 'supabase-postgres.supabase.svc.cluster.local');
+    assert.equal(steps.seerr.set?.['extraEnv[2].value'], 'seerr');
+    assert.equal(steps.jellystat.set?.['controllers.main.containers.main.env.POSTGRES_DB'], 'jellystat');
+  });
+
+  it('validates the *arr OpenEBS RWX blueprint (slice C)', () => {
+    const bp = getBlueprintById('blueprint-arr-stack-openebs-rwx')!;
+    const nfs = getBlueprintById('blueprint-arr-stack-nfs')!;
+    const val = validateWafflePipeline(bp);
+    assert.equal(val.valid, true);
+    assert.equal(val.stagesCount, 5);
+    assert.equal(val.stepsCount, 11);
+    assert.equal(bp.settings?.defaultStorageClass, 'openebs-hostpath');
+
+    assert.equal(collectOwnKeys(bp, 'values').length, 0, '*arr OpenEBS RWX blueprint must not use values:');
+    assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
+    for (const step of allSteps(bp)) {
+      if (step.healthCheck) {
+        assert.ok(
+          ['podReady', 'storageClass'].includes(step.healthCheck.type ?? ''),
+          `Step "${step.id}" uses an unimplemented healthCheck type`
+        );
+      }
+    }
+    assert.deepEqual(interpolationsOutsideKeys(bp), []);
+
+    // Same shared helper as slice B, so stage/step shape is identical…
+    assert.deepEqual(
+      bp.stages.map((s) => s.id),
+      nfs.stages.map((s) => s.id)
+    );
+    assert.deepEqual(
+      allSteps(bp).map((s) => s.id),
+      allSteps(nfs).map((s) => s.id)
+    );
+    // …and the trap is inventing a second class: slice C deliberately
+    // reuses the SAME nfs-csi class — only the backing differs (in-cluster
+    // NFS server, not the Axonwall export), which is prose, not a class.
+    const prowlarr = allSteps(bp).find((s) => s.id === 'prowlarr')!;
+    assert.equal(prowlarr.set?.['persistence.data.storageClass'], 'nfs-csi');
+    assert.equal(prowlarr.healthCheck?.name, 'nfs-csi');
+    assert.match(bp.stages[0].description ?? '', /IN-CLUSTER NFS server/);
+    assert.match(nfs.stages[0].description ?? '', /Axonwall NFS export/);
+  });
+
+  it('validates the Authelia blueprint (slice D)', () => {
+    const bp = getBlueprintById('blueprint-authelia')!;
+    const val = validateWafflePipeline(bp);
+    assert.equal(val.valid, true);
+    assert.equal(val.stagesCount, 1);
+    assert.equal(val.stepsCount, 1);
+    assert.equal(bp.settings?.defaultStorageClass, 'openebs-hostpath');
+
+    assert.equal(collectOwnKeys(bp, 'values').length, 0, 'Authelia blueprint must not use values:');
+    assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
+    assert.deepEqual(interpolationsOutsideKeys(bp), []);
+
+    const step = bp.stages[0].steps[0];
+    assert.equal(step.id, 'authelia');
+    assert.equal(step.chart, 'authelia');
+    assert.equal(step.healthCheck?.type, 'podReady');
+    // 61 set: entries (official chart 0.11.23, app 4.39.24, vendored).
+    assert.equal(Object.keys(step.set ?? {}).length, 61);
+    // Postgres storage on Supabase; the operator creates the db + role first.
+    assert.equal(step.set?.['configMap.storage.postgres.database'], 'authelia');
+    assert.equal(
+      step.set?.['configMap.storage.postgres.address'],
+      'tcp://supabase-postgres.supabase.svc.cluster.local:5432'
+    );
+    // Secrets only via pipeline keys: — two secrets, every literal a
+    // fail-closed ${...} env ref (multi-line values are shell-env only).
+    assert.equal(bp.keys?.secrets?.length, 2);
+    assert.deepEqual(
+      bp.keys?.secrets?.map((s) => s.name),
+      ['authelia-secrets', 'authelia-users']
+    );
+    for (const secret of bp.keys?.secrets ?? []) {
+      assert.ok(
+        Object.values(secret.literals ?? {}).every((v) => /^\$\{[A-Z_]+}$/.test(v)),
+        `Secret "${secret.name}" literals must all be \${...} env refs`
+      );
+    }
+  });
+
+  it('dry-runs the *arr NFS blueprint via WaffleRunner', async () => {
+    const runner = new WaffleRunner(process.cwd());
+    const bp = getBlueprintById('blueprint-arr-stack-nfs')!;
+
+    const runResult = await runner.executePipeline({
+      sourceId: 'blueprint-test-arr-nfs',
+      pipeline: bp,
+      baseDir: process.cwd(),
+      dryRun: true,
+    });
+
+    assert.equal(runResult.status, 'completed');
+    assert.equal(runResult.totalSteps, 11);
+    assert.equal(runResult.completedSteps, 11);
+    assert.equal(runResult.failedSteps, 0);
+  });
+
+  it('dry-runs the *arr OpenEBS RWX blueprint via WaffleRunner', async () => {
+    const runner = new WaffleRunner(process.cwd());
+    const bp = getBlueprintById('blueprint-arr-stack-openebs-rwx')!;
+
+    const runResult = await runner.executePipeline({
+      sourceId: 'blueprint-test-arr-openebs-rwx',
+      pipeline: bp,
+      baseDir: process.cwd(),
+      dryRun: true,
+    });
+
+    assert.equal(runResult.status, 'completed');
+    assert.equal(runResult.totalSteps, 11);
+    assert.equal(runResult.completedSteps, 11);
+    assert.equal(runResult.failedSteps, 0);
+  });
+
+  it('dry-runs the Authelia blueprint via WaffleRunner', async () => {
+    const runner = new WaffleRunner(process.cwd());
+    const bp = getBlueprintById('blueprint-authelia')!;
+
+    const runResult = await runner.executePipeline({
+      sourceId: 'blueprint-test-authelia',
+      pipeline: bp,
+      baseDir: process.cwd(),
+      dryRun: true,
+    });
+
+    assert.equal(runResult.status, 'completed');
+    assert.equal(runResult.totalSteps, 1);
+    assert.equal(runResult.completedSteps, 1);
+    assert.equal(runResult.failedSteps, 0);
   });
 
   it('validates canonical ecosystem waffle.yaml in charts directory if present', async () => {
