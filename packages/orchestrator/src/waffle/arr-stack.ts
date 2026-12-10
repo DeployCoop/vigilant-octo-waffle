@@ -72,6 +72,18 @@
  * - The `supabase-postgres` Service name is the StatefulSet naming
  *   convention (pod `supabase-postgres-0` is confirmed in src/supabase.sh);
  *   confirm with `kubectl get svc -n supabase` before the first run.
+ * - Slice C (OpenEBS RWX) reuses the SAME `nfs-csi` class as slice B —
+ *   the repo has no separate OpenEBS RWX StorageClass; the difference is
+ *   backing (in-cluster nfs-server vs Axonwall export). The waffle schema
+ *   CANNOT provision the in-cluster NFS server: there is no manifest-apply
+ *   step type and no field that passes installNfs to OpenEBS (the runner
+ *   never calls storage.ts deployOpenEbs; preflight only helm-installs the
+ *   OpenEBS chart, or falls back to k3s_storage.sh which does honor
+ *   THIS_OPENEBS_INSTALL_NFS but only when no local chart is found). The
+ *   operator must set THIS_OPENEBS_INSTALL_NFS=true and provision the
+ *   server before running the blueprint. The NFS server's backing PVC
+ *   defaults to 2Gi (THIS_OPENEBS_NFS_DISK_SIZE) — raise it to >= the
+ *   shared /data size first, or the share fills up under the media tree.
  */
 import type { WaffleStage, WaffleStep } from './schema.js';
 
@@ -100,6 +112,36 @@ export const ARR_SUPABASE_PORT = 5432;
 export const ARR_CONFIG_STORAGE_CLASS = 'openebs-hostpath';
 /** NFS (CSI) StorageClass for the shared /data tree in the slice-B variant. */
 export const ARR_NFS_STORAGE_CLASS = 'nfs-csi';
+
+/**
+ * StorageClass for the shared /data tree in the slice-C (OpenEBS RWX)
+ * variant. This is DELIBERATELY the same class as ARR_NFS_STORAGE_CLASS:
+ * the repo defines exactly one NFS/RWX StorageClass, `nfs-csi`
+ * (argo/csi-driver-nfs/argocd.yaml), and it already points at the
+ * in-cluster NFS server (`server: nfs-server.nfs-server.svc.cluster.local`,
+ * `share: /`). There is NO separate `openebs-nfs` / `openebs-rwx`
+ * StorageClass anywhere in the repo — grep for `storageClass:` /
+ * `StorageClass` definitions finds only `nfs-csi` (plus the OpenEBS
+ * hostpath/LVM classes, which are RWO). Slices B and C therefore differ
+ * in BACKING, not in class name: B re-points `nfs-csi` at the Axonwall NFS
+ * export; C leaves `nfs-csi` pointed at the in-cluster NFS server
+ * (init/openebs-nfs: Deployment `nfs-server` in namespace `nfs-server`,
+ * image itsthenetwork/nfs-server-alpine, Service nfs-server:2049), whose
+ * own backing PVC (`${THIS_NAME}-nfs-server-claim`) sits on
+ * `${THIS_NFS_STORAGECLASS}` (default `${THIS_HOSTPATH_STORAGECLASS}`,
+ * i.e. OpenEBS hostpath LocalPV — see src/default.env). Do NOT invent a
+ * second class name: a PVC naming a class that does not exist stays
+ * Pending forever.
+ *
+ * Operator prerequisite that follows from the backing chain: the NFS
+ * server's backing PVC defaults to ${THIS_OPENEBS_NFS_DISK_SIZE} = 2Gi
+ * (src/default.env), far below the 500Gi /data PVC this stack requests.
+ * Set THIS_OPENEBS_NFS_DISK_SIZE to >= the shared /data size BEFORE the
+ * NFS server is deployed, or the share will run out of space under the
+ * media tree (the NFS CSI provisioner creates subdirectories and does not
+ * enforce the share's real capacity at PVC-bind time).
+ */
+export const ARR_OPENEBs_RWX_STORAGE_CLASS = 'nfs-csi';
 
 /**
  * Release that owns (creates) the shared /data PVC. The common library
@@ -262,7 +304,31 @@ export function buildArrStackStages(options: ArrStackOptions): WaffleStage[] {
         'StorageClass in argo/csi-driver-nfs/argocd.yaml, NOT a blueprint value — re-point that ' +
         'StorageClass at the Axonwall server/export before running this blueprint. ' +
         'This repo currently points nfs-csi at the in-cluster nfs-server; that is NOT Axonwall.'
-      : 'The shared /data tree lives on the OpenEBS RWX StorageClass passed in as dataStorageClass.';
+      : 'The shared /data tree lives on the `nfs-csi` StorageClass, backed by the IN-CLUSTER NFS ' +
+        'server (init/openebs-nfs), NOT by Axonwall. `nfs-csi` is the repo\'s only NFS/RWX class ' +
+        '(argo/csi-driver-nfs/argocd.yaml: server nfs-server.nfs-server.svc.cluster.local, share /); ' +
+        'there is no separate OpenEBS RWX class — slice C reuses `nfs-csi` with its in-cluster ' +
+        'backing. The NFS server itself is backed by an OpenEBS hostpath LocalPV, so the whole ' +
+        '/data tree ultimately lives on local disk behind one NFS hop. PREREQUISITE, before ' +
+        'running this blueprint: set THIS_OPENEBS_INSTALL_NFS=true and THIS_OPENEBS_NFS_DISK_SIZE ' +
+        'to >= the shared /data size (default is only 2Gi) and provision the NFS server through ' +
+        'the OpenEBS provisioning path (storage.ts deployOpenEbs with installNfs, or ' +
+        'src/k3s_storage.sh install --engine openebs / src/openebs.sh, which apply init/openebs-nfs). ' +
+        'The waffle schema has NO step type that applies raw manifests and NO field that passes ' +
+        'installNfs to OpenEBS, so stage 00 below CANNOT provision the NFS server itself — it only ' +
+        'installs/verifies OpenEBS and asserts the `nfs-csi` class exists. If the NFS server is ' +
+        'absent, the Prowlarr PVC stays Pending and the run fails at helm --wait, not at preflight.';
+
+  // Stage-00 extra prose for the OpenEBS RWX variant only. Slice B's
+  // description is left byte-identical; this string is appended for C.
+  const storageFoundationExtra =
+    options.variant === 'openebs-rwx'
+      ? ' The in-cluster NFS server is NOT provisioned by this stage: the waffle schema has no ' +
+        'manifest-apply step and the runner never calls deployOpenEbs/installNfs, so the operator ' +
+        'must have set THIS_OPENEBS_INSTALL_NFS=true (and THIS_OPENEBS_NFS_DISK_SIZE >= 500Gi) and ' +
+        'provisioned the server beforehand (see the /data note above). This stage installs/verifies ' +
+        'OpenEBS and asserts the `nfs-csi` class exists; it cannot assert the nfs-server Deployment is up.'
+      : '';
 
   const supabaseNote =
     'Requires the Supabase blueprint to have run first: Seerr and Jellystat connect to ' +
@@ -278,7 +344,7 @@ export function buildArrStackStages(options: ArrStackOptions): WaffleStage[] {
       name: 'Storage Foundation',
       description:
         'Provision OpenEBS Dynamic LocalPV for per-app config PVCs and assert the shared-/data ' +
-        `StorageClass (${dataSc}) exists. ${dataStoreNote}`,
+        `StorageClass (${dataSc}) exists. ${dataStoreNote}${storageFoundationExtra}`,
       mode: 'series',
       steps: [
         {
