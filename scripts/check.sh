@@ -130,6 +130,13 @@ if have docker; then
         if [ -d "$p" ]; then rm -rf "$p"; fi
       done
     }
+    # E2 long-syntax binds fail fast (create_host_path: false) when
+    # .env / .env.enabler do not exist. Create them from the examples
+    # first, but only when absent: never clobber a real file (check.sh
+    # runs on developer machines too). This is the README's documented
+    # pre-step.
+    [ -f .env ] || cp src/example.env .env
+    [ -f .env.enabler ] || cp src/example.env.enabler .env.enabler
     if docker compose up -d --build; then
       ok=""
       for i in $(seq 1 60); do
