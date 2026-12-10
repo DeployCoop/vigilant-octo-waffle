@@ -10,6 +10,7 @@ import {
   type TaskRun,
 } from './executor.js';
 import { loadProjectConfig } from './config.js';
+import { assertK8sObjectName } from './exec-argv.js';
 
 export interface ArgoAppManifestResult {
   appName: string;
@@ -241,7 +242,9 @@ export class ArgoManager {
   public syncApp(appName: string, opts: { revision?: string } = {}): TaskRun {
     const config = loadProjectConfig(this.projectRoot);
 
-    const args = ['app', 'sync', appName];
+    // Positional app name: a dash-led value would be re-read as an
+    // argocd flag (`argocd app sync --help` exits 0 → task `completed`).
+    const args = ['app', 'sync', assertK8sObjectName(appName, 'application name')];
     if (opts.revision !== undefined) {
       args.push('--revision', assertArgoRevision(opts.revision));
     }

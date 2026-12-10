@@ -178,13 +178,34 @@ export async function POST(req: Request) {
 
   if (!who) return apiError(401, 'Invalid token');
 
-  const { store: next, sessionId } = createSession(store, who.id);
+  // Re-exchange doubles as rotation (Batch F4): the presented session
+  // (if any) is revoked when the new one is issued, so the old session
+  // id stops working immediately instead of staying valid for its full
+  // 12h TTL. Only the session belonging to the authenticated principal
+  // is revoked — a session presented alongside a different principal's
+  // token (or an expired one) is left alone.
+  const presentedSessionId = extractSessionId(req);
+  const presentedSession =
+    presentedSessionId && store.sessions
+      ? findSession(store, presentedSessionId)
+      : null;
+  const rotatePresented =
+    presentedSession !== null && presentedSession.principalId === who.id;
+
+  const { store: created, sessionId } = createSession(store, who.id);
+  let next = created;
+  if (rotatePresented && presentedSessionId) {
+    next = revokeSession(created, presentedSessionId);
+  }
   saveAuthzStore(projectRoot, next);
   recordAuthEvent(
     req,
     authSource === 'ldap' ? 'ldap_session_created' : 'session_created',
     who.id
   );
+  if (rotatePresented) {
+    recordAuthEvent(req, 'session_revoked', who.id);
+  }
 
   const res = NextResponse.json({
     principal: {

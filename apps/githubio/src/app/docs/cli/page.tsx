@@ -18,10 +18,10 @@ export default function Cli() {
       <h2>./up — the bash workflow</h2>
       <pre>
         <code>{`./up                        # build/rebuild the whole cluster
-./up k3s:add-node --role agent                 # print a worker join one-liner
-./up k3s:add-node --role agent -o ./.secrets/k3s_join_agent.sh
-./up k3s:add-node --role server --ssh root@192.168.1.51 --node-name master-2
-src/cdRunner.bash <app>     # deploy one app through the selected GitOps runner
+./src/k3s_add_node.sh --role agent                 # print a worker join one-liner
+./src/k3s_add_node.sh --role agent -o ./.secrets/k3s_join_agent.sh
+./src/k3s_add_node.sh --role server --ssh root@192.168.1.51 --node-name master-2
+source src/cdRunner.bash && cdRunner <app>   # deploy one app through the selected GitOps runner
 ./src/kindDown.sh           # teardown`}</code>
       </pre>
       <p>
@@ -95,7 +95,7 @@ vow waffle watch charts/waffle.yaml --targets web-app,api-gateway --once
         <code>.secrets/k3s_token</code> plus ready-to-run join scripts (
         <code>.secrets/k3s_join_agent.sh</code>,{' '}
         <code>.secrets/k3s_join_server.sh</code>). Use{' '}
-        <code>./up k3s:add-node</code> (above), or the dashboard&apos;s{' '}
+        <code>./src/k3s_add_node.sh</code> (above), or the dashboard&apos;s{' '}
         <b>Join K3s Node</b> dialog on the cluster page — pick worker vs.
         control-plane, set labels/taints, then copy the curl one-liner or let
         it provision the target over SSH with streaming logs.

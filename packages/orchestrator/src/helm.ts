@@ -5,7 +5,7 @@ import { processManager, assertCommandSuccess, type TaskRun } from './executor.j
 import { loadProjectConfig, getChartsDirectory } from './config.js';
 import type { AppCategory } from './registry.js';
 
-import { execFileAsync, ExecArgvError } from './exec-argv.js';
+import { execFileAsync, ExecArgvError, assertK8sLabel, assertK8sObjectName } from './exec-argv.js';
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -315,8 +315,13 @@ export function installLocalChart(
   }
 
   const config = loadProjectConfig(projectRoot);
-  const releaseName = options.releaseName || chartDetail.id;
-  const namespace = options.namespace || config.cluster.namespace || 'default';
+  // Positional release/namespace args: a dash-led value would be re-read
+  // as a helm flag (`helm uninstall --help` exits 0 → task `completed`).
+  const releaseName = assertK8sObjectName(options.releaseName || chartDetail.id, 'release name');
+  const namespace = assertK8sLabel(
+    options.namespace || config.cluster.namespace || 'default',
+    'namespace'
+  );
   const timeout = options.timeout || config.raw['THIS_HELM_TIMEOUT'] || '15m0s';
 
   const args: string[] = [
@@ -377,7 +382,12 @@ export function uninstallLocalChart(
   const config = loadProjectConfig(projectRoot);
   return processManager.runCommand(
     'helm',
-    ['uninstall', releaseName, '--namespace', namespace],
+    [
+      'uninstall',
+      assertK8sObjectName(releaseName, 'release name'),
+      '--namespace',
+      assertK8sLabel(namespace, 'namespace'),
+    ],
     {
       cwd: projectRoot,
       env: config.raw,

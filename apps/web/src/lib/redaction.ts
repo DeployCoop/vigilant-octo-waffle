@@ -11,7 +11,7 @@
 export const REDACTED_VALUE = '[redacted]';
 
 const SECRET_KEY_PATTERN =
-  /(password|passwd|secret|token|api[-_]?key|private[-_]?key|access[-_]?key|client[-_]?secret|credential|encryption[-_]?key)/i;
+  /(password|passwd|secret|token|api[-_]?key|private[-_]?key|access[-_]?key|client[-_]?secret|client[-_]?key|tls[-_]?key|credential|encryption[-_]?key|kubeconfig|certificate|^key$)/i;
 
 export function isSecretKey(key: string): boolean {
   return SECRET_KEY_PATTERN.test(key);
