@@ -272,6 +272,17 @@ describe('deployWasmMicroservice', () => {
     assert.equal(typeof apply.input, 'string');
     assert.equal(apply.input, result.manifest);
 
+    // The manifest command is the spin runtime entrypoint `/`: the module
+    // ships in the image's OCI wasm layer, so `/${id}.wasm` was inert.
+    const docs = parseAllDocuments(apply.input);
+    const deployment = docs.find((d) => d.kind === 'Deployment');
+    assert.ok(deployment);
+    const spec = deployment.spec as Record<string, unknown>;
+    const template = spec.template as Record<string, unknown>;
+    const podSpec = template.spec as Record<string, unknown>;
+    const containers = podSpec.containers as Array<Record<string, unknown>>;
+    assert.deepEqual(containers[0].command, ['/']);
+
     // No `rollout status` and no namespaced `get deployment`: the
     // readiness check is a cluster-wide list, filtered in TS — the
     // request namespace never appears in kubectl argv.
