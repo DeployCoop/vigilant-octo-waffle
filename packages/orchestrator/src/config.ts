@@ -196,14 +196,22 @@ export function findProjectRoot(startDir: string = process.cwd()): string {
  * EISDIR on the read.
  */
 function readRegularFile(filePath: string): string | undefined {
-  let stat: fs.Stats;
+  // Open once and fstat the open descriptor: a statSync() + readFileSync()
+  // pair is a TOCTOU race (CodeQL js/file-system-race) — the path could be
+  // swapped between the check and the read. The descriptor pins the file
+  // that was opened, so the stat and the read can no longer disagree.
+  let fd: number;
   try {
-    stat = fs.statSync(filePath);
+    fd = fs.openSync(filePath, 'r');
   } catch {
     return undefined;
   }
-  if (!stat.isFile()) return undefined;
-  return fs.readFileSync(filePath, 'utf-8');
+  try {
+    if (!fs.fstatSync(fd).isFile()) return undefined;
+    return fs.readFileSync(fd, 'utf-8');
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /**

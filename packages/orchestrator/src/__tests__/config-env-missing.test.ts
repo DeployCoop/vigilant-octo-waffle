@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadProjectConfig } from '../config.js';
 
 // E2 (Batch E): `.env` and `.env.enabler` are git-ignored, so a fresh
@@ -59,5 +60,37 @@ describe('loadProjectConfig with a fresh-checkout .env shape', () => {
     fs.writeFileSync(path.join(root, '.env'), 'THIS_DOMAIN=custom.test\n', 'utf-8');
     const config = loadProjectConfig(root);
     assert.equal(config.cluster.domain, 'custom.test');
+  });
+});
+
+describe('readRegularFile (E2 fix, CodeQL #283)', () => {
+  it('reads through a single open descriptor, not stat-then-read', () => {
+    // A statSync() + readFileSync(path) pair is a TOCTOU race: the path
+    // can be swapped between the check and the read (CodeQL
+    // js/file-system-race, alert #283). The helper must open the file
+    // once and fstat the open fd. The race itself is not observable
+    // with sync calls, so pin the shape in source — and the behavior
+    // contract (missing/dir/file) is pinned by the tests above.
+    const src = fs.readFileSync(
+      // Tests run compiled from dist/__tests__/: the source lives at
+      // ../../src/config.ts from there.
+      path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        '..',
+        '..',
+        'src',
+        'config.ts'
+      ),
+      'utf-8'
+    );
+    const start = src.indexOf('function readRegularFile');
+    assert.ok(start >= 0, 'readRegularFile must exist in config.ts');
+    const body = src.slice(start, src.indexOf('\n}\n', start));
+    assert.match(body, /fs\.openSync\(filePath/);
+    assert.match(body, /fs\.fstatSync\(fd\)/);
+    assert.match(body, /fs\.readFileSync\(fd/);
+    assert.doesNotMatch(body, /fs\.statSync\(/);
+    assert.doesNotMatch(body, /fs\.readFileSync\(filePath/);
+    assert.match(body, /fs\.closeSync\(fd\)/);
   });
 });
