@@ -37,6 +37,19 @@ function collectOwnKeys(value: unknown, key: string, found: unknown[] = []): unk
 }
 
 /**
+ * True when `text` contains example.com as a whole host token (or a
+ * subdomain of it). Exact-token matching, not substring: a bare
+ * includes('example.com') would also match 'notexample.com' or
+ * 'example.com.evil.test', and trips CodeQL
+ * js/incomplete-url-substring-sanitization.
+ */
+function mentionsExampleHost(text: string): boolean {
+  return text
+    .split(/[^A-Za-z0-9.-]+/)
+    .some((tok) => tok === 'example.com' || tok.endsWith('.example.com'));
+}
+
+/**
  * Returns every string containing a `${...}` interpolation found OUTSIDE a
  * `keys` subtree. Secrets may only travel via `keys:` (step `keys` or
  * pipeline `keys.secrets` literals) — a `${...}` in `set:`, a description,
@@ -518,7 +531,7 @@ stages:
       step.set?.['configMap.identity_providers.oidc.clients[0].redirect_uris[0]'],
       'https://media.${AUTHELIA_DOMAIN}/sso/OID/redirect/authelia'
     );
-    assert.ok(!JSON.stringify(step.set).includes('example.com'), 'no example.com may remain in Authelia set:');
+    assert.ok(!mentionsExampleHost(JSON.stringify(step.set)), 'no example.com may remain in Authelia set:');
     // Postgres storage on Supabase; the operator creates the db + role first.
     assert.equal(step.set?.['configMap.storage.postgres.database'], 'authelia');
     assert.equal(
@@ -638,9 +651,17 @@ stages:
         .flatMap((step) => step.logs)
         .join('\n');
       assert.ok(logs.includes('configMap.session.cookies[0].domain=home.arpa'));
-      assert.ok(logs.includes('https://media.home.arpa/sso/OID/redirect/authelia'));
+      assert.ok(
+        logs
+          .split(/\s+/)
+          .some(
+            (tok) =>
+              tok ===
+              'configMap.identity_providers.oidc.clients[0].redirect_uris[0]=https://media.home.arpa/sso/OID/redirect/authelia'
+          )
+      );
       assert.ok(!logs.includes('${AUTHELIA_DOMAIN}'));
-      assert.ok(!logs.includes('example.com'));
+      assert.ok(!mentionsExampleHost(logs));
     } finally {
       if (previous === undefined) delete process.env.AUTHELIA_DOMAIN;
       else process.env.AUTHELIA_DOMAIN = previous;
