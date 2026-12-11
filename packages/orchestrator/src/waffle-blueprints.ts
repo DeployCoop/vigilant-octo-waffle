@@ -104,6 +104,13 @@ export const BLUEPRINT_NEXTJS_SUPABASE: WafflePipeline = {
               smtpPassword: '${THIS_SUPA_SMTP_PASSWORD}',
               dashboardUsername: '${THIS_SUPA_DASHBOARD_USERNAME}',
               dashboardPassword: '${THIS_SUPA_DASHBOARD_PASSWORD}',
+              analyticsPublicToken: '${THIS_SUPA_ANALYTICS_PUBLIC_TOKEN}',
+              analyticsPrivateToken: '${THIS_SUPA_ANALYTICS_PRIVATE_TOKEN}',
+              s3KeyId: '${THIS_SUPA_S3_KEY_ID}',
+              s3AccessKey: '${THIS_SUPA_S3_ACCESS_KEY}',
+              realtimeSecretKeyBase: '${THIS_SUPA_REALTIME_SECRET_KEY_BASE}',
+              realtimeDbEncKey: '${THIS_SUPA_REALTIME_DB_ENC_KEY}',
+              metaCryptoKey: '${THIS_SUPA_META_CRYPTO_KEY}',
             },
           },
           // Values ONLY via set: (the runner never reads values:).
@@ -189,6 +196,21 @@ export const BLUEPRINT_NEXTJS_SUPABASE: WafflePipeline = {
             'secret.dashboard.secretRef': 'supabase-secrets',
             'secret.dashboard.secretRefKey.username': 'dashboardUsername',
             'secret.dashboard.secretRefKey.password': 'dashboardPassword',
+            // Demo-default hardening: analytics/s3/realtime/meta must not
+            // render the vendored chart's published demo secrets, so they
+            // point at the same keys-provisioned Secret (fail-closed
+            // ${THIS_SUPA_*} interpolation above) instead of chart defaults.
+            'secret.analytics.secretRef': 'supabase-secrets',
+            'secret.analytics.secretRefKey.publicAccessToken': 'analyticsPublicToken',
+            'secret.analytics.secretRefKey.privateAccessToken': 'analyticsPrivateToken',
+            'secret.s3.secretRef': 'supabase-secrets',
+            'secret.s3.secretRefKey.keyId': 's3KeyId',
+            'secret.s3.secretRefKey.accessKey': 's3AccessKey',
+            'secret.realtime.secretRef': 'supabase-secrets',
+            'secret.realtime.secretRefKey.secretKeyBase': 'realtimeSecretKeyBase',
+            'secret.realtime.secretRefKey.dbEncKey': 'realtimeDbEncKey',
+            'secret.meta.secretRef': 'supabase-secrets',
+            'secret.meta.secretRefKey.cryptoKey': 'metaCryptoKey',
           },
           healthCheck: {
             type: 'podReady',

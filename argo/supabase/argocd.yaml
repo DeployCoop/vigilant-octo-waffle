@@ -45,15 +45,25 @@ spec:
             # THIS_SUPA_DB_USERNAME value has no path to land on.
             password: ${THIS_SUPA_DB_PASSWORD}
             database: ${THIS_SUPA_DB_DATABASE}
-          # Left at chart defaults pending slice C wiring (no existing
-          # THIS_SUPA_* variables for them yet): analytics
-          # public/private access tokens (the old single analytics
-          # api-key value has no current-schema path), realtime,
-          # meta, s3, minio, and dashboard OpenAI key entries.
+          analytics:
+            publicAccessToken: ${THIS_SUPA_ANALYTICS_PUBLIC_TOKEN}
+            privateAccessToken: ${THIS_SUPA_ANALYTICS_PRIVATE_TOKEN}
+          s3:
+            keyId: ${THIS_SUPA_S3_KEY_ID}
+            accessKey: ${THIS_SUPA_S3_ACCESS_KEY}
+          realtime:
+            secretKeyBase: ${THIS_SUPA_REALTIME_SECRET_KEY_BASE}
+            dbEncKey: ${THIS_SUPA_REALTIME_DB_ENC_KEY}
+          meta:
+            cryptoKey: ${THIS_SUPA_META_CRYPTO_KEY}
+          # Still at chart defaults (no THIS_SUPA_* variables yet):
+          # minio user/password (deployment disabled by default) and
+          # dashboard OpenAI key entries.
 
         # Image pins carried from the old values, remapped to
-        # image.<component>.tag. Kong also keeps its old repository
-        # (chart default is kong/kong). The db pin holds PostgreSQL
+        # image.<component>.tag (kong uses the chart-default
+        # kong/kong repository, matching the blueprint). The db pin
+        # holds PostgreSQL
         # 15; the vendored chart default is PG17 (17.6.1.136) --
         # adopting PG17 is a separate decision.
         image:
@@ -72,7 +82,6 @@ spec:
           imgproxy:
             tag: v3.8.0
           kong:
-            repository: kong
             tag: 2.8.1
           analytics:
             tag: 1.4.0
