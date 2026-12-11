@@ -4,6 +4,7 @@
  * single-file module, so no import sites change.
  */
 export * from './waffle/schema.js';
+export * from './waffle/arr-stack.js';
 export * from './waffle/sources.js';
 export * from './waffle/runner.js';
 export * from './waffle/history.js';

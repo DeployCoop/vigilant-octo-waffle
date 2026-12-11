@@ -14,3 +14,17 @@ You can change this charts directory to any path on your system:
 - Or navigate to **Helm Hub (`/helm`)** in the Web UI, type the directory path, and click **Apply Directory**.
 
 For a full reference and examples, see [`example.charts/README.md`](../example.charts/README.md).
+
+## Vendored charts
+
+- `supabase/` — vendored copy of the `supabase` chart from
+  [supabase-community/supabase-kubernetes](https://github.com/supabase-community/supabase-kubernetes),
+  commit `c78acffdaf6f9cab5f50a4557ddfffac15059a90` (chart version 0.8.0).
+  That commit is the same revision pinned by `argo/supabase/argocd.yaml`
+  (`targetRevision`), so the ArgoCD and waffle deploy paths install identical
+  chart content. To update: `git archive <new-commit> charts/supabase | tar -x`
+  from a clone of the upstream repo into this directory, then re-check
+  `argo/supabase/argocd.yaml` and `BLUEPRINT_NEXTJS_SUPABASE` against the new
+  values schema. Note: upstream deprecated this chart after the vendored
+  commit (in favour of supabase-operator + supabase-project); migrating to
+  the operator is a separate decision, not part of a routine pin bump.
