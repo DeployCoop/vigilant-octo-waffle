@@ -2,13 +2,13 @@
 
 Operator runbook for the first live deployment of the *arr stack blueprints
 merged in PR #171, plus their Supabase and Authelia dependencies. Companion to
-[WAFFLE_META_PACKAGES.md](WAFFLE_META_PACKAGES.md) §4 entries 7–9, which
+[WAFFLE_META_PACKAGES.md](WAFFLE_META_PACKAGES.md) §4 entries 7–10, which
 describe what the blueprints are; this document is the ordered procedure for
 running them on a real cluster and proving each piece works.
 
 > **Status: UNVERIFIED end-to-end.** No live cluster deploy of
-> `blueprint-arr-stack-nfs`, `blueprint-arr-stack-openebs-rwx`, or
-> `blueprint-authelia` has happened. Every identifier below (blueprint ids,
+> `blueprint-supabase`, `blueprint-arr-stack-nfs`,
+> `blueprint-arr-stack-openebs-rwx`, or `blueprint-authelia` has happened. Every identifier below (blueprint ids,
 > namespaces, release names, ports, env vars, secret names) was copied from
 > source in this repo; anything that could only be confirmed on a live
 > cluster is marked **UNVERIFIED**. Treat the first run as a verification
@@ -22,61 +22,58 @@ running them on a real cluster and proving each piece works.
 
 ## 0. Stop-gates — read before running anything
 
-Four known mismatches will bite on a first live run. Check each one first;
+Known mismatches/gates will bite on a first live run. Check each one first;
 the runbook steps below assume you have.
 
-### 0.1 There is no standalone Supabase blueprint, and the names do not line up
+### 0.1 Supabase: run the standalone blueprint first (resolved in slice F)
 
 The *arr and Authelia blueprints hardcode Supabase Postgres at
 `supabase-postgres.supabase.svc.cluster.local:5432`
 (`ARR_SUPABASE_HOST` in `packages/orchestrator/src/waffle/arr-stack.ts`;
 Authelia's `configMap.storage.postgres.address` in
-`packages/orchestrator/src/waffle-blueprints.ts`). But the only Supabase
-blueprint in the catalog is `blueprint-nextjs-supabase`, and it deploys
-release `supabase` into namespace **`nextjs-supabase`** — not `supabase`.
-Worse, the vendored chart (`charts/supabase/templates/db/_helpers.tpl`)
-names the database StatefulSet/Service `<release>-supabase-db` when the
-release name does not already contain `supabase-db`, so that blueprint
-produces Service `supabase-supabase-db` in `nextjs-supabase`, **not**
-`supabase-postgres` in `supabase`. The `supabase-postgres-0` pod name the
-blueprints assume appears only in `src/supabase.sh` / `src/k3s_healer.sh`,
-which target a pre-existing deployment in namespace `supabase` (the ArgoCD
-app in `argo/supabase/argocd.yaml` deploys to `${THIS_NAMESPACE}`, which is
-also not necessarily `supabase`).
+`packages/orchestrator/src/waffle-blueprints.ts`). The catalog now has a
+standalone blueprint that produces exactly that: **`blueprint-supabase`**
+— release `supabase` in namespace `supabase`, with
+`deployment.db.fullnameOverride: supabase-postgres` so the DB Service is
+`supabase-postgres` and its pod is `supabase-postgres-0`. (The older
+`blueprint-nextjs-supabase` is a different deployment: namespace
+`nextjs-supabase`, Service `supabase-supabase-db`, plus a Next.js app —
+it does **not** satisfy the *arr/Authelia contract; do not substitute
+it.) Ordering is still the operator's job — there is no cross-blueprint
+`dependsOn` or preflight, so running *arr/Authelia before Supabase (or
+before §2.3 database creation) fails at app start (`helm --wait`
+timeout), not at preflight.
 
-**Gate:** before anything else, check what your cluster actually has:
+**Gate:** if the cluster already has a Supabase from another path
+(ArgoCD app in `argo/supabase/argocd.yaml`, `src/supabase.sh`), check
+whether it matches the contract before running anything:
 
 ```bash
 kubectl get svc,pods -n supabase
 kubectl get svc -A | grep -i supabase
 ```
 
-- If `supabase-postgres` Service and `supabase-postgres-0` pod exist in
-  namespace `supabase` → proceed; §2 applies as written.
-- If they do not → **STOP.** Running `blueprint-nextjs-supabase` will not
-  create them, and Seerr/Jellystat/Authelia will fail at app start
-  (`helm --wait` timeout), not at preflight — there is no cross-blueprint
-  `dependsOn` or preflight for this. Resolving the mismatch (a standalone
-  Supabase blueprint in namespace `supabase` with the expected names, or
-  re-pointing the *arr/Authelia blueprints at the real Service) is a code
-  change in a separate slice, not an operator step. Do not paper over it
-  with hand-created alias Services without recording that you did —
-  **UNVERIFIED** as a workaround, and it will drift from the blueprints.
+- If `supabase-postgres` Service and `supabase-postgres-0` pod already
+  exist in namespace `supabase` → skip §2.1, proceed to §2.2/§2.3.
+- If they do not → run `blueprint-supabase` (§2.1). Do not paper over a
+  mismatch with hand-created alias Services without recording that you
+  did — **UNVERIFIED** as a workaround, and it will drift.
 
-### 0.2 Authelia ships with `example.com` baked in
+### 0.2 Authelia domain: set `AUTHELIA_DOMAIN` (resolved in slice F)
 
-`blueprint-authelia` sets the session-cookie domain to `example.com`,
-portal host `auth.example.com`, access-control rules for `auth.example.com`
-(bypass) and `*.example.com` (two_factor), and the Jellyfin OIDC redirect
-URI `https://media.example.com/sso/OID/redirect/authelia`. There is no
-parameter for the real domain. **Gate:** do not run Authelia as-is against a
-real domain and expect login to work — the session cookie will be scoped to
-`example.com` and never sent. Either edit those `set:` values in
-`packages/orchestrator/src/waffle-blueprints.ts` first (code change, all
-protected apps must share the cookie's parent domain), or run it only as a
-throwaway smoke test and expect the login/OIDC probes in §7.4 to fail at
-the cookie step. Whether Authelia cookies work at all on the
-localhost-only + mkcert setup is **UNVERIFIED**.
+`blueprint-authelia` no longer bakes in `example.com`. The session-cookie
+domain, portal host (`auth.<domain>`), access-control rules
+(`auth.<domain>` bypass, `*.<domain>` two_factor), and the Jellyfin OIDC
+redirect URI (`https://media.<domain>/sso/OID/redirect/authelia`) are
+`${AUTHELIA_DOMAIN}` in the step's `set:` values, interpolated by the
+runner from the operator environment **fail-closed**: unset, empty,
+`change_me`, or `example.com` aborts the run naming the variable, before
+any Helm call — including in dry-run (a dry-run must not green-light a
+placeholder domain). **Gate:** export `AUTHELIA_DOMAIN` as the real
+parent domain (all protected apps must share it or the session cookie
+is never sent) in the same environment that launches Studio (§4), with
+DNS + TLS for `auth.<domain>`. Whether Authelia cookies work at all on
+the localhost-only + mkcert setup is still **UNVERIFIED**.
 
 ### 0.3 Chart versions float
 
@@ -138,7 +135,7 @@ anything that can reach the Service from a local address skips app auth.
 
 | Thing | Value |
 |---|---|
-| Blueprints | `blueprint-nextjs-supabase`, `blueprint-arr-stack-nfs`, `blueprint-arr-stack-openebs-rwx`, `blueprint-authelia` |
+| Blueprints | `blueprint-supabase`, `blueprint-arr-stack-nfs`, `blueprint-arr-stack-openebs-rwx`, `blueprint-authelia` (plus `blueprint-nextjs-supabase`, a separate deployment — §0.1) |
 | *arr namespace | `arr-stack` (`ARR_NAMESPACE`) |
 | Releases in `arr-stack` | `prowlarr`, `qbittorrent`, `sonarr`, `radarr`, `lidarr`, `recyclarr`, `seerr`, `jellyfin`, `bazarr`, `jellystat` |
 | Stages (*arr) | `00-storage-foundation`, `20-indexers-download`, `30-managers`, `40-requests-playback`, `50-stats` (11 steps) |
@@ -146,7 +143,7 @@ anything that can reach the Service from a local address skips app auth.
 | Data StorageClass | `nfs-csi` (both variants) |
 | Config StorageClass | `openebs-hostpath` |
 | Service ports | prowlarr 9696, qbittorrent 8080, sonarr 8989, radarr 7878, lidarr 8686, bazarr 6767, jellyfin 8096, seerr 80, jellystat 3000, authelia 80 → 9091 |
-| Supabase Postgres (assumed) | `supabase-postgres.supabase.svc.cluster.local:5432`, pod `supabase-postgres-0` in `supabase` — see §0.1 |
+| Supabase Postgres | `supabase-postgres.supabase.svc.cluster.local:5432`, pod `supabase-postgres-0` in `supabase`, from `blueprint-supabase` (`deployment.db.fullnameOverride: supabase-postgres`) — see §0.1 |
 | Authelia | release/namespace `authelia`, Service `authelia.authelia.svc.cluster.local:80` |
 | In-cluster NFS server | Deployment/Service `nfs-server` in namespace `nfs-server`, port 2049 |
 
@@ -163,20 +160,22 @@ commands if they differ.
 Order is the operator's job: Supabase → databases → *arr → Authelia.
 Nothing enforces it.
 
-### 2.1 Run the Supabase blueprint (only if §0.1 gate passes another way)
+### 2.1 Run the standalone Supabase blueprint
 
-If your cluster already has the assumed `supabase-postgres` in namespace
-`supabase`, skip to §2.2. If you are evaluating
-`blueprint-nextjs-supabase` itself (knowing it lands in `nextjs-supabase`
-with Service `supabase-supabase-db` and therefore does **not** satisfy the
-*arr blueprints as written): supply the `THIS_SUPA_*` secrets per §4, then
-run it from Studio `/waffle` → Blueprints → `blueprint-nextjs-supabase`,
-or via the API in §5.1 with `"blueprintId": "blueprint-nextjs-supabase"`.
-It also deploys a Next.js app (`nextjs-app`, `app.example.com`) — that is
-part of the blueprint, not a side effect to be surprised by.
+If your cluster already has the `supabase-postgres` Service in namespace
+`supabase` (§0.1 gate), skip to §2.2. Otherwise supply the `THIS_SUPA_*`
+secrets per §4, then run **`blueprint-supabase`** from Studio `/waffle`
+→ Blueprints → `blueprint-supabase`, or via the API in §5.1 with
+`"blueprintId": "blueprint-supabase"`. It is two stages
+(`00-storage-foundation` OpenEBS, `10-data-backend` Supabase), release
+`supabase` in namespace `supabase`, Secret `supabase-secrets` in
+`supabase`. It deploys no Next.js app (that is
+`blueprint-nextjs-supabase`, a separate deployment that does not
+satisfy the *arr contract — §0.1).
 
-**Success looks like:** run completes; `kubectl get pods -n nextjs-supabase`
-all Ready; Secret `supabase-secrets` exists in `nextjs-supabase`.
+**Success looks like:** run completes; `kubectl get pods -n supabase`
+all Ready; Service `supabase-postgres` and pod `supabase-postgres-0`
+exist (§2.2); Secret `supabase-secrets` exists in `supabase`.
 **If it fails:** check the run log for `[KEYS]` errors first (missing
 `THIS_SUPA_*` vars abort naming the variable), then pod events for PVCs
 pending on `openebs-hostpath`.
@@ -190,7 +189,7 @@ kubectl exec -n supabase supabase-postgres-0 -- pg_isready -U postgres
 ```
 
 **Success:** Service exists with port 5432, pod Ready, `pg_isready`
-reports accepting connections. **If not:** stop — §0.1. Do not proceed to
+reports accepting connections. **If not:** stop and fix §2.1 first. Do not proceed to
 the *arr run hoping it resolves; it will fail at Seerr/Jellystat start
 after the rest of the stack has already deployed.
 
@@ -407,19 +406,30 @@ environment first**, then `<projectRoot>/.env.production`, then
   Helm call for that step. But (a) a **dry-run does not validate
   secrets** — `provisionSecrets` simulates and returns before the
   missing-variable check, so a green dry-run proves nothing about
-  secrets; and (b) if `kubectl apply` of the Secret itself fails, the
+  secrets (exception: `${AUTHELIA_DOMAIN}` set-value interpolation
+  *does* run in dry-run and fails closed); and (b) if `kubectl apply` of the Secret itself fails, the
   runner logs `[KEYS] Notice: Secret sync encountered: …` and continues
   — always confirm the `[KEYS] Secret "…" synchronized` line in the run
   log for each secret.
 
 ### Variables required
 
-Supabase blueprint (`blueprint-nextjs-supabase`, into Secret
-`supabase-secrets` in `nextjs-supabase`):
+Standalone Supabase blueprint (`blueprint-supabase`, into Secret
+`supabase-secrets` in `supabase`; the same list applies to
+`blueprint-nextjs-supabase` in `nextjs-supabase` — shared step helper):
 `THIS_SUPA_SECRET`, `THIS_SUPA_ANON_KEY`, `THIS_SUPA_SERVICEKEY`,
 `THIS_SUPA_DB_PASSWORD`, `THIS_SUPA_DB_DATABASE`,
 `THIS_SUPA_SMTP_USERNAME`, `THIS_SUPA_SMTP_PASSWORD`,
-`THIS_SUPA_DASHBOARD_USERNAME`, `THIS_SUPA_DASHBOARD_PASSWORD`.
+`THIS_SUPA_DASHBOARD_USERNAME`, `THIS_SUPA_DASHBOARD_PASSWORD`,
+`THIS_SUPA_ANALYTICS_PUBLIC_TOKEN`, `THIS_SUPA_ANALYTICS_PRIVATE_TOKEN`,
+`THIS_SUPA_S3_KEY_ID`, `THIS_SUPA_S3_ACCESS_KEY`,
+`THIS_SUPA_REALTIME_SECRET_KEY_BASE`, `THIS_SUPA_REALTIME_DB_ENC_KEY`,
+`THIS_SUPA_META_CRYPTO_KEY`, `THIS_SUPA_MINIO_USER`,
+`THIS_SUPA_MINIO_PASSWORD`, `THIS_SUPA_DASHBOARD_OPENAI_API_KEY`
+(the last is only Studio's `OPENAI_API_KEY` env — supply a real key
+only if using Studio AI features; any non-empty operator value keeps
+the pod starting without the chart demo key). No chart demo secret
+renders: every secret section points at `supabase-secrets`.
 (Note: `src/default.env` auto-generates several `THIS_SUPA_*` values for
 the shell/Argo paths, but the waffle runner does **not** read
 `src/default.env` — unset here means abort, not auto-generate.)
@@ -437,6 +447,9 @@ contents → `recyclarr-secrets`, mounted at `/config/recyclarr.yml`).
 
 Authelia (`blueprint-authelia`, Secrets `authelia-secrets` +
 `authelia-users` in namespace `authelia`):
+`AUTHELIA_DOMAIN` (real parent domain for the cookie/portal/access
+rules/OIDC redirect — non-secret, interpolated fail-closed including
+in dry-run; `example.com` is rejected, §0.2),
 `AUTHELIA_POSTGRES_PASSWORD` (must match §2.3),
 `AUTHELIA_SESSION_ENCRYPTION_KEY`, `AUTHELIA_STORAGE_ENCRYPTION_KEY`,
 `AUTHELIA_OIDC_HMAC_SECRET`, `AUTHELIA_RESET_PASSWORD_JWT_SECRET`
@@ -522,7 +535,7 @@ uninstall already-deployed releases (see §8).
    stage-array order. `rollbackOnFailure: true` halts the pipeline on a
    failed stage — it does not roll back Helm releases.
 5. Probes §7.1–§7.3 and §7.5 before exposing anything.
-6. Authelia last (§6), only after the §0.2 domain gate is resolved,
+6. Authelia last (§6), with `AUTHELIA_DOMAIN` set (§0.2),
    then probes §7.4.
 
 **Success looks like:** run `completed`, 11/11 steps;
@@ -546,7 +559,7 @@ blueprint; Helm `upgrade --install` makes re-runs converge, and
 
 ## 6. Step 5 — Authelia (optional, after *arr)
 
-Prerequisites: §0.2 domain values fixed in the blueprint, `authelia`
+Prerequisites: `AUTHELIA_DOMAIN` set to the real parent domain (§0.2), `authelia`
 database + role created (§2.3), all `AUTHELIA_*` vars in Studio's
 environment (§4), ingress-nginx present (blueprint preflight requires
 controller `nginx`), DNS/TLS for the portal host. Then run
@@ -680,7 +693,7 @@ database in Supabase Postgres is being used. Confirm tables exist:
 `kubectl exec -n supabase supabase-postgres-0 -- psql -U postgres -d seerr -c '\dt'`.
 **If it fails:** wizard never loads → `kubectl logs -n arr-stack deploy/seerr`
 for Postgres connection errors (wrong `THIS_SUPA_DB_*`, missing `seerr`
-database, or the §0.1 Service mismatch); setup resets after restart →
+database, or Supabase not yet deployed per §2.1); setup resets after restart →
 Seerr is not reaching Postgres and fell back or failed to persist —
 do not expose it until persistence is proven. Jellyfin connection
 refused from Seerr → use the in-cluster Service DNS
@@ -695,11 +708,11 @@ external auth, so keep them port-forward-only until §7.4 passes.
 
 ### 7.4 Authelia login, AuthRequest, and OIDC
 
-Only meaningful after §0.2 is resolved (real domain). Three checks, in
+Requires `AUTHELIA_DOMAIN` set to the real domain (§0.2). Three checks, in
 order; stop at the first failure.
 
-1. **Portal login.** Open `https://auth.<your-domain>` (blueprint value:
-   `auth.example.com`), sign in as the first `admins` user, register
+1. **Portal login.** Open `https://auth.<AUTHELIA_DOMAIN>`, sign in as
+   the first `admins` user, register
    TOTP. **Success:** login completes and the session cookie persists
    across page loads. **Failure:** cookie not persisted / redirect loop
    → cookie domain vs. actual host mismatch (§0.2), or the
@@ -713,11 +726,11 @@ order; stop at the first failure.
    ```yaml
    nginx.ingress.kubernetes.io/auth-method: 'GET'
    nginx.ingress.kubernetes.io/auth-url: 'http://authelia.authelia.svc.cluster.local/api/authz/auth-request'
-   nginx.ingress.kubernetes.io/auth-signin: 'https://auth.example.com?rm=$request_method'
+   nginx.ingress.kubernetes.io/auth-signin: 'https://auth.<AUTHELIA_DOMAIN>?rm=$request_method'
    nginx.ingress.kubernetes.io/auth-response-headers: 'Remote-User,Remote-Name,Remote-Groups,Remote-Email'
    ```
 
-   (Replace `auth.example.com` with the real portal host. AuthRequest
+   (Substitute the real portal host for `<AUTHELIA_DOMAIN>`. AuthRequest
    is the ingress-nginx mechanism; ForwardAuth is for Traefik/Caddy and
    is also enabled in the blueprint but is not what nginx uses.)
    Quick endpoint sanity check from inside the cluster first:
@@ -746,12 +759,11 @@ order; stop at the first failure.
 3. **Jellyfin OIDC.** Requires the Jellyfin SSO plugin with provider
    named exactly `authelia`, issuer = portal URL, client_id `jellyfin`,
    secret matching `AUTHELIA_OIDC_CLIENT_JELLYFIN_SECRET`, redirect URI
-   `https://media.<your-domain>/sso/OID/redirect/authelia` (blueprint
-   value uses `media.example.com`), scopes `openid profile email
-   groups`. **Success:** Jellyfin login redirects to Authelia,
-   two-factor completes, returns to Jellyfin signed in.
-   **Failure:** redirect_uri mismatch → the blueprint's baked-in
-   `media.example.com` was not updated (§0.2); invalid client secret →
+   `https://media.<AUTHELIA_DOMAIN>/sso/OID/redirect/authelia`, scopes
+   `openid profile email groups`. **Success:** Jellyfin login redirects
+   to Authelia, two-factor completes, returns to Jellyfin signed in.
+   **Failure:** redirect_uri mismatch → Jellyfin's media host is not
+   `media.<AUTHELIA_DOMAIN>` (§0.2); invalid client secret →
    the `$plaintext$`/`$pbkdf2-sha512$` form in
    `AUTHELIA_OIDC_CLIENT_JELLYFIN_SECRET` vs. what Jellyfin sends.
    Note upstream `9p4/jellyfin-plugin-sso` was archived 2026-05-12; the
@@ -830,10 +842,11 @@ Everything below is asserted by code/comments or standard tool behavior,
 not by a live run. Update this list with evidence after the first
 deployment; do not delete entries without a probe result.
 
-1. Supabase naming/namespace mismatch (§0.1) — which deployment, if
-   any, provides `supabase-postgres` in namespace `supabase` on the
-   target cluster, and whether `THIS_SUPA_DB_USERNAME` can create
-   tables in `seerr`/`jellystat` without extra grants.
+1. Live `blueprint-supabase` deploy (§2.1): Service `supabase-postgres`
+   / pod `supabase-postgres-0` in namespace `supabase` are proven by
+   `helm template` render only, not a live cluster; and whether
+   `THIS_SUPA_DB_USERNAME` can create tables in `seerr`/`jellystat`
+   without extra grants.
 2. Live deploy of both *arr variants and Authelia; resolved chart
    versions for app-template / seerr-chart at run time (§0.3).
 3. Exact Deployment/Service/Pod naming for app-template and seerr-chart
@@ -845,8 +858,8 @@ deployment; do not delete entries without a probe result.
 6. Seerr first-run persistence and Jellyfin connection form (§7.3);
    Recyclarr in-cluster base-URL form (§7.5).
 7. Authelia cookie behavior on localhost+mkcert, AuthRequest flow,
-   Jellyfin OIDC flow and SSO plugin install (§7.4); `example.com`
-   values must be replaced before any of it can pass (§0.2).
+   Jellyfin OIDC flow and SSO plugin install (§7.4), with
+   `AUTHELIA_DOMAIN` set to a real domain (§0.2).
 8. Secrets reaching Studio in the operator's actual launch mode
    (host process vs. Docker Compose, §4).
 9. `openebs-hostpath` vs. `${THIS_NAMESPACE}-hostpath` StorageClass

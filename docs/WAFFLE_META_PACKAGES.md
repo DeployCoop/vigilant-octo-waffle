@@ -197,7 +197,7 @@ curl -X POST http://localhost:3000/api/waffle/sync \
 
 ## 4. Pre-Packaged Community Blueprints
 
-Vigilant Octo Waffle bundles 9 generic, open-source community blueprints ready to run out of the box:
+Vigilant Octo Waffle bundles 10 generic, open-source community blueprints ready to run out of the box:
 
 ### 1. NextJS Application + Supabase
 - **Stage 0**: OpenEBS Dynamic LocalPV provisioner.
@@ -246,11 +246,16 @@ Vigilant Octo Waffle bundles 9 generic, open-source community blueprints ready t
 
 ### 9. Authelia SSO / 2FA (standalone, optional)
 - **Stage 0**: Authelia 4.39.24 SSO / 2FA portal (official chart 0.11.23, vendored in `charts/authelia/`) as a single Deployment — one stage, one step by design. ForwardAuth / AuthRequest protection for the *arrs via ingress-nginx, plus an OIDC IdP for Jellyfin's SSO plugin.
-- Postgres storage on Supabase Postgres (database `authelia`, role `authelia`); file users with argon2id hashes (watched directory mount); filesystem notifier to `/config/notification.txt`; access control is deny-by-default with two-factor for `*.example.com`.
+- Postgres storage on Supabase Postgres (database `authelia`, role `authelia`); file users with argon2id hashes (watched directory mount); filesystem notifier to `/config/notification.txt`; access control is deny-by-default with two-factor for `*.<AUTHELIA_DOMAIN>`. `AUTHELIA_DOMAIN` (the real parent domain) must be set in the operator environment: the runner interpolates `${AUTHELIA_DOMAIN}` in the step's `set:` values (cookie domain, portal host, access-control rules, Jellyfin OIDC redirect) fail-closed — unset, `change_me`, or `example.com` aborts before any Helm call, including in dry-run. It is the only non-secret `${...}` allowed outside `keys:`; secrets still travel via `keys:` only.
 - All secrets via pipeline `keys:` literals (`${...}` env refs, fail-closed). The OIDC JWKS private key and the users file are multi-line: they MUST be exported in the operator's shell environment — the `.env` loader splits on newlines and silently truncates them.
 
+### 10. Standalone Supabase (the *arr/Authelia dependency)
+- **Stage 0**: OpenEBS Dynamic LocalPV provisioner (shared stage helper).
+- **Stage 1**: Full self-hosted Supabase (vendored chart `charts/supabase/`, chart 0.8.0, PostgreSQL 15 pin `15.1.0.147`) as release `supabase` in namespace `supabase`, built from the same shared step helper as entry 1 — identical image pins, persistence, probes, and fail-closed `keys:` secrets (`THIS_SUPA_*`, including minio user/password and the dashboard OpenAI key, so no chart demo secret renders). The one difference: `deployment.db.fullnameOverride: supabase-postgres`, so the DB Service is `supabase-postgres` and its pod `supabase-postgres-0` — exactly the `supabase-postgres.supabase.svc.cluster.local:5432` the *arr and Authelia blueprints hardcode. Entry 1 keeps its `nextjs-supabase` namespace and chart-derived `supabase-supabase-db` name unchanged.
+- Run this FIRST, then `CREATE DATABASE seerr` / `jellystat` / `authelia` (+ the authelia role), then the *arr blueprint, then Authelia. See `docs/ARR_STACK_RUNBOOK.md`.
+
 #### Limits shared by the new blueprints (do not soften these)
-- **Ordering is the operator's job.** The Supabase blueprint must run BEFORE the *arr blueprints and BEFORE Authelia: there is no cross-blueprint `dependsOn` in the schema and no preflight that asserts another blueprint ran. A wholly absent Supabase only fails at app start (`helm --wait`), not at preflight.
+- **Ordering is the operator's job.** The standalone Supabase blueprint (`blueprint-supabase`) must run BEFORE the *arr blueprints and BEFORE Authelia: there is no cross-blueprint `dependsOn` in the schema and no preflight that asserts another blueprint ran. A wholly absent Supabase only fails at app start (`helm --wait`), not at preflight.
 - **The operator must create the databases first.** Seerr and Jellystat create their own tables but never their database: `CREATE DATABASE seerr` / `CREATE DATABASE jellystat` in Supabase Postgres before running the *arr blueprints. Authelia likewise needs `CREATE DATABASE authelia` plus its role and grants (exact `psql` commands are in the Authelia blueprint description). Missing DB credentials fail closed via `keys:` before any Helm call; a missing database does not.
 - **Remote chart versions are pinned per step.** A step's `version:` (exact semver) is passed to Helm as `--version`; without it a bare OCI ref resolves to the highest semver tag (app-template unpinned already resolves to 5.4.0, not the pinned 5.3.0 — Helm rejects `:tag` in OCI refs, so `version:` is the pin). The *arr steps pin app-template 5.3.0 / seerr-chart 3.11.1, and every `set:` key was validated against those versions with `helm template`. Authelia and Supabase are vendored, so their chart versions are pinned by content and their steps carry no `version:` — re-vendor to upgrade.
 - **Authelia localhost cookie-domain behavior is unverified.** Whether Authelia session cookies work on the localhost-only + mkcert setup is unproven; live login, ForwardAuth, and OIDC flows are unverified until a live cluster run.
