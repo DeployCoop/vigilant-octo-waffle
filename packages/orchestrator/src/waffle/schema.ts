@@ -99,6 +99,16 @@ export interface WaffleStep {
   id: string;
   name: string;
   chart: string;
+  /**
+   * Exact chart version pin, passed to helm as `--version <version>`.
+   * Optional: when unset, helm resolves the chart's latest version (for a
+   * bare OCI ref, the highest semver tag). Exact semver only — see
+   * WAFFLE_CHART_VERSION_PATTERN. Meaningful for remote/OCI charts only:
+   * helm silently ignores `--version` for a local chart directory (even a
+   * mismatched one — verified with helm 3.16.4), so vendored local charts
+   * are pinned by their content and must omit it rather than fake a pin.
+   */
+  version?: string;
   releaseName?: string;
   namespace?: string;
   createNamespace?: boolean;
@@ -218,10 +228,28 @@ export const WaffleBuildsSchema = z.object({
   targets: z.array(WaffleBuildTargetSchema).optional().default([]),
 });
 
+/**
+ * Exact-semver chart version (optional `v` prefix, optional pre-release /
+ * build metadata). Deliberately NOT a semver range: the field exists to pin
+ * a chart (helm rejects `:tag` in OCI refs, and an unpinned OCI ref floats
+ * to the highest tag), so `^5.3.0`, `5.3`, `*` and `latest` are rejected
+ * instead of silently floating. The runner re-checks this pattern because
+ * programmatic pipelines (the built-in blueprints) bypass zod.
+ */
+export const WAFFLE_CHART_VERSION_PATTERN =
+  /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
 export const WaffleStepSchema = z.object({
   id: z.string().min(1, 'Step ID is required'),
   name: z.string().min(1, 'Step name is required'),
   chart: z.string().min(1, 'Chart reference is required'),
+  version: z
+    .string()
+    .regex(
+      WAFFLE_CHART_VERSION_PATTERN,
+      'Chart version must be an exact semver (e.g. "5.3.0"); ranges and "latest" are not accepted — quote it in YAML'
+    )
+    .optional(),
   releaseName: z.string().optional(),
   namespace: z.string().optional(),
   createNamespace: z.boolean().optional().default(true),
@@ -363,6 +391,13 @@ export function validateWafflePipeline(pipeline: WafflePipeline, baseDir?: strin
         warnings.push(`Step ID "${step.id}" in stage "${stage.id}" is used more than once in the pipeline`);
       }
       stepIds.add(step.id);
+
+      // Programmatic pipelines bypass zod, so re-check the version pin here.
+      if (step.version !== undefined && !WAFFLE_CHART_VERSION_PATTERN.test(step.version)) {
+        errors.push(
+          `Step "${step.id}": version "${step.version}" is not an exact semver chart version (e.g. "5.3.0")`
+        );
+      }
 
       // Verify chart directory existence if baseDir provided and chart is local path
       if (baseDir && step.chart.startsWith('.')) {

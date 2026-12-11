@@ -13,7 +13,13 @@ import { getChartsDirectory } from '../config.js';
 import { getWaffleExecutionEnv, errMessage } from './shared.js';
 import { killActiveChildren } from '../exec-argv.js';
 import { processManager, assertCommandSuccess } from '../executor.js';
-import { type WaffleSecretKey, type WaffleStep, type WafflePipeline, type WaffleBuildTarget } from './schema.js';
+import {
+  WAFFLE_CHART_VERSION_PATTERN,
+  type WaffleSecretKey,
+  type WaffleStep,
+  type WafflePipeline,
+  type WaffleBuildTarget,
+} from './schema.js';
 import { getWaffleRunHistory } from './registry.js';
 import {
   deriveSupabaseJwt as deriveSupabaseJwtImpl,
@@ -581,7 +587,19 @@ export class WaffleRunner extends EventEmitter {
         await this.provisionSecrets([stepSec], namespace, dryRun);
       }
 
-      log(`Preparing Helm deployment: release="${releaseName}", namespace="${namespace}", chart="${step.chart}"`);
+      // Chart version pin: programmatic pipelines bypass zod, so re-check
+      // the exact-semver pattern before the value reaches helm argv. An
+      // invalid pin fails the step instead of floating to latest.
+      if (step.version !== undefined && !WAFFLE_CHART_VERSION_PATTERN.test(step.version)) {
+        throw new Error(
+          `Step "${step.id}": version "${step.version}" is not an exact semver chart version (e.g. "5.3.0")`
+        );
+      }
+
+      log(
+        `Preparing Helm deployment: release="${releaseName}", namespace="${namespace}", chart="${step.chart}"` +
+          (step.version ? `, version="${step.version}"` : '')
+      );
 
       // Construct Helm flags
       const helmArgs = [
@@ -592,6 +610,12 @@ export class WaffleRunner extends EventEmitter {
         '--namespace',
         namespace,
       ];
+
+      // Pin the chart version when set; unset keeps helm's default
+      // resolution (latest / highest semver tag for a bare OCI ref).
+      if (step.version) {
+        helmArgs.push('--version', step.version);
+      }
 
       if (step.createNamespace || isOpenEbsStep) {
         helmArgs.push('--create-namespace');

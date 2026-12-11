@@ -134,6 +134,57 @@ stages: []
     );
   });
 
+  it('accepts an exact-semver step version and rejects ranges/tags', () => {
+    const yamlWithVersion = (version: string) => `
+apiVersion: waffle.dev/v1
+kind: WafflePipeline
+metadata:
+  name: version-pin-test
+stages:
+  - id: 00-apps
+    name: "Apps"
+    steps:
+      - id: sonarr
+        name: "Sonarr"
+        chart: oci://ghcr.io/bjw-s-labs/helm/app-template
+        version: ${version}
+`;
+    assert.equal(parseWaffleYaml(yamlWithVersion('"5.3.0"')).stages[0].steps[0].version, '5.3.0');
+    assert.equal(parseWaffleYaml(yamlWithVersion('"v1.16.3"')).stages[0].steps[0].version, 'v1.16.3');
+    // No version = unset (helm resolves latest), not a default pin.
+    const unpinned = parseWaffleYaml(sampleValidYaml);
+    assert.equal(unpinned.stages[0].steps[0].version, undefined);
+    // Ranges, partial versions, floating tags and flag-shaped values are
+    // rejected: the field is a pin, and an unquoted YAML float is not one.
+    for (const bad of ['"^5.3.0"', '"5.3"', '5.3', '"latest"', '"*"', '"--post-renderer"', '""']) {
+      assert.throws(() => parseWaffleYaml(yamlWithVersion(bad)), /version/, `version ${bad} must be rejected`);
+    }
+  });
+
+  it('fails a step whose programmatic version is not exact semver', async () => {
+    // Built-in blueprints bypass zod, so the runner re-checks the pattern
+    // before the value reaches helm argv — even in dry-run.
+    const runner = new WaffleRunner(process.cwd());
+    const runResult = await runner.executePipeline({
+      sourceId: 'version-pin-invalid-test',
+      pipeline: {
+        metadata: { name: 'version-pin-invalid' },
+        settings: { rollbackOnFailure: false },
+        stages: [
+          {
+            id: '00-apps',
+            name: 'Apps',
+            steps: [{ id: 'app', name: 'App', chart: 'oci://example.invalid/chart', version: 'latest' }],
+          },
+        ],
+      },
+      baseDir: process.cwd(),
+      dryRun: true,
+    });
+    assert.equal(runResult.status, 'failed');
+    assert.match(runResult.stages['00-apps'].steps.app.error ?? '', /not an exact semver/);
+  });
+
   it('validates stage dependencies and unique IDs', () => {
     const validPipeline = parseWaffleYaml(sampleValidYaml);
     const result = validateWafflePipeline(validPipeline);
@@ -386,6 +437,32 @@ stages: []
     }
   });
 
+  it('pins *arr chart versions and leaves vendored charts unversioned', () => {
+    for (const id of ['blueprint-arr-stack-nfs', 'blueprint-arr-stack-openebs-rwx']) {
+      const steps = allSteps(getBlueprintById(id)!);
+      const appTemplate = steps.filter(
+        (step) => step.chart === 'oci://ghcr.io/bjw-s-labs/helm/app-template'
+      );
+      // 9 app-template steps: prowlarr, qbittorrent, sonarr, radarr,
+      // lidarr, recyclarr, jellyfin, bazarr, jellystat.
+      assert.equal(appTemplate.length, 9, `${id} app-template step count`);
+      for (const step of appTemplate) {
+        assert.equal(step.version, '5.3.0', `${id} step "${step.id}" must pin app-template 5.3.0`);
+      }
+      const seerr = steps.filter((step) => step.chart === 'oci://ghcr.io/seerr-team/seerr/seerr-chart');
+      assert.equal(seerr.length, 1, `${id} seerr step count`);
+      assert.equal(seerr[0].version, '3.11.1', `${id} seerr must pin seerr-chart 3.11.1`);
+      // The local openebs chart is not version-pinned.
+      assert.equal(steps.find((step) => step.id === 'openebs')?.version, undefined);
+    }
+    // Vendored charts are pinned by content: no version: on their steps.
+    for (const id of ['blueprint-nextjs-supabase', 'blueprint-authelia']) {
+      for (const step of allSteps(getBlueprintById(id)!)) {
+        assert.equal(step.version, undefined, `${id} step "${step.id}" is vendored/local and must not carry version:`);
+      }
+    }
+  });
+
   it('dry-runs the *arr NFS blueprint via WaffleRunner', async () => {
     const runner = new WaffleRunner(process.cwd());
     const bp = getBlueprintById('blueprint-arr-stack-nfs')!;
@@ -401,6 +478,20 @@ stages: []
     assert.equal(runResult.totalSteps, 11);
     assert.equal(runResult.completedSteps, 11);
     assert.equal(runResult.failedSteps, 0);
+
+    // The runner emits the chart version pin as helm --version: 9
+    // app-template steps at 5.3.0, Seerr at 3.11.1, and no --version for
+    // the unpinned local openebs step.
+    const executing = Object.values(runResult.stages)
+      .flatMap((stage) => Object.values(stage.steps))
+      .flatMap((step) => step.logs)
+      .filter((line) => line.includes('Executing: helm'));
+    assert.equal(executing.length, 11);
+    assert.equal(executing.filter((line) => line.includes('--version 5.3.0')).length, 9);
+    assert.equal(executing.filter((line) => line.includes('--version 3.11.1')).length, 1);
+    const openebsLine = executing.find((line) => line.includes('[openebs]'));
+    assert.ok(openebsLine, 'openebs executing line present');
+    assert.ok(!openebsLine.includes('--version'), 'unpinned step must not emit --version');
   });
 
   it('dry-runs the *arr OpenEBS RWX blueprint via WaffleRunner', async () => {

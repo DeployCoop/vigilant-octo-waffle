@@ -876,13 +876,12 @@ export const BLUEPRINT_HOMELAB: WafflePipeline = {
  *   must be set in the operator environment: unset = hard failure, never a
  *   silent no-VPN / no-config deploy.
  *
- * CHART VERSIONS — intended: app-template 5.3.0, seerr-chart 3.11.1. The
- * runner cannot pass --version to helm and helm rejects :tag in OCI refs,
- * so a bare OCI ref resolves to the highest semver tag (app-template
- * already resolves to 5.4.0, not 5.3.0). Every `set:` key was validated
- * against the real 5.3.0 / 3.11.1 values schemas with `helm template`;
- * enforcing the versions at deploy time needs a runner `version` field or
- * vendored charts.
+ * CHART VERSIONS — pinned: app-template 5.3.0, seerr-chart 3.11.1. Each
+ * step carries `version:` and the runner passes it to helm as `--version`
+ * (helm rejects :tag in OCI refs, and a bare OCI ref would float to the
+ * highest semver tag — app-template already resolves to 5.4.0 unpinned).
+ * Every `set:` key was validated against the real 5.3.0 / 3.11.1 values
+ * schemas with `helm template`.
  *
  * vpn:none escape (manual): remove the gluetun container and the `keys:`
  * entry from the qbittorrent step. Authelia is a separate blueprint, not
@@ -898,7 +897,7 @@ export const BLUEPRINT_ARR_STACK_NFS: WafflePipeline = {
       `Full *arr media stack (Prowlarr, Sonarr, Radarr, Lidarr, Bazarr, qBittorrent+gluetun, Jellyfin, Seerr, Jellystat, Recyclarr) sharing one /data tree on the Axonwall NFS export (StorageClass ${ARR_NFS_STORAGE_CLASS}, claim ${ARR_DATA_CLAIM_NAME}). ` +
       'Requires the Supabase blueprint first (Seerr/Jellystat use Supabase Postgres at ' +
       `${ARR_SUPABASE_HOST}:${ARR_SUPABASE_PORT}; CREATE DATABASE seerr/jellystat first). ` +
-      `Intended charts: app-template ${ARR_APP_TEMPLATE_VERSION}, seerr-chart ${ARR_SEERR_CHART_VERSION} (see version caveat). ` +
+      `Pinned charts: app-template ${ARR_APP_TEMPLATE_VERSION}, seerr-chart ${ARR_SEERR_CHART_VERSION} (step version, passed to helm as --version). ` +
       'WG_CONF and RECYCLARR_YML must be set; unset = hard failure.',
     authors: [
       { name: 'Vigilant Octo Waffle Community' },
@@ -981,7 +980,7 @@ export const BLUEPRINT_ARR_STACK_OPENebs_RWX: WafflePipeline = {
       'PREREQUISITE: set THIS_OPENEBS_INSTALL_NFS=true and THIS_OPENEBS_NFS_DISK_SIZE >= 500Gi and provision the in-cluster NFS server (init/openebs-nfs) BEFORE running — stage 00 cannot provision it (no manifest-apply step in the schema). ' +
       'Requires the Supabase blueprint first (Seerr/Jellystat use Supabase Postgres at ' +
       `${ARR_SUPABASE_HOST}:${ARR_SUPABASE_PORT}; CREATE DATABASE seerr/jellystat first). ` +
-      `Intended charts: app-template ${ARR_APP_TEMPLATE_VERSION}, seerr-chart ${ARR_SEERR_CHART_VERSION} (see version caveat). ` +
+      `Pinned charts: app-template ${ARR_APP_TEMPLATE_VERSION}, seerr-chart ${ARR_SEERR_CHART_VERSION} (step version, passed to helm as --version). ` +
       'WG_CONF and RECYCLARR_YML must be set; unset = hard failure.',
     authors: [
       { name: 'Vigilant Octo Waffle Community' },
@@ -1017,10 +1016,11 @@ export const BLUEPRINT_ARR_STACK_OPENebs_RWX: WafflePipeline = {
  *
  * CHART PIN: the official OCI ref oci://ghcr.io/authelia/chartrepo/authelia exists
  * (verified 2026-12-10: helm pull --version 0.11.23 OK, digest
- * sha256:052e83b4a10ed50680e75843fddc81dbd36e06a07aefe0bd1a9f7ac2c3332cd1) but the
- * waffle runner passes no --version flag and helm 3.16.4 rejects the :tag form
- * (oci://...:0.11.23 -> "invalid_reference: invalid tag"), so an OCI ref would be
- * UNPINNED. The vendored copy is the pin; re-vendor to upgrade.
+ * sha256:052e83b4a10ed50680e75843fddc81dbd36e06a07aefe0bd1a9f7ac2c3332cd1).
+ * The vendored copy remains the pin (pinned by content, so the step carries
+ * no `version:`); re-vendor to upgrade. Switching to the OCI ref plus a
+ * step `version: 0.11.23` is possible now that the runner passes
+ * `--version`, but is a separate change.
  *
  * ORDERING: standalone optional blueprint — run AFTER the *arr waffle and AFTER the
  * Supabase blueprint. There is no dependsOn across blueprints, so ordering is the
