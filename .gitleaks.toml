@@ -64,3 +64,18 @@ description = "Generated upstream Kubeflow bundle (historical)"
 condition = "AND"
 paths = ['^init/kubeflow/kubeflow\.yaml$']
 rules = ["generic-api-key", "kubernetes-secret-yaml"]
+
+# Vendored Supabase chart (charts/supabase, byte-faithful from
+# supabase-community/supabase-kubernetes at the ArgoCD-pinned revision
+# c78acff): upstream demo/test/CI fixtures audited by hand on 2026-12-11
+# (PR #171 secrets scan: 31 findings, all in these four files). The values
+# are public upstream demo defaults — the published demo anon/service JWTs,
+# demo S3/realtime defaults, Helm test secret fixtures, and CI example
+# placeholders — not VOW credentials. Real secrets are supplied at deploy
+# time via the blueprint keys:/env mechanism and never committed. Editing
+# the vendored files would break byte-faithful parity with the ArgoCD app.
+[[allowlists]]
+description = "Vendored Supabase chart demo/test/CI fixtures"
+condition = "AND"
+paths = ['^charts/supabase/(ci/example\.yaml|scripts/upgrade-pg17\.sh|templates/test/secretrefs\.yaml|values\.yaml)$']
+rules = ["generic-api-key", "jwt", "jwt-base64", "kubernetes-secret-yaml"]
