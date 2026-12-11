@@ -27,6 +27,52 @@ export function deriveSupabaseJwt(envVar: string, loadEnvFiles: () => Record<str
 }
 
 /**
+ * Interpolates ${VAR} references in a NON-secret step value (a `set:`
+ * entry or the step `domain:`) from the operator environment, with the
+ * same fail-closed semantics as keys: literals: an unset/empty
+ * variable, a change_me placeholder, or the reserved example.com
+ * placeholder domain aborts instead of reaching helm. This exists for
+ * operator-specific config that cannot be baked into a blueprint —
+ * currently AUTHELIA_DOMAIN in blueprint-authelia (session-cookie
+ * domain, portal host, access-control rules, OIDC redirect). Secrets
+ * must still travel via keys: only; a ${...} in set:/domain: is for
+ * plain config, and the interpolated value lands in the helm argv and
+ * run log (redacted only if the set key looks sensitive).
+ *
+ * Unlike provisionSecrets, this runs in dry-run too: a dry-run that
+ * silently simulated example.com would prove nothing about the real
+ * domain (same rationale as the runner's exact-semver version check,
+ * which also fails in dry-run). Process env wins over .env files,
+ * matching provisionSecrets.
+ */
+export function interpolateEnvRefs(value: string, projectRoot: string, context: string): string {
+  if (!value.includes('${')) return value;
+  const missing = new Set<string>();
+  const result = value.replace(/\$\{([a-zA-Z0-9_]+)\}/g, (_m, envVar: string) => {
+    const fromEnv = process.env[envVar] ?? loadProjectEnvFiles(projectRoot)[envVar];
+    if (fromEnv !== undefined && fromEnv !== '') return fromEnv;
+    missing.add(envVar);
+    return '';
+  });
+  if (missing.size > 0) {
+    throw new Error(
+      `${context} requires unset environment variable(s): ${[...missing].sort().join(', ')}. ` +
+        `Export them before running the pipeline (interpolation is fail-closed; there is no default).`
+    );
+  }
+  if (/change_?me/i.test(result)) {
+    throw new Error(`${context} still contains a "change_me" placeholder after interpolation; refusing to apply.`);
+  }
+  if (/(^|[./@])example\.com(?=$|[./:?#])/.test(result)) {
+    throw new Error(
+      `${context} resolves to the reserved placeholder domain example.com; ` +
+        `set the real domain in the operator environment instead.`
+    );
+  }
+  return result;
+}
+
+/**
  * Provision Kubernetes Secrets defined in pipeline.keys or step.keys
  */
 export async function provisionSecrets(

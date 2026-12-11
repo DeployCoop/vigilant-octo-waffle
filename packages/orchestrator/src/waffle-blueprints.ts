@@ -1,4 +1,4 @@
-import type { WafflePipeline } from './waffle.js';
+import type { WafflePipeline, WaffleStage, WaffleStep } from './waffle.js';
 import {
   ARR_APP_TEMPLATE_VERSION,
   ARR_DATA_CLAIM_NAME,
@@ -10,6 +10,219 @@ import {
   ARR_SUPABASE_PORT,
   buildArrStackStages,
 } from './waffle/arr-stack.js';
+
+/**
+ * Shared OpenEBS stage (slice F): every blueprint that needs the
+ * openebs-hostpath StorageClass starts with this exact stage; the
+ * Supabase blueprints share it via this helper instead of copy-pasting.
+ */
+function buildOpenEbsStage(): WaffleStage {
+  return {
+    id: '00-storage-foundation',
+    name: 'Distributed Storage Fabric',
+    description: 'Deploy OpenEBS Dynamic LocalPV engine for fast NVMe/SSD volume claims.',
+    mode: 'series',
+    steps: [
+      {
+        id: 'openebs',
+        name: 'OpenEBS LocalPV Provisioner',
+        chart: 'openebs',
+        releaseName: 'openebs',
+        namespace: 'openebs',
+        createNamespace: true,
+        wait: true,
+        timeout: '5m',
+        healthCheck: {
+          type: 'storageClass',
+          name: 'openebs-hostpath',
+          timeout: '3m',
+          expectedStatus: 200,
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * Shared Supabase step (slice F): BLUEPRINT_NEXTJS_SUPABASE and the
+ * standalone BLUEPRINT_SUPABASE deploy the SAME vendored chart with the
+ * SAME image pins, persistence, probes and fail-closed keys: secrets —
+ * the only differences are the namespace and, for the standalone
+ * blueprint, deployment.db.fullnameOverride. Keeping one construction
+ * site means a secret wired for one blueprint can never be missing
+ * from the other.
+ */
+function buildSupabaseStep(options: {
+  namespace: string;
+  dbFullnameOverride?: string;
+}): WaffleStep {
+  const { namespace, dbFullnameOverride } = options;
+  return {
+    id: 'supabase',
+    name: 'Supabase PostgreSQL & Auth',
+    chart: 'supabase',
+    releaseName: 'supabase',
+    namespace,
+    createNamespace: true,
+    wait: true,
+    timeout: '8m',
+    // Secrets are provisioned from the operator's environment via
+    // keys.literals (${THIS_SUPA_*} interpolation is fail-closed:
+    // an unset variable or a change_me placeholder aborts the run).
+    // They land in one Secret; each chart section points at it via
+    // secretRef with secretRefKey remapping, because one Secret
+    // cannot hold the same key name (e.g. "password") with different
+    // values per section. Never put secret values in set: or values:.
+    keys: {
+      name: 'supabase-secrets',
+      namespace,
+      literals: {
+        jwtSecret: '${THIS_SUPA_SECRET}',
+        jwtAnonKey: '${THIS_SUPA_ANON_KEY}',
+        jwtServiceKey: '${THIS_SUPA_SERVICEKEY}',
+        dbPassword: '${THIS_SUPA_DB_PASSWORD}',
+        dbDatabase: '${THIS_SUPA_DB_DATABASE}',
+        smtpUsername: '${THIS_SUPA_SMTP_USERNAME}',
+        smtpPassword: '${THIS_SUPA_SMTP_PASSWORD}',
+        dashboardUsername: '${THIS_SUPA_DASHBOARD_USERNAME}',
+        dashboardPassword: '${THIS_SUPA_DASHBOARD_PASSWORD}',
+        analyticsPublicToken: '${THIS_SUPA_ANALYTICS_PUBLIC_TOKEN}',
+        analyticsPrivateToken: '${THIS_SUPA_ANALYTICS_PRIVATE_TOKEN}',
+        s3KeyId: '${THIS_SUPA_S3_KEY_ID}',
+        s3AccessKey: '${THIS_SUPA_S3_ACCESS_KEY}',
+        realtimeSecretKeyBase: '${THIS_SUPA_REALTIME_SECRET_KEY_BASE}',
+        realtimeDbEncKey: '${THIS_SUPA_REALTIME_DB_ENC_KEY}',
+        metaCryptoKey: '${THIS_SUPA_META_CRYPTO_KEY}',
+        minioUser: '${THIS_SUPA_MINIO_USER}',
+        minioPassword: '${THIS_SUPA_MINIO_PASSWORD}',
+        dashboardOpenAiApiKey: '${THIS_SUPA_DASHBOARD_OPENAI_API_KEY}',
+      },
+    },
+    // Values ONLY via set: (the runner never reads values:).
+    // Image pins are carried from argo/supabase/argocd.yaml and
+    // remapped onto the current chart schema (image.<component>.tag;
+    // the old per-component <component>.image.tag paths no longer
+    // exist and Helm silently ignores them). The db pin holds
+    // PostgreSQL 15; the vendored chart default is PG17
+    // (17.6.1.136) — adopting PG17 is a separate decision.
+    set: {
+      // Standalone blueprint only: pin the DB StatefulSet/Service name
+      // to supabase-postgres (see BLUEPRINT_SUPABASE). The Next.js
+      // blueprint passes no override and keeps the chart-derived
+      // supabase-supabase-db name it has always had.
+      ...(dbFullnameOverride
+        ? { 'deployment.db.fullnameOverride': dbFullnameOverride }
+        : {}),
+      'image.db.tag': '15.1.0.147',
+      'image.auth.tag': 'v2.143.0',
+      'image.rest.tag': 'v12.0.1',
+      'image.realtime.tag': 'v2.27.5',
+      'image.meta.tag': 'v0.80.0',
+      'image.storage.tag': 'v0.46.4',
+      'image.imgproxy.tag': 'v3.8.0',
+      'image.kong.tag': '2.8.1',
+      'image.analytics.tag': '1.4.0',
+      'image.vector.tag': '0.34.0-alpine',
+      'image.functions.tag': 'v1.41.2',
+      'image.studio.tag': '20240326-5e5586d',
+      // Analytics and vector are disabled by default in the current
+      // chart; the VOW ArgoCD values configure them as running, so
+      // enable them to preserve that shape.
+      'deployment.analytics.enabled': 'true',
+      'deployment.vector.enabled': 'true',
+      // Persistence: 8Gi RWO on OpenEBS hostpath for the stateful
+      // stores (db per the slice spec; storage/imgproxy per the VOW
+      // ArgoCD values). Every other persistence volume gets the same
+      // storage class so no PVC pends on a missing default class.
+      'persistence.db.enabled': 'true',
+      'persistence.db.storageClassName': 'openebs-hostpath',
+      'persistence.db.size': '8Gi',
+      'persistence.storage.storageClassName': 'openebs-hostpath',
+      'persistence.storage.size': '8Gi',
+      'persistence.imgproxy.storageClassName': 'openebs-hostpath',
+      'persistence.imgproxy.size': '8Gi',
+      'persistence.functions.storageClassName': 'openebs-hostpath',
+      'persistence.minio.storageClassName': 'openebs-hostpath',
+      'persistence.snippets.storageClassName': 'openebs-hostpath',
+      'persistence.deno.storageClassName': 'openebs-hostpath',
+      'persistence.pgsodium.storageClassName': 'openebs-hostpath',
+      // Liveness probes carried from the VOW ArgoCD values, remapped
+      // to deployment.<component>.livenessProbe.
+      'deployment.db.livenessProbe.exec.command': '{pg_isready,-U,postgres}',
+      'deployment.db.livenessProbe.initialDelaySeconds': '3',
+      'deployment.studio.livenessProbe.httpGet.path': '/api/profile',
+      'deployment.studio.livenessProbe.httpGet.port': '3000',
+      'deployment.studio.livenessProbe.initialDelaySeconds': '3',
+      'deployment.realtime.livenessProbe.httpGet.path': '/',
+      'deployment.realtime.livenessProbe.httpGet.port': '4000',
+      'deployment.realtime.livenessProbe.initialDelaySeconds': '3',
+      'deployment.storage.livenessProbe.httpGet.path': '/status',
+      'deployment.storage.livenessProbe.httpGet.port': '5000',
+      'deployment.storage.livenessProbe.initialDelaySeconds': '3',
+      'deployment.imgproxy.livenessProbe.exec.command': '{imgproxy,health}',
+      'deployment.imgproxy.livenessProbe.initialDelaySeconds': '3',
+      'deployment.analytics.livenessProbe.httpGet.path': '/health',
+      'deployment.analytics.livenessProbe.httpGet.port': '4000',
+      'deployment.analytics.livenessProbe.initialDelaySeconds': '3',
+      'deployment.vector.livenessProbe.httpGet.path': '/health',
+      'deployment.vector.livenessProbe.httpGet.port': '9001',
+      'deployment.vector.livenessProbe.initialDelaySeconds': '3',
+      // Vector needs control-plane pod logs at /var/log/pods (VOW
+      // ArgoCD values); the chart default mounts are empty.
+      'deployment.vector.volumeMounts[0].name': 'pod-logs',
+      'deployment.vector.volumeMounts[0].mountPath': '/var/log/pods',
+      'deployment.vector.volumes[0].name': 'pod-logs',
+      'deployment.vector.volumes[0].hostPath.path': '/var/log/pods',
+      // Secret wiring: point each section at the keys-provisioned
+      // Secret (see keys above) with per-section key remapping.
+      'secret.jwt.secretRef': 'supabase-secrets',
+      'secret.jwt.secretRefKey.secret': 'jwtSecret',
+      'secret.jwt.secretRefKey.anonKey': 'jwtAnonKey',
+      'secret.jwt.secretRefKey.serviceKey': 'jwtServiceKey',
+      'secret.db.secretRef': 'supabase-secrets',
+      'secret.db.secretRefKey.password': 'dbPassword',
+      'secret.db.secretRefKey.database': 'dbDatabase',
+      'secret.smtp.secretRef': 'supabase-secrets',
+      'secret.smtp.secretRefKey.username': 'smtpUsername',
+      'secret.smtp.secretRefKey.password': 'smtpPassword',
+      'secret.dashboard.secretRef': 'supabase-secrets',
+      'secret.dashboard.secretRefKey.username': 'dashboardUsername',
+      'secret.dashboard.secretRefKey.password': 'dashboardPassword',
+      // Demo-default hardening: analytics/s3/realtime/meta must not
+      // render the vendored chart's published demo secrets, so they
+      // point at the same keys-provisioned Secret (fail-closed
+      // ${THIS_SUPA_*} interpolation above) instead of chart defaults.
+      'secret.analytics.secretRef': 'supabase-secrets',
+      'secret.analytics.secretRefKey.publicAccessToken': 'analyticsPublicToken',
+      'secret.analytics.secretRefKey.privateAccessToken': 'analyticsPrivateToken',
+      'secret.s3.secretRef': 'supabase-secrets',
+      'secret.s3.secretRefKey.keyId': 's3KeyId',
+      'secret.s3.secretRefKey.accessKey': 's3AccessKey',
+      'secret.realtime.secretRef': 'supabase-secrets',
+      'secret.realtime.secretRefKey.secretKeyBase': 'realtimeSecretKeyBase',
+      'secret.realtime.secretRefKey.dbEncKey': 'realtimeDbEncKey',
+      'secret.meta.secretRef': 'supabase-secrets',
+      'secret.meta.secretRefKey.cryptoKey': 'metaCryptoKey',
+      // Residual demo defaults (slice F): the minio Secret renders
+      // even though deployment.minio is disabled, and Studio reads
+      // OPENAI_API_KEY from the dashboard Secret via a non-optional
+      // secretKeyRef — so both must come from the keys Secret too,
+      // never the chart's published demo values. The OpenAI key is
+      // only consumed as Studio's OPENAI_API_KEY env: supply a real
+      // key to use Studio AI features; any non-empty operator value
+      // keeps the pod starting without the demo key.
+      'secret.minio.secretRef': 'supabase-secrets',
+      'secret.minio.secretRefKey.user': 'minioUser',
+      'secret.minio.secretRefKey.password': 'minioPassword',
+      'secret.dashboard.secretRefKey.openAiApiKey': 'dashboardOpenAiApiKey',
+    },
+    healthCheck: {
+      type: 'podReady',
+      timeout: '5m',
+      expectedStatus: 200,
+    },
+  };
+}
 
 /**
  * 1. NextJS Application + Supabase Blueprint
@@ -45,157 +258,14 @@ export const BLUEPRINT_NEXTJS_SUPABASE: WafflePipeline = {
     },
   },
   stages: [
-    {
-      id: '00-storage-foundation',
-      name: 'Distributed Storage Fabric',
-      description: 'Deploy OpenEBS Dynamic LocalPV engine for fast NVMe/SSD volume claims.',
-      mode: 'series',
-      steps: [
-        {
-          id: 'openebs',
-          name: 'OpenEBS LocalPV Provisioner',
-          chart: 'openebs',
-          releaseName: 'openebs',
-          namespace: 'openebs',
-          createNamespace: true,
-          wait: true,
-          timeout: '5m',
-          healthCheck: {
-            type: 'storageClass',
-            name: 'openebs-hostpath',
-            timeout: '3m',
-            expectedStatus: 200,
-          },
-        },
-      ],
-    },
+    buildOpenEbsStage(),
     {
       id: '10-data-backend',
       name: 'Data & Authentication Engine',
       description: 'Deploy self-hosted Supabase with PostgreSQL 15, pgvector, and Auth REST API.',
       mode: 'series',
       steps: [
-        {
-          id: 'supabase',
-          name: 'Supabase PostgreSQL & Auth',
-          chart: 'supabase',
-          releaseName: 'supabase',
-          namespace: 'nextjs-supabase',
-          createNamespace: true,
-          wait: true,
-          timeout: '8m',
-          // Secrets are provisioned from the operator's environment via
-          // keys.literals (${THIS_SUPA_*} interpolation is fail-closed:
-          // an unset variable or a change_me placeholder aborts the run).
-          // They land in one Secret; each chart section points at it via
-          // secretRef with secretRefKey remapping, because one Secret
-          // cannot hold the same key name (e.g. "password") with different
-          // values per section. Never put secret values in set: or values:.
-          keys: {
-            name: 'supabase-secrets',
-            namespace: 'nextjs-supabase',
-            literals: {
-              jwtSecret: '${THIS_SUPA_SECRET}',
-              jwtAnonKey: '${THIS_SUPA_ANON_KEY}',
-              jwtServiceKey: '${THIS_SUPA_SERVICEKEY}',
-              dbPassword: '${THIS_SUPA_DB_PASSWORD}',
-              dbDatabase: '${THIS_SUPA_DB_DATABASE}',
-              smtpUsername: '${THIS_SUPA_SMTP_USERNAME}',
-              smtpPassword: '${THIS_SUPA_SMTP_PASSWORD}',
-              dashboardUsername: '${THIS_SUPA_DASHBOARD_USERNAME}',
-              dashboardPassword: '${THIS_SUPA_DASHBOARD_PASSWORD}',
-            },
-          },
-          // Values ONLY via set: (the runner never reads values:).
-          // Image pins are carried from argo/supabase/argocd.yaml and
-          // remapped onto the current chart schema (image.<component>.tag;
-          // the old per-component <component>.image.tag paths no longer
-          // exist and Helm silently ignores them). The db pin holds
-          // PostgreSQL 15; the vendored chart default is PG17
-          // (17.6.1.136) — adopting PG17 is a separate decision.
-          set: {
-            'image.db.tag': '15.1.0.147',
-            'image.auth.tag': 'v2.143.0',
-            'image.rest.tag': 'v12.0.1',
-            'image.realtime.tag': 'v2.27.5',
-            'image.meta.tag': 'v0.80.0',
-            'image.storage.tag': 'v0.46.4',
-            'image.imgproxy.tag': 'v3.8.0',
-            'image.kong.tag': '2.8.1',
-            'image.analytics.tag': '1.4.0',
-            'image.vector.tag': '0.34.0-alpine',
-            'image.functions.tag': 'v1.41.2',
-            'image.studio.tag': '20240326-5e5586d',
-            // Analytics and vector are disabled by default in the current
-            // chart; the VOW ArgoCD values configure them as running, so
-            // enable them to preserve that shape.
-            'deployment.analytics.enabled': 'true',
-            'deployment.vector.enabled': 'true',
-            // Persistence: 8Gi RWO on OpenEBS hostpath for the stateful
-            // stores (db per the slice spec; storage/imgproxy per the VOW
-            // ArgoCD values). Every other persistence volume gets the same
-            // storage class so no PVC pends on a missing default class.
-            'persistence.db.enabled': 'true',
-            'persistence.db.storageClassName': 'openebs-hostpath',
-            'persistence.db.size': '8Gi',
-            'persistence.storage.storageClassName': 'openebs-hostpath',
-            'persistence.storage.size': '8Gi',
-            'persistence.imgproxy.storageClassName': 'openebs-hostpath',
-            'persistence.imgproxy.size': '8Gi',
-            'persistence.functions.storageClassName': 'openebs-hostpath',
-            'persistence.minio.storageClassName': 'openebs-hostpath',
-            'persistence.snippets.storageClassName': 'openebs-hostpath',
-            'persistence.deno.storageClassName': 'openebs-hostpath',
-            'persistence.pgsodium.storageClassName': 'openebs-hostpath',
-            // Liveness probes carried from the VOW ArgoCD values, remapped
-            // to deployment.<component>.livenessProbe.
-            'deployment.db.livenessProbe.exec.command': '{pg_isready,-U,postgres}',
-            'deployment.db.livenessProbe.initialDelaySeconds': '3',
-            'deployment.studio.livenessProbe.httpGet.path': '/api/profile',
-            'deployment.studio.livenessProbe.httpGet.port': '3000',
-            'deployment.studio.livenessProbe.initialDelaySeconds': '3',
-            'deployment.realtime.livenessProbe.httpGet.path': '/',
-            'deployment.realtime.livenessProbe.httpGet.port': '4000',
-            'deployment.realtime.livenessProbe.initialDelaySeconds': '3',
-            'deployment.storage.livenessProbe.httpGet.path': '/status',
-            'deployment.storage.livenessProbe.httpGet.port': '5000',
-            'deployment.storage.livenessProbe.initialDelaySeconds': '3',
-            'deployment.imgproxy.livenessProbe.exec.command': '{imgproxy,health}',
-            'deployment.imgproxy.livenessProbe.initialDelaySeconds': '3',
-            'deployment.analytics.livenessProbe.httpGet.path': '/health',
-            'deployment.analytics.livenessProbe.httpGet.port': '4000',
-            'deployment.analytics.livenessProbe.initialDelaySeconds': '3',
-            'deployment.vector.livenessProbe.httpGet.path': '/health',
-            'deployment.vector.livenessProbe.httpGet.port': '9001',
-            'deployment.vector.livenessProbe.initialDelaySeconds': '3',
-            // Vector needs control-plane pod logs at /var/log/pods (VOW
-            // ArgoCD values); the chart default mounts are empty.
-            'deployment.vector.volumeMounts[0].name': 'pod-logs',
-            'deployment.vector.volumeMounts[0].mountPath': '/var/log/pods',
-            'deployment.vector.volumes[0].name': 'pod-logs',
-            'deployment.vector.volumes[0].hostPath.path': '/var/log/pods',
-            // Secret wiring: point each section at the keys-provisioned
-            // Secret (see keys above) with per-section key remapping.
-            'secret.jwt.secretRef': 'supabase-secrets',
-            'secret.jwt.secretRefKey.secret': 'jwtSecret',
-            'secret.jwt.secretRefKey.anonKey': 'jwtAnonKey',
-            'secret.jwt.secretRefKey.serviceKey': 'jwtServiceKey',
-            'secret.db.secretRef': 'supabase-secrets',
-            'secret.db.secretRefKey.password': 'dbPassword',
-            'secret.db.secretRefKey.database': 'dbDatabase',
-            'secret.smtp.secretRef': 'supabase-secrets',
-            'secret.smtp.secretRefKey.username': 'smtpUsername',
-            'secret.smtp.secretRefKey.password': 'smtpPassword',
-            'secret.dashboard.secretRef': 'supabase-secrets',
-            'secret.dashboard.secretRefKey.username': 'dashboardUsername',
-            'secret.dashboard.secretRefKey.password': 'dashboardPassword',
-          },
-          healthCheck: {
-            type: 'podReady',
-            timeout: '5m',
-            expectedStatus: 200,
-          },
-        },
+        buildSupabaseStep({ namespace: 'nextjs-supabase' }),
       ],
     },
     {
@@ -858,8 +928,10 @@ export const BLUEPRINT_HOMELAB: WafflePipeline = {
  * waffle/arr-stack.ts (slice C reuses it for the OpenEBS RWX variant).
  *
  * PREREQUISITES — the blueprint fails closed on these, but NOT all at preflight:
- * - Supabase blueprint FIRST. Seerr and Jellystat connect to Supabase
- *   Postgres at supabase-postgres.supabase.svc.cluster.local:5432, and the
+ * - Standalone Supabase blueprint FIRST (blueprint-supabase: release
+ *   supabase in namespace supabase, DB Service supabase-postgres via
+ *   deployment.db.fullnameOverride). Seerr and Jellystat connect to
+ *   Supabase Postgres at supabase-postgres.supabase.svc.cluster.local:5432, and the
  *   operator must CREATE DATABASE seerr / CREATE DATABASE jellystat there
  *   before running this blueprint (both apps create tables, never the DB).
  *   Missing DB credentials (THIS_SUPA_DB_USERNAME / THIS_SUPA_DB_PASSWORD /
@@ -876,13 +948,12 @@ export const BLUEPRINT_HOMELAB: WafflePipeline = {
  *   must be set in the operator environment: unset = hard failure, never a
  *   silent no-VPN / no-config deploy.
  *
- * CHART VERSIONS — intended: app-template 5.3.0, seerr-chart 3.11.1. The
- * runner cannot pass --version to helm and helm rejects :tag in OCI refs,
- * so a bare OCI ref resolves to the highest semver tag (app-template
- * already resolves to 5.4.0, not 5.3.0). Every `set:` key was validated
- * against the real 5.3.0 / 3.11.1 values schemas with `helm template`;
- * enforcing the versions at deploy time needs a runner `version` field or
- * vendored charts.
+ * CHART VERSIONS — pinned: app-template 5.3.0, seerr-chart 3.11.1. Each
+ * step carries `version:` and the runner passes it to helm as `--version`
+ * (helm rejects :tag in OCI refs, and a bare OCI ref would float to the
+ * highest semver tag — app-template already resolves to 5.4.0 unpinned).
+ * Every `set:` key was validated against the real 5.3.0 / 3.11.1 values
+ * schemas with `helm template`.
  *
  * vpn:none escape (manual): remove the gluetun container and the `keys:`
  * entry from the qbittorrent step. Authelia is a separate blueprint, not
@@ -896,9 +967,9 @@ export const BLUEPRINT_ARR_STACK_NFS: WafflePipeline = {
     version: '1.0.0',
     description:
       `Full *arr media stack (Prowlarr, Sonarr, Radarr, Lidarr, Bazarr, qBittorrent+gluetun, Jellyfin, Seerr, Jellystat, Recyclarr) sharing one /data tree on the Axonwall NFS export (StorageClass ${ARR_NFS_STORAGE_CLASS}, claim ${ARR_DATA_CLAIM_NAME}). ` +
-      'Requires the Supabase blueprint first (Seerr/Jellystat use Supabase Postgres at ' +
+      'Requires the standalone Supabase blueprint (blueprint-supabase) first (Seerr/Jellystat use Supabase Postgres at ' +
       `${ARR_SUPABASE_HOST}:${ARR_SUPABASE_PORT}; CREATE DATABASE seerr/jellystat first). ` +
-      `Intended charts: app-template ${ARR_APP_TEMPLATE_VERSION}, seerr-chart ${ARR_SEERR_CHART_VERSION} (see version caveat). ` +
+      `Pinned charts: app-template ${ARR_APP_TEMPLATE_VERSION}, seerr-chart ${ARR_SEERR_CHART_VERSION} (step version, passed to helm as --version). ` +
       'WG_CONF and RECYCLARR_YML must be set; unset = hard failure.',
     authors: [
       { name: 'Vigilant Octo Waffle Community' },
@@ -966,7 +1037,8 @@ export const BLUEPRINT_ARR_STACK_NFS: WafflePipeline = {
  *   /data PVC stays Pending and the run fails at helm --wait, not at
  *   preflight — verify with `kubectl get deploy -n nfs-server` and
  *   `kubectl get sc nfs-csi` before running.
- * - Supabase blueprint FIRST, CREATE DATABASE seerr/jellystat, WG_CONF and
+ * - Standalone Supabase blueprint (blueprint-supabase) FIRST, CREATE
+ *   DATABASE seerr/jellystat, WG_CONF and
  *   RECYCLARR_YML set — same as slice B (see its comment above). Chart
  *   versions, vpn:none escape and Authelia notes also carry over unchanged.
  */
@@ -979,9 +1051,9 @@ export const BLUEPRINT_ARR_STACK_OPENebs_RWX: WafflePipeline = {
     description:
       `Full *arr media stack (Prowlarr, Sonarr, Radarr, Lidarr, Bazarr, qBittorrent+gluetun, Jellyfin, Seerr, Jellystat, Recyclarr) sharing one /data tree on the in-cluster NFS server via StorageClass ${ARR_OPENEBs_RWX_STORAGE_CLASS} (claim ${ARR_DATA_CLAIM_NAME}). ` +
       'PREREQUISITE: set THIS_OPENEBS_INSTALL_NFS=true and THIS_OPENEBS_NFS_DISK_SIZE >= 500Gi and provision the in-cluster NFS server (init/openebs-nfs) BEFORE running — stage 00 cannot provision it (no manifest-apply step in the schema). ' +
-      'Requires the Supabase blueprint first (Seerr/Jellystat use Supabase Postgres at ' +
+      'Requires the standalone Supabase blueprint (blueprint-supabase) first (Seerr/Jellystat use Supabase Postgres at ' +
       `${ARR_SUPABASE_HOST}:${ARR_SUPABASE_PORT}; CREATE DATABASE seerr/jellystat first). ` +
-      `Intended charts: app-template ${ARR_APP_TEMPLATE_VERSION}, seerr-chart ${ARR_SEERR_CHART_VERSION} (see version caveat). ` +
+      `Pinned charts: app-template ${ARR_APP_TEMPLATE_VERSION}, seerr-chart ${ARR_SEERR_CHART_VERSION} (step version, passed to helm as --version). ` +
       'WG_CONF and RECYCLARR_YML must be set; unset = hard failure.',
     authors: [
       { name: 'Vigilant Octo Waffle Community' },
@@ -1017,16 +1089,19 @@ export const BLUEPRINT_ARR_STACK_OPENebs_RWX: WafflePipeline = {
  *
  * CHART PIN: the official OCI ref oci://ghcr.io/authelia/chartrepo/authelia exists
  * (verified 2026-12-10: helm pull --version 0.11.23 OK, digest
- * sha256:052e83b4a10ed50680e75843fddc81dbd36e06a07aefe0bd1a9f7ac2c3332cd1) but the
- * waffle runner passes no --version flag and helm 3.16.4 rejects the :tag form
- * (oci://...:0.11.23 -> "invalid_reference: invalid tag"), so an OCI ref would be
- * UNPINNED. The vendored copy is the pin; re-vendor to upgrade.
+ * sha256:052e83b4a10ed50680e75843fddc81dbd36e06a07aefe0bd1a9f7ac2c3332cd1).
+ * The vendored copy remains the pin (pinned by content, so the step carries
+ * no `version:`); re-vendor to upgrade. Switching to the OCI ref plus a
+ * step `version: 0.11.23` is possible now that the runner passes
+ * `--version`, but is a separate change.
  *
  * ORDERING: standalone optional blueprint — run AFTER the *arr waffle and AFTER the
- * Supabase blueprint. There is no dependsOn across blueprints, so ordering is the
- * operator's job; this blueprint does NOT create the Supabase database.
+ * standalone Supabase blueprint (blueprint-supabase, namespace supabase, DB
+ * Service supabase-postgres). There is no dependsOn across blueprints, so
+ * ordering is the operator's job; this blueprint does NOT create the
+ * Supabase database.
  *
- * PREREQUISITE (operator, before running): the Supabase blueprint must already be
+ * PREREQUISITE (operator, before running): blueprint-supabase must already be
  * deployed, and the operator must create the database + role on Supabase Postgres.
  * The repo has NO per-app-DB mechanism for Supabase: src/supabase.sh only runs
  * GoTrue compat migrations, and src/mkdb.sh targets the repo's own per-app postgres
@@ -1063,7 +1138,7 @@ export const BLUEPRINT_ARR_STACK_OPENebs_RWX: WafflePipeline = {
  *     values (a PEM or YAML file pasted into .env is silently truncated).
  *
  * BOOTSTRAP: after the first deploy, the first user signs in at
- * https://auth.example.com and registers TOTP in the portal (QR code; no email
+ * https://auth.<AUTHELIA_DOMAIN> and registers TOTP in the portal (QR code; no email
  * needed). The filesystem notifier covers the flows that need email (password
  * reset / identity validation) by writing them to /config/notification.txt in the
  * pod — read it with: kubectl exec -n authelia deploy/authelia -- cat
@@ -1073,31 +1148,34 @@ export const BLUEPRINT_ARR_STACK_OPENebs_RWX: WafflePipeline = {
  * INTEGRATION CONTRACT for the *arr blueprints (slice B/C owns those — this
  * blueprint does NOT edit them):
  *   - Authelia Service (ClusterIP, port 80 -> 9091): authelia.authelia.svc.cluster.local.
- *     Portal: https://auth.example.com (ingress class nginx; host derived from the
- *     session-cookie subdomain + domain). Replace example.com with the real parent
- *     domain in the session cookie, the access-control rules, the OIDC redirect URI
- *     and every *arr host — all protected apps MUST share the cookie's parent domain
- *     or the session cookie is never sent.
+ *     Portal: https://auth.<AUTHELIA_DOMAIN> (ingress class nginx; host derived
+ *     from the session-cookie subdomain + domain). AUTHELIA_DOMAIN (the real
+ *     parent domain, e.g. home.arpa) MUST be set in the operator environment:
+ *     the runner interpolates ${AUTHELIA_DOMAIN} in this step's set: values
+ *     fail-closed — unset, empty, change_me, or example.com aborts the run
+ *     before any helm call, including in dry-run. All protected apps MUST
+ *     share this parent domain or the session cookie is never sent.
  *   - ingress-nginx protection (official Authelia docs): nginx auth_request uses the
  *     AuthRequest endpoint, NOT ForwardAuth (ForwardAuth is for Traefik/Caddy).
  *     Apply these annotations to each protected *arr Ingress, NEVER to the Authelia
  *     Ingress itself:
  *       nginx.ingress.kubernetes.io/auth-method: 'GET'
  *       nginx.ingress.kubernetes.io/auth-url: 'http://authelia.authelia.svc.cluster.local/api/authz/auth-request'
- *       nginx.ingress.kubernetes.io/auth-signin: 'https://auth.example.com?rm=$request_method'
+ *       nginx.ingress.kubernetes.io/auth-signin: 'https://auth.<AUTHELIA_DOMAIN>?rm=$request_method'
  *       nginx.ingress.kubernetes.io/auth-response-headers: 'Remote-User,Remote-Name,Remote-Groups,Remote-Email'
  *     Both /api/authz/auth-request and /api/authz/forward-auth are enabled here.
- *   - Access control in this blueprint: default_policy deny; bypass auth.example.com;
- *     two_factor *.example.com. API-only / machine clients that cannot do a browser
+ *   - Access control in this blueprint: default_policy deny; bypass
+ *     auth.<AUTHELIA_DOMAIN>; two_factor *.<AUTHELIA_DOMAIN>. API-only / machine clients that cannot do a browser
  *     login must be exempted by the operator (one_factor/bypass rule or separate
  *     host) — out of scope here.
- *   - OIDC IdP for Jellyfin: issuer https://auth.example.com; client_id jellyfin;
- *     client_secret from AUTHELIA_OIDC_CLIENT_JELLYFIN_SECRET; redirect_uri
- *     https://media.example.com/sso/OID/redirect/authelia (the Jellyfin SSO plugin
- *     provider name must be exactly "authelia"); scopes openid profile email groups;
- *     token_endpoint_auth_method client_secret_post; authorization_policy two_factor.
- *     The Jellyfin side (SSO plugin install + provider named "authelia" + host
- *     media.example.com) is the *arr blueprint's job. Note: upstream
+ *   - OIDC IdP for Jellyfin: issuer https://auth.<AUTHELIA_DOMAIN>; client_id
+ *     jellyfin; client_secret from AUTHELIA_OIDC_CLIENT_JELLYFIN_SECRET;
+ *     redirect_uri https://media.<AUTHELIA_DOMAIN>/sso/OID/redirect/authelia
+ *     (the Jellyfin SSO plugin provider name must be exactly "authelia");
+ *     scopes openid profile email groups; token_endpoint_auth_method
+ *     client_secret_post; authorization_policy two_factor. The Jellyfin side
+ *     (SSO plugin install + provider named "authelia" + host
+ *     media.<AUTHELIA_DOMAIN>) is the *arr blueprint's job. Note: upstream
  *     9p4/jellyfin-plugin-sso was archived by its owner on 2026-05-12; this OIDC
  *     client works with the plugin or its forks.
  *
@@ -1125,7 +1203,7 @@ export const BLUEPRINT_AUTHELIA: WafflePipeline = {
   metadata: {
     name: 'blueprint-authelia',
     version: '1.0.0',
-    description: 'Optional standalone Authelia 4.39.24 SSO / 2FA portal (official chart 0.11.23, vendored in charts/authelia/): ForwardAuth/AuthRequest protection for the *arrs via ingress-nginx plus an OIDC IdP for Jellyfin. Runs AFTER the *arr waffle and AFTER the Supabase blueprint (no cross-blueprint dependsOn — ordering is the operator\'s job). Postgres storage on Supabase Postgres; file users with argon2 hashes; all secrets via keys:. UNVERIFIED: whether Authelia session cookies work on the localhost-only + mkcert setup — live login, ForwardAuth and OIDC flows are unproven until a live cluster run.',
+    description: 'Optional standalone Authelia 4.39.24 SSO / 2FA portal (official chart 0.11.23, vendored in charts/authelia/): ForwardAuth/AuthRequest protection for the *arrs via ingress-nginx plus an OIDC IdP for Jellyfin. Runs AFTER the *arr waffle and AFTER the Supabase blueprint (no cross-blueprint dependsOn — ordering is the operator\'s job). Postgres storage on Supabase Postgres; file users with argon2 hashes; all secrets via keys:; AUTHELIA_DOMAIN (real parent domain for the session cookie, portal host, access-control rules and Jellyfin OIDC redirect) must be set — interpolation is fail-closed, example.com is rejected. UNVERIFIED: whether Authelia session cookies work on the localhost-only + mkcert setup — live login, ForwardAuth and OIDC flows are unproven until a live cluster run.',
     authors: [
       { name: 'Vigilant Octo Waffle Community' },
     ],
@@ -1200,11 +1278,16 @@ export const BLUEPRINT_AUTHELIA: WafflePipeline = {
           set: {
             // Deployment, not the chart's DaemonSet default.
             'pod.kind': 'Deployment',
-            // Session cookie: portal at https://auth.example.com; the Ingress host
-            // is auto-derived from these cookies by the chart.
+            // Session cookie: portal at https://auth.<AUTHELIA_DOMAIN>; the
+            // Ingress host is auto-derived from these cookies by the chart.
+            // ${AUTHELIA_DOMAIN} is interpolated by the runner from the
+            // operator environment, fail-closed (unset / change_me /
+            // example.com aborts before any helm call — see
+            // waffle/secrets.ts interpolateEnvRefs). It is the ONLY
+            // non-secret ${...} allowed outside keys: in a blueprint.
             'configMap.session.cookies[0].subdomain': 'auth',
-            'configMap.session.cookies[0].domain': 'example.com',
-            'configMap.session.cookies[0].default_redirection_url': 'https://auth.example.com',
+            'configMap.session.cookies[0].domain': '${AUTHELIA_DOMAIN}',
+            'configMap.session.cookies[0].default_redirection_url': 'https://auth.${AUTHELIA_DOMAIN}',
             // File users (argon2id, Authelia's recommended parameters).
             'configMap.authentication_backend.file.enabled': true,
             'configMap.authentication_backend.file.path': '/config-users/users_database.yml',
@@ -1218,9 +1301,9 @@ export const BLUEPRINT_AUTHELIA: WafflePipeline = {
             'configMap.authentication_backend.file.password.argon2.salt_length': 16,
             // Access control: portal bypasses auth; everything else two-factor.
             'configMap.access_control.default_policy': 'deny',
-            'configMap.access_control.rules[0].domain': 'auth.example.com',
+            'configMap.access_control.rules[0].domain': 'auth.${AUTHELIA_DOMAIN}',
             'configMap.access_control.rules[0].policy': 'bypass',
-            'configMap.access_control.rules[1].domain': '*.example.com',
+            'configMap.access_control.rules[1].domain': '*.${AUTHELIA_DOMAIN}',
             'configMap.access_control.rules[1].policy': 'two_factor',
             // Postgres storage on Supabase (database + role are an operator
             // prerequisite — see blueprint description).
@@ -1246,7 +1329,7 @@ export const BLUEPRINT_AUTHELIA: WafflePipeline = {
             'configMap.identity_providers.oidc.clients[0].client_id': 'jellyfin',
             'configMap.identity_providers.oidc.clients[0].client_name': 'Jellyfin',
             'configMap.identity_providers.oidc.clients[0].client_secret.path': '/secrets/authelia-secrets/oidc.client.jellyfin.value',
-            'configMap.identity_providers.oidc.clients[0].redirect_uris[0]': 'https://media.example.com/sso/OID/redirect/authelia',
+            'configMap.identity_providers.oidc.clients[0].redirect_uris[0]': 'https://media.${AUTHELIA_DOMAIN}/sso/OID/redirect/authelia',
             'configMap.identity_providers.oidc.clients[0].scopes[0]': 'openid',
             'configMap.identity_providers.oidc.clients[0].scopes[1]': 'profile',
             'configMap.identity_providers.oidc.clients[0].scopes[2]': 'email',
@@ -1259,7 +1342,7 @@ export const BLUEPRINT_AUTHELIA: WafflePipeline = {
             // Authz endpoints: AuthRequest for ingress-nginx, ForwardAuth for Traefik/Caddy.
             'configMap.server.endpoints.automatic_authz_implementations[0]': 'AuthRequest',
             'configMap.server.endpoints.automatic_authz_implementations[1]': 'ForwardAuth',
-            // Ingress (nginx class; host auth.example.com auto-derived from the cookie).
+            // Ingress (nginx class; host auth.<AUTHELIA_DOMAIN> auto-derived from the cookie).
             'ingress.enabled': true,
             'ingress.className': 'nginx',
             // Mount the waffle-provisioned authelia-secrets Secret at /secrets/authelia-secrets.
@@ -1283,6 +1366,70 @@ export const BLUEPRINT_AUTHELIA: WafflePipeline = {
   ],
 };
 
+
+/**
+ * 10. Standalone Supabase Blueprint (slice F)
+ * Full self-hosted Supabase as its OWN blueprint — the deployment the
+ * *arr and Authelia blueprints consume. Release `supabase` in namespace
+ * `supabase`, with deployment.db.fullnameOverride: supabase-postgres so
+ * the DB Service is `supabase-postgres` and its pod is
+ * `supabase-postgres-0` — exactly the
+ * supabase-postgres.supabase.svc.cluster.local:5432 the *arr stack
+ * (ARR_SUPABASE_HOST) and Authelia hardcode. Without the override the
+ * chart would name it supabase-supabase-db (as in
+ * BLUEPRINT_NEXTJS_SUPABASE, which keeps that name and its
+ * nextjs-supabase namespace unchanged).
+ *
+ * ORDERING: run this FIRST, then CREATE DATABASE seerr / jellystat /
+ * authelia (+ the authelia role), then the *arr blueprint, then
+ * Authelia. There is no cross-blueprint dependsOn — ordering and the
+ * database creation are the operator's job (docs/ARR_STACK_RUNBOOK.md).
+ * All secrets come from the same fail-closed keys: wiring as the
+ * Next.js blueprint (shared buildSupabaseStep helper); the
+ * THIS_SUPA_* variables must be set or the run aborts naming them.
+ */
+export const BLUEPRINT_SUPABASE: WafflePipeline = {
+  apiVersion: 'waffle.dev/v1',
+  kind: 'WafflePipeline',
+  metadata: {
+    name: 'blueprint-supabase',
+    version: '1.0.0',
+    description: 'Standalone self-hosted Supabase (PostgreSQL 15 with pgvector, GoTrue Auth, PostgREST, Studio) on OpenEBS LocalPV, deployed as release supabase in namespace supabase with the DB Service pinned to supabase-postgres (pod supabase-postgres-0) so the *arr and Authelia blueprints can consume it at supabase-postgres.supabase.svc.cluster.local:5432. Run this BEFORE the *arr/Authelia blueprints and CREATE DATABASE seerr/jellystat/authelia first — there is no cross-blueprint dependsOn. All secrets via fail-closed keys: (THIS_SUPA_*).',
+    authors: [
+      { name: 'Vigilant Octo Waffle Community' },
+    ],
+    tags: ['supabase', 'postgres', 'openebs', 'database', 'auth'],
+  },
+  settings: {
+    defaultNamespace: 'supabase',
+    defaultStorageClass: 'openebs-hostpath',
+    defaultClusterIssuer: 'letsencrypt-prod',
+    globalTimeout: '15m',
+    rollbackOnFailure: true,
+  },
+  preflight: {
+    storage: {
+      requireStorageClass: 'openebs-hostpath',
+      autoInstallOpenEBS: true,
+    },
+    ingress: {
+      requireController: 'nginx',
+    },
+  },
+  stages: [
+    buildOpenEbsStage(),
+    {
+      id: '10-data-backend',
+      name: 'Data & Authentication Engine',
+      description: 'Deploy self-hosted Supabase with PostgreSQL 15, pgvector, and Auth REST API. DB Service supabase-postgres in namespace supabase (deployment.db.fullnameOverride) for the *arr/Authelia consumers.',
+      mode: 'series',
+      steps: [
+        buildSupabaseStep({ namespace: 'supabase', dbFullnameOverride: 'supabase-postgres' }),
+      ],
+    },
+  ],
+};
+
 /**
  * Built-in open-source blueprints catalog
  */
@@ -1296,6 +1443,7 @@ export const BUILTIN_BLUEPRINTS: WafflePipeline[] = [
   BLUEPRINT_ARR_STACK_NFS,
   BLUEPRINT_ARR_STACK_OPENebs_RWX,
   BLUEPRINT_AUTHELIA,
+  BLUEPRINT_SUPABASE,
 ];
 
 /**

@@ -13,6 +13,10 @@
  *   (`oci://ghcr.io/bjw-s-labs/helm/app-template`); Seerr runs on the
  *   official seerr-chart 3.11.1
  *   (`oci://ghcr.io/seerr-team/seerr/seerr-chart`, appVersion v3.5.2).
+ *   Both are PINNED via each step's `version:` field, which the runner
+ *   passes to helm as `--version <version>` — without it a bare OCI ref
+ *   floats to the highest semver tag (app-template already resolves to
+ *   5.4.0, not 5.3.0; helm rejects `:tag` in OCI refs).
  *   Every `set:` key below was rendered with `helm template --version` for
  *   the pinned chart version and inspected (image, env, Service port,
  *   PVC storageClass/accessMode, volumeMount assignment, CronJob schedule,
@@ -55,13 +59,6 @@
  *
  * Known gaps (NOT hidden — see the slice-B report):
  *
- * - The runner never passes `--version` to helm and helm rejects `:tag` in
- *   OCI refs, so the chart strings below cannot pin 5.3.0 / 3.11.1: a bare
- *   OCI ref resolves to the highest semver tag (verified: app-template
- *   already resolves to 5.4.0, not 5.3.0). The intended versions are
- *   recorded in ARR_APP_TEMPLATE_VERSION / ARR_SEERR_CHART_VERSION and in
- *   the blueprint description; enforcing them needs a runner `version`
- *   field or vendored charts.
  * - `preflight.storage` has a single `requireStorageClass` slot and the
  *   runner only acts on the `openebs` substring, so there is no preflight
  *   that asserts the NFS StorageClass or the Supabase dependency. The
@@ -69,9 +66,12 @@
  *   healthCheck, and missing Supabase DB credentials fail closed via
  *   `keys:`; a wholly absent Supabase still only fails at app start
  *   (helm --wait timeout), not at preflight.
- * - The `supabase-postgres` Service name is the StatefulSet naming
- *   convention (pod `supabase-postgres-0` is confirmed in src/supabase.sh);
- *   confirm with `kubectl get svc -n supabase` before the first run.
+ * - The `supabase-postgres` Service name is pinned by the standalone
+ *   Supabase blueprint (blueprint-supabase sets
+ *   deployment.db.fullnameOverride: supabase-postgres in namespace
+ *   supabase, so the pod is supabase-postgres-0); confirm with
+ *   `kubectl get svc -n supabase` before the first run anyway — a
+ *   pre-existing Supabase from another path may not match.
  * - Slice C (OpenEBS RWX) reuses the SAME `nfs-csi` class as slice B —
  *   the repo has no separate OpenEBS RWX StorageClass; the difference is
  *   backing (in-cluster nfs-server vs Axonwall export). The waffle schema
@@ -94,17 +94,17 @@ import type { WaffleStage, WaffleStep } from './schema.js';
 /** Namespace every *arr release lives in. */
 export const ARR_NAMESPACE = 'arr-stack';
 
-/** bjw-s app-template chart (OCI ref; see the version caveat above). */
+/** bjw-s app-template chart (OCI ref; pinned by ARR_APP_TEMPLATE_VERSION). */
 export const ARR_APP_TEMPLATE_CHART = 'oci://ghcr.io/bjw-s-labs/helm/app-template';
-/** Intended app-template version — validated, but NOT enforceable by the runner today. */
+/** Pinned app-template version — every app-template step carries it as `version:`. */
 export const ARR_APP_TEMPLATE_VERSION = '5.3.0';
 
-/** Official Seerr chart (OCI ref; see the version caveat above). */
+/** Official Seerr chart (OCI ref; pinned by ARR_SEERR_CHART_VERSION). */
 export const ARR_SEERR_CHART = 'oci://ghcr.io/seerr-team/seerr/seerr-chart';
-/** Intended seerr-chart version — validated, but NOT enforceable by the runner today. */
+/** Pinned seerr-chart version — the Seerr step carries it as `version:`. */
 export const ARR_SEERR_CHART_VERSION = '3.11.1';
 
-/** Supabase Postgres, deployed by the separate Supabase blueprint. */
+/** Supabase Postgres, deployed by the standalone Supabase blueprint (blueprint-supabase). */
 export const ARR_SUPABASE_HOST = 'supabase-postgres.supabase.svc.cluster.local';
 export const ARR_SUPABASE_PORT = 5432;
 
@@ -438,6 +438,7 @@ function prowlarrStep(
     id: 'prowlarr',
     name: 'Prowlarr Indexer',
     chart: ARR_APP_TEMPLATE_CHART,
+    version: ARR_APP_TEMPLATE_VERSION,
     releaseName: 'prowlarr',
     namespace: ns,
     createNamespace: true,
@@ -481,6 +482,7 @@ function qbittorrentStep(ns: string, configSc: string, tz: string, wgVar: string
     id: 'qbittorrent',
     name: 'qBittorrent + gluetun VPN',
     chart: ARR_APP_TEMPLATE_CHART,
+    version: ARR_APP_TEMPLATE_VERSION,
     releaseName: 'qbittorrent',
     namespace: ns,
     createNamespace: false,
@@ -543,6 +545,7 @@ function servarrStep(
     id,
     name: names[id],
     chart: ARR_APP_TEMPLATE_CHART,
+    version: ARR_APP_TEMPLATE_VERSION,
     releaseName: id,
     namespace: ns,
     createNamespace: false,
@@ -572,6 +575,7 @@ function bazarrStep(ns: string, configSc: string, tz: string): WaffleStep {
     id: 'bazarr',
     name: 'Bazarr Subtitles',
     chart: ARR_APP_TEMPLATE_CHART,
+    version: ARR_APP_TEMPLATE_VERSION,
     releaseName: 'bazarr',
     namespace: ns,
     createNamespace: false,
@@ -602,6 +606,7 @@ function jellyfinStep(ns: string, configSc: string, tz: string): WaffleStep {
     id: 'jellyfin',
     name: 'Jellyfin Media Server',
     chart: ARR_APP_TEMPLATE_CHART,
+    version: ARR_APP_TEMPLATE_VERSION,
     releaseName: 'jellyfin',
     namespace: ns,
     createNamespace: false,
@@ -629,6 +634,7 @@ function recyclarrStep(ns: string, configSc: string, tz: string, configVar: stri
     id: 'recyclarr',
     name: 'Recyclarr TRaSH Sync',
     chart: ARR_APP_TEMPLATE_CHART,
+    version: ARR_APP_TEMPLATE_VERSION,
     releaseName: 'recyclarr',
     namespace: ns,
     createNamespace: false,
@@ -674,6 +680,7 @@ function seerrStep(
     id: 'seerr',
     name: 'Seerr Requests',
     chart: ARR_SEERR_CHART,
+    version: ARR_SEERR_CHART_VERSION,
     releaseName: 'seerr',
     namespace: ns,
     createNamespace: false,
@@ -722,6 +729,7 @@ function jellystatStep(
     id: 'jellystat',
     name: 'Jellystat Statistics',
     chart: ARR_APP_TEMPLATE_CHART,
+    version: ARR_APP_TEMPLATE_VERSION,
     releaseName: 'jellystat',
     namespace: ns,
     createNamespace: false,

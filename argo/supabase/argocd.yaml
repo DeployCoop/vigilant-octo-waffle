@@ -18,9 +18,19 @@ spec:
     targetRevision: c78acffdaf6f9cab5f50a4557ddfffac15059a90
     helm:
       values: |
+        # Values remapped onto the vendored chart 0.8.0 schema
+        # (supabase-community c78acff), same remapping as the
+        # BLUEPRINT_NEXTJS_SUPABASE / BLUEPRINT_SUPABASE supabase step in
+        # packages/orchestrator/src/waffle-blueprints.ts. The old
+        # per-component paths (<component>.image.tag,
+        # <component>.environment, kong.ingress, ...) no longer exist
+        # in the chart and Helm silently ignored them, so ArgoCD was
+        # deploying chart defaults instead of the VOW pins below.
+        # Credential values are envsubst placeholders only; never
+        # commit literal values here.
         secret:
           jwt:
-            anonKey:  ${THIS_SUPA_ANON_KEY}
+            anonKey: ${THIS_SUPA_ANON_KEY}
             serviceKey: ${THIS_SUPA_SERVICEKEY}
             secret: ${THIS_SUPA_SECRET}
           smtp:
@@ -29,167 +39,273 @@ spec:
           dashboard:
             username: ${THIS_SUPA_DASHBOARD_USERNAME}
             password: ${THIS_SUPA_DASHBOARD_PASSWORD}
+            openAiApiKey: ${THIS_SUPA_DASHBOARD_OPENAI_API_KEY}
           db:
-            username: ${THIS_SUPA_DB_USERNAME}
+            # No db username in the current schema (chart hardcodes
+            # the postgres/supabase_admin roles); the old
+            # THIS_SUPA_DB_USERNAME value has no path to land on.
             password: ${THIS_SUPA_DB_PASSWORD}
             database: ${THIS_SUPA_DB_DATABASE}
           analytics:
-            apiKey: ${THIS_SUPA_ANALYTICS_APIKEY}
-        
-        db:
-          enabled: true
-          image:
+            publicAccessToken: ${THIS_SUPA_ANALYTICS_PUBLIC_TOKEN}
+            privateAccessToken: ${THIS_SUPA_ANALYTICS_PRIVATE_TOKEN}
+          s3:
+            keyId: ${THIS_SUPA_S3_KEY_ID}
+            accessKey: ${THIS_SUPA_S3_ACCESS_KEY}
+          realtime:
+            secretKeyBase: ${THIS_SUPA_REALTIME_SECRET_KEY_BASE}
+            dbEncKey: ${THIS_SUPA_REALTIME_DB_ENC_KEY}
+          meta:
+            cryptoKey: ${THIS_SUPA_META_CRYPTO_KEY}
+          minio:
+            # Secret renders even though deployment.minio is disabled;
+            # never leave the chart demo credentials in it.
+            user: ${THIS_SUPA_MINIO_USER}
+            password: ${THIS_SUPA_MINIO_PASSWORD}
+
+        # Image pins carried from the old values, remapped to
+        # image.<component>.tag (kong uses the chart-default
+        # kong/kong repository, matching the blueprint). The db pin
+        # holds PostgreSQL
+        # 15; the vendored chart default is PG17 (17.6.1.136) --
+        # adopting PG17 is a separate decision.
+        image:
+          db:
             tag: 15.1.0.147
-          livenessProbe:
-            exec:
-              command:
-                - pg_isready
-                - -U
-                - postgres
-            initialDelaySeconds: 3
-          persistence:
-            enabled: true
-            storageClassName:  "${THIS_STORAGECLASS}"
-            annotations: {}
-            size: 8Gi
-            accessModes:
-              - ReadWriteOnce
-            class: ""
-        
-        studio:
-          image:
-            tag: 20240326-5e5586d
-          environment:
-            STUDIO_DEFAULT_ORGANIZATION: "${THIS_SUPA_STUDIO_DEFAULT_ORGANIZATION}"
-            STUDIO_DEFAULT_PROJECT: "${THIS_SUPA_STUDIO_DEFAULT_PROJECT}"
-            SUPABASE_PUBLIC_URL: "${THIS_SUPA_SUPABASE_PUBLIC_URL}"
-            NEXT_PUBLIC_ENABLE_LOGS: "true"
-          livenessProbe:
-            httpGet:
-              path: /api/profile
-              port: 3000
-            initialDelaySeconds: 3
-        
-        auth:
-          image:
+          auth:
             tag: v2.143.0
-          environment:
-            API_EXTERNAL_URL: "${THIS_SUPA_API_EXTERNAL_URL}"
-            GOTRUE_SITE_URL: "${THIS_SUPA_GOTRUE_SITE_URL}"
-            GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
-            GOTRUE_MAILER_AUTOCONFIRM: "true"
-            GOTRUE_SMTP_ADMIN_EMAIL: "${THIS_SUPA_GOTRUE_SMTP_ADMIN_EMAIL}"
-            GOTRUE_SMTP_HOST: "${THIS_SUPA_GOTRUE_SMTP_HOST}"
-            GOTRUE_SMTP_PORT: "${THIS_SUPA_GOTRUE_SMTP_PORT}"
-            GOTRUE_SMTP_SENDER_NAME: "${THIS_SUPA_GOTRUE_SMTP_SENDER_NAME}"
-        
-        rest:
-          image:
+          rest:
             tag: v12.0.1
-        
-        realtime:
-          image:
+          realtime:
             tag: v2.27.5
-          livenessProbe:
-            httpGet:
-              path: /
-              port: 4000
-            initialDelaySeconds: 3
-        
-        meta:
-          image:
+          meta:
             tag: v0.80.0
-        
-        storage:
-          image:
+          storage:
             tag: v0.46.4
-          livenessProbe:
-            httpGet:
-              path: /status
-              port: 5000
-            initialDelaySeconds: 3
-          persistence:
-            enabled: true
-            storageClassName:  "${THIS_STORAGECLASS}"
-            annotations: {}
-            size: 8Gi
-            accessModes:
-              - ReadWriteOnce
-            class: ""
-        
-        imgproxy:
-          image:
+          imgproxy:
             tag: v3.8.0
-          environment:
-            IMGPROXY_ENABLE_WEBP_DETECTION: "true"
-          livenessProbe:
-            exec:
-              command:
-                - imgproxy
-                - health
-            initialDelaySeconds: 3
-          persistence:
+          kong:
+            tag: 2.8.1
+          analytics:
+            tag: 1.4.0
+          vector:
+            tag: 0.34.0-alpine
+          functions:
+            tag: v1.41.2
+          studio:
+            tag: 20240326-5e5586d
+
+        deployment:
+          # Analytics and vector are disabled by default in the
+          # current chart; the old values configured them as running.
+          analytics:
             enabled: true
-            storageClassName:  "${THIS_STORAGECLASS}"
+            livenessProbe:
+              httpGet:
+                path: /health
+                port: 4000
+              initialDelaySeconds: 3
+          vector:
+            enabled: true
+            livenessProbe:
+              httpGet:
+                path: /health
+                port: 9001
+              initialDelaySeconds: 3
+            # Vector requires logs from the control plane, normally
+            # stored in /var/log/pods.
+            volumeMounts:
+              - name: pod-logs
+                mountPath: /var/log/pods
+            volumes:
+              - name: pod-logs
+                hostPath:
+                  path: /var/log/pods
+          db:
+            enabled: true
+            livenessProbe:
+              exec:
+                command:
+                  - pg_isready
+                  - -U
+                  - postgres
+              initialDelaySeconds: 3
+          studio:
+            livenessProbe:
+              httpGet:
+                path: /api/profile
+                port: 3000
+              initialDelaySeconds: 3
+          realtime:
+            livenessProbe:
+              httpGet:
+                path: /
+                port: 4000
+              initialDelaySeconds: 3
+          storage:
+            livenessProbe:
+              httpGet:
+                path: /status
+                port: 5000
+              initialDelaySeconds: 3
+          imgproxy:
+            livenessProbe:
+              exec:
+                command:
+                  - imgproxy
+                  - health
+              initialDelaySeconds: 3
+
+        # 8Gi RWO for the stateful stores (old values); every other
+        # persistence volume gets the same storage class so no PVC
+        # pends on a missing default class (blueprint parity).
+        persistence:
+          db:
+            enabled: true
+            storageClassName: "${THIS_STORAGECLASS}"
             annotations: {}
             size: 8Gi
             accessModes:
               - ReadWriteOnce
-            class: ""
-        
-        kong:
-          image:
-            repository: kong
-            tag: 2.8.1
-          environment:
-            KONG_DECLARATIVE_CONFIG: /usr/local/kong/kong.yml
-            KONG_LOG_LEVEL: info
-          ingress:
+          storage:
             enabled: true
-            className: ${THIS_CLUSTER_INGRESS}
-            annotations:
-              nginx.ingress.kubernetes.io/rewrite-target: /
-              traefik.ingress.kubernetes.io/router.middlewares: tekromancy-mw-stripper@kubernetescrd
-              cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-              spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
-            tls:
-              - secretName: supatekro-ingress-tls
-                hosts:
-                  - ${THIS_SUPA_HOST}.${THIS_DOMAIN}
-            hosts:
-              - host: ${THIS_SUPA_HOST}.${THIS_DOMAIN}
-                paths:
-                  - path: /
-                    pathType: Prefix
-        
-        analytics:
-          image:
-            tag: 1.4.0
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 4000
-            initialDelaySeconds: 3
-        
-        vector:
-          image:
-            tag: 0.34.0-alpine
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 9001
-            initialDelaySeconds: 3
-          ## Vector requires logs from the control plane to function.
-          ## This is normally stored in /var/log/pods
-          ## Modify these values according to your environment.
-          volumeMounts:
-            - name: pod-logs
-              mountPath: /var/log/pods
-          volumes:
-            - name: pod-logs
-              hostPath:
-                path: /var/log/pods
-        
-        functions:
-          image:
-            tag: v1.41.2
+            storageClassName: "${THIS_STORAGECLASS}"
+            annotations: {}
+            size: 8Gi
+            accessModes:
+              - ReadWriteOnce
+          imgproxy:
+            enabled: true
+            storageClassName: "${THIS_STORAGECLASS}"
+            annotations: {}
+            size: 8Gi
+            accessModes:
+              - ReadWriteOnce
+          functions:
+            storageClassName: "${THIS_STORAGECLASS}"
+          minio:
+            storageClassName: "${THIS_STORAGECLASS}"
+          snippets:
+            storageClassName: "${THIS_STORAGECLASS}"
+          deno:
+            storageClassName: "${THIS_STORAGECLASS}"
+          pgsodium:
+            storageClassName: "${THIS_STORAGECLASS}"
+
+        # environment.<component> is a list in the current schema and
+        # Helm replaces lists wholesale, so each list below reproduces
+        # the chart defaults with the old VOW values substituted in.
+        # Re-sync these lists when the vendored chart is bumped.
+        environment:
+          studio:
+            - name: HOSTNAME
+              value: "::"
+            - name: STUDIO_PORT
+              value: "3000"
+            - name: DEFAULT_ORGANIZATION_NAME
+              value: "${THIS_SUPA_STUDIO_DEFAULT_ORGANIZATION}"
+            - name: DEFAULT_PROJECT_NAME
+              value: "${THIS_SUPA_STUDIO_DEFAULT_PROJECT}"
+            - name: SUPABASE_PUBLIC_URL
+              value: "${THIS_SUPA_SUPABASE_PUBLIC_URL}"
+            - name: NEXT_ANALYTICS_BACKEND_PROVIDER
+              value: "postgres"
+            - name: STUDIO_DEFAULT_ORGANIZATION
+              value: "${THIS_SUPA_STUDIO_DEFAULT_ORGANIZATION}"
+            - name: STUDIO_DEFAULT_PROJECT
+              value: "${THIS_SUPA_STUDIO_DEFAULT_PROJECT}"
+            - name: NEXT_PUBLIC_ENABLE_LOGS
+              value: "true"
+          auth:
+            - name: API_EXTERNAL_URL
+              value: "${THIS_SUPA_API_EXTERNAL_URL}"
+            - name: GOTRUE_API_HOST
+              value: "0.0.0.0"
+            - name: GOTRUE_API_PORT
+              value: "9999"
+            - name: GOTRUE_SITE_URL
+              value: "${THIS_SUPA_GOTRUE_SITE_URL}"
+            - name: GOTRUE_URI_ALLOW_LIST
+              value: "*"
+            - name: GOTRUE_DISABLE_SIGNUP
+              value: "false"
+            - name: GOTRUE_JWT_DEFAULT_GROUP_NAME
+              value: "authenticated"
+            - name: GOTRUE_JWT_ADMIN_ROLES
+              value: "service_role"
+            - name: GOTRUE_JWT_AUD
+              value: "authenticated"
+            - name: GOTRUE_JWT_EXP
+              value: "3600"
+            - name: GOTRUE_EXTERNAL_EMAIL_ENABLED
+              value: "true"
+            - name: GOTRUE_MAILER_AUTOCONFIRM
+              value: "true"
+            - name: GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED
+              value: "false"
+            - name: GOTRUE_SMTP_ADMIN_EMAIL
+              value: "${THIS_SUPA_GOTRUE_SMTP_ADMIN_EMAIL}"
+            - name: GOTRUE_SMTP_HOST
+              value: "${THIS_SUPA_GOTRUE_SMTP_HOST}"
+            - name: GOTRUE_SMTP_PORT
+              value: "${THIS_SUPA_GOTRUE_SMTP_PORT}"
+            - name: GOTRUE_EXTERNAL_PHONE_ENABLED
+              value: "false"
+            - name: GOTRUE_SMS_AUTOCONFIRM
+              value: "false"
+            - name: GOTRUE_SMTP_SENDER_NAME
+              value: "${THIS_SUPA_GOTRUE_SMTP_SENDER_NAME}"
+            - name: GOTRUE_MAILER_URLPATHS_INVITE
+              value: "/auth/v1/verify"
+            - name: GOTRUE_MAILER_URLPATHS_CONFIRMATION
+              value: "/auth/v1/verify"
+            - name: GOTRUE_MAILER_URLPATHS_RECOVERY
+              value: "/auth/v1/verify"
+            - name: GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE
+              value: "/auth/v1/verify"
+          imgproxy:
+            - name: IMGPROXY_BIND
+              value: ":5001"
+            - name: IMGPROXY_LOCAL_FILESYSTEM_ROOT
+              value: "/"
+            - name: IMGPROXY_USE_ETAG
+              value: "true"
+            - name: IMGPROXY_ENABLE_WEBP_DETECTION
+              value: "true"
+          kong:
+            - name: KONG_DATABASE
+              value: "off"
+            - name: KONG_DECLARATIVE_CONFIG
+              value: "/usr/local/kong/kong.yml"
+            - name: KONG_DNS_ORDER
+              value: "LAST,A,CNAME"
+            - name: KONG_PLUGINS
+              value: "request-transformer,cors,key-auth,acl,basic-auth,post-function"
+            - name: KONG_NGINX_PROXY_PROXY_BUFFER_SIZE
+              value: "160k"
+            - name: KONG_NGINX_PROXY_PROXY_BUFFERS
+              value: "64 160k"
+            - name: KONG_LOG_LEVEL
+              value: "info"
+            - name: KONG_NGINX_WORKER_PROCESSES
+              value: "2"
+
+        # Was kong.ingress in the old values; ingress is top-level
+        # (and fronts Kong) in the current schema.
+        ingress:
+          enabled: true
+          className: ${THIS_CLUSTER_INGRESS}
+          annotations:
+            nginx.ingress.kubernetes.io/rewrite-target: /
+            traefik.ingress.kubernetes.io/router.middlewares: tekromancy-mw-stripper@kubernetescrd
+            cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
+            spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
+          tls:
+            - secretName: supatekro-ingress-tls
+              hosts:
+                - ${THIS_SUPA_HOST}.${THIS_DOMAIN}
+          hosts:
+            - host: ${THIS_SUPA_HOST}.${THIS_DOMAIN}
+              paths:
+                - path: /
+                  pathType: Prefix

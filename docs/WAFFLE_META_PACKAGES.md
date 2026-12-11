@@ -117,7 +117,8 @@ stages:
 | `preflight.storage.autoInstallOpenEBS` | `boolean` | `true` | Automatically provisions OpenEBS if `openebs-hostpath` is missing. |
 | `stages[].mode` | `'series' \| 'parallel'` | `'series'` | Sequential execution vs. concurrent parallel dispatch. |
 | `stages[].dependsOn` | `string[]` | `[]` | List of prerequisite stage IDs that must complete first. |
-| `steps[].chart` | `string` | *required* | Path to local chart folder (`./my-chart`) or repository chart name. |
+| `steps[].chart` | `string` | *required* | Path to local chart folder (`./my-chart`), repository chart name, or OCI ref (`oci://…`). |
+| `steps[].version` | `string` | `optional` | Exact chart version pin (semver, e.g. `"5.3.0"` — quote it in YAML), passed to Helm as `--version`. Ranges and `latest` are rejected. When unset, Helm resolves the latest version (highest semver tag for a bare OCI ref). Vendored local charts are pinned by content and omit it (Helm silently ignores `--version` for a local chart directory, so it would be a false pin). |
 | `steps[].domain` | `string` | `optional` | Target domain; automatically configures ingress routing. |
 | `steps[].set` | `map` | `{}` | Helm `--set key=value` overrides. |
 | `steps[].healthCheck.type` | `'podReady' \| 'storageClass' \| 'tcp' \| 'http'` | `'podReady'` | Verification strategy after Helm install. |
@@ -196,7 +197,7 @@ curl -X POST http://localhost:3000/api/waffle/sync \
 
 ## 4. Pre-Packaged Community Blueprints
 
-Vigilant Octo Waffle bundles 9 generic, open-source community blueprints ready to run out of the box:
+Vigilant Octo Waffle bundles 10 generic, open-source community blueprints ready to run out of the box:
 
 ### 1. NextJS Application + Supabase
 - **Stage 0**: OpenEBS Dynamic LocalPV provisioner.
@@ -238,20 +239,25 @@ Vigilant Octo Waffle bundles 9 generic, open-source community blueprints ready t
 - **Stage 2**: Sonarr / Radarr / Lidarr media managers plus Recyclarr as a daily CronJob (03:00 UTC).
 - **Stage 3**: Seerr request UI, Jellyfin media server, and Bazarr subtitles — all on the shared `/data` tree.
 - **Stage 4**: Jellystat viewing statistics, backed by Supabase Postgres.
-- All ten apps run on bjw-s app-template (intended 5.3.0) except Seerr (official seerr-chart, intended 3.11.1); config PVCs are small `openebs-hostpath` RWO volumes. `WG_CONF` (full `wg.conf`) and `RECYCLARR_YML` (full `recyclarr.yml`) come from `keys:` — unset means a hard failure, never a silent no-VPN / no-config deploy.
+- All ten apps run on bjw-s app-template (pinned 5.3.0) except Seerr (official seerr-chart, pinned 3.11.1) — each step's `version:` is passed to Helm as `--version`; config PVCs are small `openebs-hostpath` RWO volumes. `WG_CONF` (full `wg.conf`) and `RECYCLARR_YML` (full `recyclarr.yml`) come from `keys:` — unset means a hard failure, never a silent no-VPN / no-config deploy.
 
 ### 8. *arr Media Stack — OpenEBS RWX variant
 - Same five stages and eleven steps as entry 7, built from the same shared helper (`packages/orchestrator/src/waffle/arr-stack.ts`) — same apps, image pins, mount paths, and `set:` keys. The difference is backing, not shape: the shared `/data` tree lives on the in-cluster NFS server (`init/openebs-nfs`) behind the same `nfs-csi` StorageClass, instead of the Axonwall NFS export. There is no separate OpenEBS RWX StorageClass in the repo — do not invent one; a PVC naming a class that does not exist stays Pending forever. The operator must set `THIS_OPENEBS_INSTALL_NFS=true` and `THIS_OPENEBS_NFS_DISK_SIZE` to at least the shared `/data` size (default is only 2Gi) and provision the NFS server before running this blueprint: the waffle schema has no manifest-apply step type, so the blueprint cannot provision the server itself.
 
 ### 9. Authelia SSO / 2FA (standalone, optional)
 - **Stage 0**: Authelia 4.39.24 SSO / 2FA portal (official chart 0.11.23, vendored in `charts/authelia/`) as a single Deployment — one stage, one step by design. ForwardAuth / AuthRequest protection for the *arrs via ingress-nginx, plus an OIDC IdP for Jellyfin's SSO plugin.
-- Postgres storage on Supabase Postgres (database `authelia`, role `authelia`); file users with argon2id hashes (watched directory mount); filesystem notifier to `/config/notification.txt`; access control is deny-by-default with two-factor for `*.example.com`.
+- Postgres storage on Supabase Postgres (database `authelia`, role `authelia`); file users with argon2id hashes (watched directory mount); filesystem notifier to `/config/notification.txt`; access control is deny-by-default with two-factor for `*.<AUTHELIA_DOMAIN>`. `AUTHELIA_DOMAIN` (the real parent domain) must be set in the operator environment: the runner interpolates `${AUTHELIA_DOMAIN}` in the step's `set:` values (cookie domain, portal host, access-control rules, Jellyfin OIDC redirect) fail-closed — unset, `change_me`, or `example.com` aborts before any Helm call, including in dry-run. It is the only non-secret `${...}` allowed outside `keys:`; secrets still travel via `keys:` only.
 - All secrets via pipeline `keys:` literals (`${...}` env refs, fail-closed). The OIDC JWKS private key and the users file are multi-line: they MUST be exported in the operator's shell environment — the `.env` loader splits on newlines and silently truncates them.
 
+### 10. Standalone Supabase (the *arr/Authelia dependency)
+- **Stage 0**: OpenEBS Dynamic LocalPV provisioner (shared stage helper).
+- **Stage 1**: Full self-hosted Supabase (vendored chart `charts/supabase/`, chart 0.8.0, PostgreSQL 15 pin `15.1.0.147`) as release `supabase` in namespace `supabase`, built from the same shared step helper as entry 1 — identical image pins, persistence, probes, and fail-closed `keys:` secrets (`THIS_SUPA_*`, including minio user/password and the dashboard OpenAI key, so no chart demo secret renders). The one difference: `deployment.db.fullnameOverride: supabase-postgres`, so the DB Service is `supabase-postgres` and its pod `supabase-postgres-0` — exactly the `supabase-postgres.supabase.svc.cluster.local:5432` the *arr and Authelia blueprints hardcode. Entry 1 keeps its `nextjs-supabase` namespace and chart-derived `supabase-supabase-db` name unchanged.
+- Run this FIRST, then `CREATE DATABASE seerr` / `jellystat` / `authelia` (+ the authelia role), then the *arr blueprint, then Authelia. See `docs/ARR_STACK_RUNBOOK.md`.
+
 #### Limits shared by the new blueprints (do not soften these)
-- **Ordering is the operator's job.** The Supabase blueprint must run BEFORE the *arr blueprints and BEFORE Authelia: there is no cross-blueprint `dependsOn` in the schema and no preflight that asserts another blueprint ran. A wholly absent Supabase only fails at app start (`helm --wait`), not at preflight.
+- **Ordering is the operator's job.** The standalone Supabase blueprint (`blueprint-supabase`) must run BEFORE the *arr blueprints and BEFORE Authelia: there is no cross-blueprint `dependsOn` in the schema and no preflight that asserts another blueprint ran. A wholly absent Supabase only fails at app start (`helm --wait`), not at preflight.
 - **The operator must create the databases first.** Seerr and Jellystat create their own tables but never their database: `CREATE DATABASE seerr` / `CREATE DATABASE jellystat` in Supabase Postgres before running the *arr blueprints. Authelia likewise needs `CREATE DATABASE authelia` plus its role and grants (exact `psql` commands are in the Authelia blueprint description). Missing DB credentials fail closed via `keys:` before any Helm call; a missing database does not.
-- **Chart versions are not pinnable through the runner.** The runner passes no `--version` to Helm and Helm rejects `:tag` in OCI refs, so a bare OCI ref resolves to the highest semver tag: app-template intended 5.3.0 already resolves to 5.4.0, and seerr-chart intended 3.11.1 floats the same way. Every `set:` key was validated against the intended versions with `helm template`; enforcing the versions needs a runner `version` field or vendored charts. (Authelia and Supabase are vendored, so their chart versions ARE pinned — re-vendor to upgrade.)
+- **Remote chart versions are pinned per step.** A step's `version:` (exact semver) is passed to Helm as `--version`; without it a bare OCI ref resolves to the highest semver tag (app-template unpinned already resolves to 5.4.0, not the pinned 5.3.0 — Helm rejects `:tag` in OCI refs, so `version:` is the pin). The *arr steps pin app-template 5.3.0 / seerr-chart 3.11.1, and every `set:` key was validated against those versions with `helm template`. Authelia and Supabase are vendored, so their chart versions are pinned by content and their steps carry no `version:` — re-vendor to upgrade.
 - **Authelia localhost cookie-domain behavior is unverified.** Whether Authelia session cookies work on the localhost-only + mkcert setup is unproven; live login, ForwardAuth, and OIDC flows are unverified until a live cluster run.
 - **Live deploy, hardlink probe, and gluetun leak check are unverified.** No live cluster deploy of any new blueprint has happened; the shared-`/data` hardlink behavior across backends and the gluetun no-leak guarantee have not been probed live. Dry-run validation only proves the manifests validate and simulate — it deploys nothing.
 
