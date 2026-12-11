@@ -41,7 +41,10 @@ function collectOwnKeys(value: unknown, key: string, found: unknown[] = []): unk
  * `keys` subtree. Secrets may only travel via `keys:` (step `keys` or
  * pipeline `keys.secrets` literals) — a `${...}` in `set:`, a description,
  * or anywhere else means a secret (or a secret-shaped value) is smuggled
- * past the fail-closed provisioning path.
+ * past the fail-closed provisioning path. Sole exception (slice F):
+ * `${AUTHELIA_DOMAIN}` in blueprint-authelia's set: — non-secret operator
+ * config the runner interpolates fail-closed (interpolateEnvRefs); the
+ * Authelia test asserts the exact allowlisted strings.
  */
 function interpolationsOutsideKeys(value: unknown, insideKeys = false, out: string[] = []): string[] {
   if (typeof value === 'string') {
@@ -230,9 +233,9 @@ stages:
     assert.match(depResult.errors[0], /references non-existent dependency stage/);
   });
 
-  it('loads and validates all 9 built-in community blueprints', () => {
+  it('loads and validates all 10 built-in community blueprints', () => {
     const blueprints = getBuiltinBlueprints();
-    assert.equal(blueprints.length, 9);
+    assert.equal(blueprints.length, 10);
 
     const expectedNames = [
       'blueprint-nextjs-supabase',
@@ -244,12 +247,14 @@ stages:
       'blueprint-arr-stack-nfs',
       'blueprint-arr-stack-openebs-rwx',
       'blueprint-authelia',
+      'blueprint-supabase',
     ];
 
-    // Exact stage/step counts per blueprint (slice E, 2026-12-10).
+    // Exact stage/step counts per blueprint (slice F, 2026-12-11).
     // Authelia is a single-purpose SSO portal — 1 stage / 1 step by design —
-    // so it is exempt from the >= 3 stages/steps floor that applies to the
-    // full-stack blueprints; its 1/1 shape is asserted exactly instead.
+    // and standalone Supabase is storage + Supabase only (2/2); both are
+    // exempt from the >= 3 stages/steps floor that applies to the
+    // full-stack blueprints; their shapes are asserted exactly instead.
     const expectedCounts: Record<string, { stages: number; steps: number }> = {
       'blueprint-nextjs-supabase': { stages: 3, steps: 3 },
       'blueprint-python-mongodb': { stages: 3, steps: 3 },
@@ -260,6 +265,7 @@ stages:
       'blueprint-arr-stack-nfs': { stages: 5, steps: 11 },
       'blueprint-arr-stack-openebs-rwx': { stages: 5, steps: 11 },
       'blueprint-authelia': { stages: 1, steps: 1 },
+      'blueprint-supabase': { stages: 2, steps: 2 },
     };
 
     for (const name of expectedNames) {
@@ -271,7 +277,7 @@ stages:
       assert.equal(val.valid, true, `Blueprint "${name}" must pass validation`);
       assert.equal(val.stagesCount, expected.stages, `Blueprint "${name}" stage count`);
       assert.equal(val.stepsCount, expected.steps, `Blueprint "${name}" step count`);
-      if (name !== 'blueprint-authelia') {
+      if (name !== 'blueprint-authelia' && name !== 'blueprint-supabase') {
         assert.ok(val.stagesCount >= 3, `Blueprint "${name}" should have >= 3 stages`);
         assert.ok(val.stepsCount >= 3, `Blueprint "${name}" should have >= 3 steps`);
       }
@@ -288,11 +294,12 @@ stages:
 
     const supabase = bp.stages[1].steps[0];
     assert.equal(supabase.id, 'supabase');
-    // 73 set: entries (slice A rewrote the step onto the vendored chart
+    // 77 set: entries (slice A rewrote the step onto the vendored chart
     // 0.8.0 schema, +11 demo-default secretRef entries for
-    // analytics/s3/realtime/meta); the runner never reads values:, so
-    // there must be none.
-    assert.equal(Object.keys(supabase.set ?? {}).length, 73);
+    // analytics/s3/realtime/meta; slice F +4 for the residual minio /
+    // dashboard-OpenAI demo defaults); the runner never reads values:,
+    // so there must be none.
+    assert.equal(Object.keys(supabase.set ?? {}).length, 77);
     assert.equal(collectOwnKeys(bp, 'values').length, 0, 'Supabase blueprint must not use values:');
     assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
     assert.equal(supabase.healthCheck?.type, 'podReady');
@@ -325,6 +332,63 @@ stages:
     assert.equal(supabase.set?.['secret.realtime.secretRefKey.secretKeyBase'], 'realtimeSecretKeyBase');
     assert.equal(supabase.set?.['secret.realtime.secretRefKey.dbEncKey'], 'realtimeDbEncKey');
     assert.equal(supabase.set?.['secret.meta.secretRefKey.cryptoKey'], 'metaCryptoKey');
+    // Residual demo defaults (slice F): minio user/password and the
+    // dashboard OpenAI key also come from the keys Secret. The minio
+    // Secret renders even though deployment.minio is disabled, and
+    // Studio reads OPENAI_API_KEY via a non-optional secretKeyRef, so
+    // the key must exist in supabase-secrets or the pod never starts.
+    assert.equal(keys.literals?.minioUser, '${THIS_SUPA_MINIO_USER}');
+    assert.equal(keys.literals?.minioPassword, '${THIS_SUPA_MINIO_PASSWORD}');
+    assert.equal(keys.literals?.dashboardOpenAiApiKey, '${THIS_SUPA_DASHBOARD_OPENAI_API_KEY}');
+    assert.equal(Object.keys(keys.literals ?? {}).length, 19);
+    assert.equal(supabase.set?.['secret.minio.secretRef'], 'supabase-secrets');
+    assert.equal(supabase.set?.['secret.minio.secretRefKey.user'], 'minioUser');
+    assert.equal(supabase.set?.['secret.minio.secretRefKey.password'], 'minioPassword');
+    assert.equal(supabase.set?.['secret.dashboard.secretRefKey.openAiApiKey'], 'dashboardOpenAiApiKey');
+    // The Next.js blueprint keeps its chart-derived DB name: no override.
+    assert.equal(supabase.set?.['deployment.db.fullnameOverride'], undefined);
+    assert.equal(supabase.namespace, 'nextjs-supabase');
+  });
+
+  it('validates the standalone Supabase blueprint (slice F)', () => {
+    const bp = getBlueprintById('blueprint-supabase')!;
+    const nextjs = getBlueprintById('blueprint-nextjs-supabase')!;
+    const val = validateWafflePipeline(bp);
+    assert.equal(val.valid, true);
+    assert.equal(val.stagesCount, 2);
+    assert.equal(val.stepsCount, 2);
+    assert.equal(bp.settings?.defaultNamespace, 'supabase');
+    assert.deepEqual(bp.stages.map((st) => st.id), ['00-storage-foundation', '10-data-backend']);
+    assert.equal(collectOwnKeys(bp, 'values').length, 0, 'standalone Supabase must not use values:');
+    assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
+    assert.deepEqual(interpolationsOutsideKeys(bp), []);
+
+    const step = bp.stages[1].steps[0];
+    const nextjsStep = nextjs.stages[1].steps[0];
+    // The contract the *arr/Authelia blueprints hardcode: release supabase
+    // in namespace supabase, DB Service supabase-postgres (pod
+    // supabase-postgres-0) via fullnameOverride.
+    assert.equal(step.id, 'supabase');
+    assert.equal(step.chart, 'supabase');
+    assert.equal(step.releaseName, 'supabase');
+    assert.equal(step.namespace, 'supabase');
+    assert.equal(step.set?.['deployment.db.fullnameOverride'], 'supabase-postgres');
+    assert.equal(step.healthCheck?.type, 'podReady');
+    // 78 set: entries = the Next.js step's 77 + the fullnameOverride.
+    assert.equal(Object.keys(step.set ?? {}).length, 78);
+    // Keys/set parity via the shared helper: identical literals, and the
+    // set: maps differ ONLY by the fullnameOverride (and the keys Secret
+    // namespace follows the step namespace).
+    const keys = step.keys as WaffleSecretKey;
+    const nextjsKeys = nextjsStep.keys as WaffleSecretKey;
+    assert.equal(keys.name, 'supabase-secrets');
+    assert.equal(keys.namespace, 'supabase');
+    assert.deepEqual(keys.literals, nextjsKeys.literals);
+    const standaloneSet = { ...(step.set ?? {}) };
+    delete standaloneSet['deployment.db.fullnameOverride'];
+    assert.deepEqual(standaloneSet, nextjsStep.set);
+    // OpenEBS stage is the shared stage, identical in both blueprints.
+    assert.deepEqual(bp.stages[0], nextjs.stages[0]);
   });
 
   it('validates the *arr NFS blueprint (slice B)', () => {
@@ -429,7 +493,15 @@ stages:
 
     assert.equal(collectOwnKeys(bp, 'values').length, 0, 'Authelia blueprint must not use values:');
     assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
-    assert.deepEqual(interpolationsOutsideKeys(bp), []);
+    // Sole allowlisted non-secret interpolation (slice F): exactly the
+    // five ${AUTHELIA_DOMAIN} set: values, nothing else outside keys:.
+    assert.deepEqual(interpolationsOutsideKeys(bp).sort(), [
+      '${AUTHELIA_DOMAIN}',
+      '*.${AUTHELIA_DOMAIN}',
+      'auth.${AUTHELIA_DOMAIN}',
+      'https://auth.${AUTHELIA_DOMAIN}',
+      'https://media.${AUTHELIA_DOMAIN}/sso/OID/redirect/authelia',
+    ]);
 
     const step = bp.stages[0].steps[0];
     assert.equal(step.id, 'authelia');
@@ -437,6 +509,16 @@ stages:
     assert.equal(step.healthCheck?.type, 'podReady');
     // 61 set: entries (official chart 0.11.23, app 4.39.24, vendored).
     assert.equal(Object.keys(step.set ?? {}).length, 61);
+    // Domain is operator-supplied, never baked-in example.com.
+    assert.equal(step.set?.['configMap.session.cookies[0].domain'], '${AUTHELIA_DOMAIN}');
+    assert.equal(step.set?.['configMap.session.cookies[0].default_redirection_url'], 'https://auth.${AUTHELIA_DOMAIN}');
+    assert.equal(step.set?.['configMap.access_control.rules[0].domain'], 'auth.${AUTHELIA_DOMAIN}');
+    assert.equal(step.set?.['configMap.access_control.rules[1].domain'], '*.${AUTHELIA_DOMAIN}');
+    assert.equal(
+      step.set?.['configMap.identity_providers.oidc.clients[0].redirect_uris[0]'],
+      'https://media.${AUTHELIA_DOMAIN}/sso/OID/redirect/authelia'
+    );
+    assert.ok(!JSON.stringify(step.set).includes('example.com'), 'no example.com may remain in Authelia set:');
     // Postgres storage on Supabase; the operator creates the db + role first.
     assert.equal(step.set?.['configMap.storage.postgres.database'], 'authelia');
     assert.equal(
@@ -477,7 +559,7 @@ stages:
       assert.equal(steps.find((step) => step.id === 'openebs')?.version, undefined);
     }
     // Vendored charts are pinned by content: no version: on their steps.
-    for (const id of ['blueprint-nextjs-supabase', 'blueprint-authelia']) {
+    for (const id of ['blueprint-nextjs-supabase', 'blueprint-authelia', 'blueprint-supabase']) {
       for (const step of allSteps(getBlueprintById(id)!)) {
         assert.equal(step.version, undefined, `${id} step "${step.id}" is vendored/local and must not carry version:`);
       }
@@ -535,18 +617,137 @@ stages:
   it('dry-runs the Authelia blueprint via WaffleRunner', async () => {
     const runner = new WaffleRunner(process.cwd());
     const bp = getBlueprintById('blueprint-authelia')!;
+    const previous = process.env.AUTHELIA_DOMAIN;
+    process.env.AUTHELIA_DOMAIN = 'home.arpa';
+    try {
+      const runResult = await runner.executePipeline({
+        sourceId: 'blueprint-test-authelia',
+        pipeline: bp,
+        baseDir: process.cwd(),
+        dryRun: true,
+      });
+
+      assert.equal(runResult.status, 'completed');
+      assert.equal(runResult.totalSteps, 1);
+      assert.equal(runResult.completedSteps, 1);
+      assert.equal(runResult.failedSteps, 0);
+      // ${AUTHELIA_DOMAIN} was interpolated into the helm argv: the real
+      // domain is present, the placeholder and example.com are not.
+      const logs = Object.values(runResult.stages)
+        .flatMap((stage) => Object.values(stage.steps))
+        .flatMap((step) => step.logs)
+        .join('\n');
+      assert.ok(logs.includes('configMap.session.cookies[0].domain=home.arpa'));
+      assert.ok(logs.includes('https://media.home.arpa/sso/OID/redirect/authelia'));
+      assert.ok(!logs.includes('${AUTHELIA_DOMAIN}'));
+      assert.ok(!logs.includes('example.com'));
+    } finally {
+      if (previous === undefined) delete process.env.AUTHELIA_DOMAIN;
+      else process.env.AUTHELIA_DOMAIN = previous;
+    }
+  });
+
+  it('fails Authelia dry-run closed when AUTHELIA_DOMAIN is unset or a placeholder', async () => {
+    // Interpolation runs in dry-run too (unlike secret provisioning): a
+    // simulated run must not green-light a missing/placeholder domain.
+    const runner = new WaffleRunner(process.cwd());
+    const bp = getBlueprintById('blueprint-authelia')!;
+    const previous = process.env.AUTHELIA_DOMAIN;
+    try {
+      for (const bad of [undefined, '', 'change_me', 'example.com', 'auth.example.com']) {
+        if (bad === undefined) delete process.env.AUTHELIA_DOMAIN;
+        else process.env.AUTHELIA_DOMAIN = bad;
+        const runResult = await runner.executePipeline({
+          sourceId: 'blueprint-test-authelia-domain-gate',
+          pipeline: bp,
+          baseDir: process.cwd(),
+          dryRun: true,
+        });
+        assert.equal(runResult.status, 'failed', `AUTHELIA_DOMAIN=${String(bad)} must fail closed`);
+        assert.equal(runResult.failedSteps, 1);
+        const error = runResult.stages['10-authelia'].steps.authelia.error ?? '';
+        assert.match(error, /AUTHELIA_DOMAIN|change_me|example\.com/);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.AUTHELIA_DOMAIN;
+      else process.env.AUTHELIA_DOMAIN = previous;
+    }
+  });
+
+  it('interpolates ${VAR} in step domain and set values, fail-closed', async () => {
+    const runner = new WaffleRunner(process.cwd());
+    const pipeline: WafflePipeline = {
+      metadata: { name: 'interp-test' },
+      settings: { rollbackOnFailure: false },
+      stages: [
+        {
+          id: '00-apps',
+          name: 'Apps',
+          steps: [
+            {
+              id: 'app',
+              name: 'App',
+              chart: 'oci://example.invalid/chart',
+              domain: 'app.${VOW_TEST_DOMAIN}',
+              set: { 'ingress.host': 'app.${VOW_TEST_DOMAIN}', replicas: 2 },
+            },
+          ],
+        },
+      ],
+    };
+    const previous = process.env.VOW_TEST_DOMAIN;
+    try {
+      process.env.VOW_TEST_DOMAIN = 'home.arpa';
+      const ok = await runner.executePipeline({
+        sourceId: 'interp-ok',
+        pipeline,
+        baseDir: process.cwd(),
+        dryRun: true,
+      });
+      assert.equal(ok.status, 'completed');
+      assert.deepEqual(ok.deployedDomains, [
+        { name: 'App', domain: 'app.home.arpa', url: 'https://app.home.arpa' },
+      ]);
+      const logs = ok.stages['00-apps'].steps.app.logs.join('\n');
+      assert.ok(logs.includes('ingress.host=app.home.arpa'));
+      assert.ok(!logs.includes('${VOW_TEST_DOMAIN}'));
+
+      delete process.env.VOW_TEST_DOMAIN;
+      const missing = await runner.executePipeline({
+        sourceId: 'interp-missing',
+        pipeline,
+        baseDir: process.cwd(),
+        dryRun: true,
+      });
+      assert.equal(missing.status, 'failed');
+      assert.match(missing.stages['00-apps'].steps.app.error ?? '', /VOW_TEST_DOMAIN/);
+    } finally {
+      if (previous === undefined) delete process.env.VOW_TEST_DOMAIN;
+      else process.env.VOW_TEST_DOMAIN = previous;
+    }
+  });
+
+  it('dry-runs the standalone Supabase blueprint via WaffleRunner', async () => {
+    const runner = new WaffleRunner(process.cwd());
+    const bp = getBlueprintById('blueprint-supabase')!;
 
     const runResult = await runner.executePipeline({
-      sourceId: 'blueprint-test-authelia',
+      sourceId: 'blueprint-test-supabase',
       pipeline: bp,
       baseDir: process.cwd(),
       dryRun: true,
     });
 
     assert.equal(runResult.status, 'completed');
-    assert.equal(runResult.totalSteps, 1);
-    assert.equal(runResult.completedSteps, 1);
+    assert.equal(runResult.totalSteps, 2);
+    assert.equal(runResult.completedSteps, 2);
     assert.equal(runResult.failedSteps, 0);
+    const logs = Object.values(runResult.stages)
+      .flatMap((stage) => Object.values(stage.steps))
+      .flatMap((step) => step.logs)
+      .join('\n');
+    assert.ok(logs.includes('deployment.db.fullnameOverride=supabase-postgres'));
+    assert.ok(logs.includes('namespace="supabase"'));
   });
 
   it('validates canonical ecosystem waffle.yaml in charts directory if present', async () => {

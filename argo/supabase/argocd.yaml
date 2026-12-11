@@ -20,7 +20,7 @@ spec:
       values: |
         # Values remapped onto the vendored chart 0.8.0 schema
         # (supabase-community c78acff), same remapping as the
-        # BLUEPRINT_NEXTJS_SUPABASE supabase step in
+        # BLUEPRINT_NEXTJS_SUPABASE / BLUEPRINT_SUPABASE supabase step in
         # packages/orchestrator/src/waffle-blueprints.ts. The old
         # per-component paths (<component>.image.tag,
         # <component>.environment, kong.ingress, ...) no longer exist
@@ -39,6 +39,7 @@ spec:
           dashboard:
             username: ${THIS_SUPA_DASHBOARD_USERNAME}
             password: ${THIS_SUPA_DASHBOARD_PASSWORD}
+            openAiApiKey: ${THIS_SUPA_DASHBOARD_OPENAI_API_KEY}
           db:
             # No db username in the current schema (chart hardcodes
             # the postgres/supabase_admin roles); the old
@@ -56,9 +57,11 @@ spec:
             dbEncKey: ${THIS_SUPA_REALTIME_DB_ENC_KEY}
           meta:
             cryptoKey: ${THIS_SUPA_META_CRYPTO_KEY}
-          # Still at chart defaults (no THIS_SUPA_* variables yet):
-          # minio user/password (deployment disabled by default) and
-          # dashboard OpenAI key entries.
+          minio:
+            # Secret renders even though deployment.minio is disabled;
+            # never leave the chart demo credentials in it.
+            user: ${THIS_SUPA_MINIO_USER}
+            password: ${THIS_SUPA_MINIO_PASSWORD}
 
         # Image pins carried from the old values, remapped to
         # image.<component>.tag (kong uses the chart-default

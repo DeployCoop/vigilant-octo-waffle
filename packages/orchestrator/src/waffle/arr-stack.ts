@@ -66,9 +66,12 @@
  *   healthCheck, and missing Supabase DB credentials fail closed via
  *   `keys:`; a wholly absent Supabase still only fails at app start
  *   (helm --wait timeout), not at preflight.
- * - The `supabase-postgres` Service name is the StatefulSet naming
- *   convention (pod `supabase-postgres-0` is confirmed in src/supabase.sh);
- *   confirm with `kubectl get svc -n supabase` before the first run.
+ * - The `supabase-postgres` Service name is pinned by the standalone
+ *   Supabase blueprint (blueprint-supabase sets
+ *   deployment.db.fullnameOverride: supabase-postgres in namespace
+ *   supabase, so the pod is supabase-postgres-0); confirm with
+ *   `kubectl get svc -n supabase` before the first run anyway — a
+ *   pre-existing Supabase from another path may not match.
  * - Slice C (OpenEBS RWX) reuses the SAME `nfs-csi` class as slice B —
  *   the repo has no separate OpenEBS RWX StorageClass; the difference is
  *   backing (in-cluster nfs-server vs Axonwall export). The waffle schema
@@ -101,7 +104,7 @@ export const ARR_SEERR_CHART = 'oci://ghcr.io/seerr-team/seerr/seerr-chart';
 /** Pinned seerr-chart version — the Seerr step carries it as `version:`. */
 export const ARR_SEERR_CHART_VERSION = '3.11.1';
 
-/** Supabase Postgres, deployed by the separate Supabase blueprint. */
+/** Supabase Postgres, deployed by the standalone Supabase blueprint (blueprint-supabase). */
 export const ARR_SUPABASE_HOST = 'supabase-postgres.supabase.svc.cluster.local';
 export const ARR_SUPABASE_PORT = 5432;
 

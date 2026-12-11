@@ -25,6 +25,7 @@ import {
   deriveSupabaseJwt as deriveSupabaseJwtImpl,
   provisionSecrets as provisionSecretsImpl,
   loadProjectEnvFiles as loadProjectEnvFilesImpl,
+  interpolateEnvRefs,
 } from './secrets.js';
 import {
   buildImages as buildImagesImpl,
@@ -596,6 +597,26 @@ export class WaffleRunner extends EventEmitter {
         );
       }
 
+      // Non-secret ${VAR} interpolation for domain:/set: values
+      // (e.g. ${AUTHELIA_DOMAIN} in blueprint-authelia), fail-closed
+      // with the same semantics as keys: literals — including in
+      // dry-run, so a simulated run cannot green-light a placeholder
+      // domain. Secrets must still travel via keys: only.
+      const interpolatedDomain = step.domain
+        ? interpolateEnvRefs(step.domain, this.projectRoot, `Step "${step.id}" domain`)
+        : undefined;
+      if (interpolatedDomain) stepProg.domain = interpolatedDomain;
+      const interpolatedSet = step.set
+        ? Object.fromEntries(
+            Object.entries(step.set).map(([key, val]) => [
+              key,
+              typeof val === 'string'
+                ? interpolateEnvRefs(val, this.projectRoot, `Step "${step.id}" set "${key}"`)
+                : val,
+            ])
+          )
+        : undefined;
+
       log(
         `Preparing Helm deployment: release="${releaseName}", namespace="${namespace}", chart="${step.chart}"` +
           (step.version ? `, version="${step.version}"` : '')
@@ -629,18 +650,18 @@ export class WaffleRunner extends EventEmitter {
       helmArgs.push('--take-ownership');
 
       // Domain configuration
-      if (step.domain) {
-        helmArgs.push('--set', `ingress.host=${step.domain}`);
+      if (interpolatedDomain) {
+        helmArgs.push('--set', `ingress.host=${interpolatedDomain}`);
         runProgress.deployedDomains.push({
           name: step.name,
-          domain: step.domain,
-          url: `https://${step.domain}`,
+          domain: interpolatedDomain,
+          url: `https://${interpolatedDomain}`,
         });
       }
 
       // Explicit set values
-      if (step.set) {
-        for (const [key, val] of Object.entries(step.set)) {
+      if (interpolatedSet) {
+        for (const [key, val] of Object.entries(interpolatedSet)) {
           helmArgs.push('--set', `${key}=${val}`);
         }
       }
