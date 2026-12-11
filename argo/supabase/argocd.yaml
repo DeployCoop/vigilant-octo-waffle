@@ -34,7 +34,16 @@ spec:
             password: ${THIS_SUPA_DB_PASSWORD}
             database: ${THIS_SUPA_DB_DATABASE}
           analytics:
-            apiKey: ${THIS_SUPA_ANALYTICS_APIKEY}
+            publicAccessToken: ${THIS_SUPA_ANALYTICS_PUBLIC_TOKEN}
+            privateAccessToken: ${THIS_SUPA_ANALYTICS_PRIVATE_TOKEN}
+          s3:
+            keyId: ${THIS_SUPA_S3_KEY_ID}
+            accessKey: ${THIS_SUPA_S3_ACCESS_KEY}
+          realtime:
+            secretKeyBase: ${THIS_SUPA_REALTIME_SECRET_KEY_BASE}
+            dbEncKey: ${THIS_SUPA_REALTIME_DB_ENC_KEY}
+          meta:
+            cryptoKey: ${THIS_SUPA_META_CRYPTO_KEY}
         
         db:
           enabled: true

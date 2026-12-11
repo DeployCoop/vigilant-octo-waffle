@@ -237,9 +237,11 @@ stages: []
 
     const supabase = bp.stages[1].steps[0];
     assert.equal(supabase.id, 'supabase');
-    // 62 set: entries (slice A rewrote the step onto the vendored chart
-    // 0.8.0 schema); the runner never reads values:, so there must be none.
-    assert.equal(Object.keys(supabase.set ?? {}).length, 62);
+    // 73 set: entries (slice A rewrote the step onto the vendored chart
+    // 0.8.0 schema, +11 demo-default secretRef entries for
+    // analytics/s3/realtime/meta); the runner never reads values:, so
+    // there must be none.
+    assert.equal(Object.keys(supabase.set ?? {}).length, 73);
     assert.equal(collectOwnKeys(bp, 'values').length, 0, 'Supabase blueprint must not use values:');
     assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
     assert.equal(supabase.healthCheck?.type, 'podReady');
@@ -253,6 +255,25 @@ stages: []
     assert.equal(keys.name, 'supabase-secrets');
     assert.ok(Object.values(keys.literals ?? {}).every((v) => v.startsWith('${THIS_SUPA_')));
     assert.deepEqual(interpolationsOutsideKeys(bp), []);
+    // Demo-default hardening: analytics/s3/realtime/meta secrets come from
+    // the keys-provisioned Secret, never the chart's demo defaults.
+    assert.equal(keys.literals?.analyticsPublicToken, '${THIS_SUPA_ANALYTICS_PUBLIC_TOKEN}');
+    assert.equal(keys.literals?.analyticsPrivateToken, '${THIS_SUPA_ANALYTICS_PRIVATE_TOKEN}');
+    assert.equal(keys.literals?.s3KeyId, '${THIS_SUPA_S3_KEY_ID}');
+    assert.equal(keys.literals?.s3AccessKey, '${THIS_SUPA_S3_ACCESS_KEY}');
+    assert.equal(keys.literals?.realtimeSecretKeyBase, '${THIS_SUPA_REALTIME_SECRET_KEY_BASE}');
+    assert.equal(keys.literals?.realtimeDbEncKey, '${THIS_SUPA_REALTIME_DB_ENC_KEY}');
+    assert.equal(keys.literals?.metaCryptoKey, '${THIS_SUPA_META_CRYPTO_KEY}');
+    for (const section of ['analytics', 's3', 'realtime', 'meta']) {
+      assert.equal(supabase.set?.[`secret.${section}.secretRef`], 'supabase-secrets');
+    }
+    assert.equal(supabase.set?.['secret.analytics.secretRefKey.publicAccessToken'], 'analyticsPublicToken');
+    assert.equal(supabase.set?.['secret.analytics.secretRefKey.privateAccessToken'], 'analyticsPrivateToken');
+    assert.equal(supabase.set?.['secret.s3.secretRefKey.keyId'], 's3KeyId');
+    assert.equal(supabase.set?.['secret.s3.secretRefKey.accessKey'], 's3AccessKey');
+    assert.equal(supabase.set?.['secret.realtime.secretRefKey.secretKeyBase'], 'realtimeSecretKeyBase');
+    assert.equal(supabase.set?.['secret.realtime.secretRefKey.dbEncKey'], 'realtimeDbEncKey');
+    assert.equal(supabase.set?.['secret.meta.secretRefKey.cryptoKey'], 'metaCryptoKey');
   });
 
   it('validates the *arr NFS blueprint (slice B)', () => {
