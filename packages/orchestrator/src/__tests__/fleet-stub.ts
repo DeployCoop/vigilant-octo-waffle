@@ -3,8 +3,19 @@
  * (e.g. the C4 contract test). The full multi-context stub lives in
  * fleet.test.ts; this helper is deliberately minimal.
  */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { FleetDeps, FleetK8sClient } from '../fleet.js';
 import type { ClusterTelemetry } from '../k8s.js';
+
+/**
+ * Unpredictable per-process project root. A hardcoded '/tmp/...' literal
+ * here flows into loadProjectConfig's file opens and trips CodeQL
+ * js/insecure-temporary-file (alert #284); mkdtemp is the pattern the
+ * rest of the suite uses.
+ */
+const PROJECT_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-fleet-test-'));
 
 function telemetry(): ClusterTelemetry {
   return {
@@ -72,7 +83,7 @@ export function stubFleetDeps(): FleetDeps {
   return {
     client: new OneContextClient(),
     cdRunner: 'argocd',
-    projectRoot: '/tmp/vow-fleet-test',
+    projectRoot: PROJECT_ROOT,
     syncApp: async () => ({
       code: 0,
       status: 'completed',
