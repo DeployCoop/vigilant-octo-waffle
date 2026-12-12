@@ -14,6 +14,9 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { ClusterUnavailableError } from '../errors.js';
 import {
   listFleetClusters,
@@ -24,6 +27,11 @@ import {
 } from '../fleet.js';
 import type { ArgoAppStatus, ClusterTelemetry } from '../k8s.js';
 import type { CommandWaitResult } from '../executor.js';
+
+// Unpredictable per-process root: a hardcoded '/tmp/...' literal flows
+// into loadProjectConfig's file opens and trips CodeQL
+// js/insecure-temporary-file (alert #284).
+const PROJECT_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-fleet-test-'));
 
 interface StubContextState {
   telemetry: ClusterTelemetry;
@@ -164,7 +172,7 @@ function threeClusterClient(): { client: StubClient; deps: FleetDeps } {
       },
     }
   );
-  return { client, deps: { client, cdRunner: 'argocd', projectRoot: '/tmp/vow-fleet-test' } };
+  return { client, deps: { client, cdRunner: 'argocd', projectRoot: PROJECT_ROOT } };
 }
 
 function waitResult(code: number, taskId = 'task_test'): CommandWaitResult {
@@ -334,8 +342,8 @@ describe('broadcastApplication (wired)', () => {
     assert.equal(result.results.length, 2);
     assert.ok(result.results.every((r) => r.success));
     assert.deepEqual(syncCalls, [
-      { runner: 'argocd', appId: 'nextcloud', root: '/tmp/vow-fleet-test' },
-      { runner: 'argocd', appId: 'nextcloud', root: '/tmp/vow-fleet-test' },
+      { runner: 'argocd', appId: 'nextcloud', root: PROJECT_ROOT },
+      { runner: 'argocd', appId: 'nextcloud', root: PROJECT_ROOT },
     ]);
     // Context switches: one per target, then restore to the original.
     assert.deepEqual(client.switches, ['kind-local', 'k3d-edge', 'kind-local']);

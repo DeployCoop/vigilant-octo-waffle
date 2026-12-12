@@ -12,10 +12,39 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ~/.kube:/home/node/.kube:ro
-      - ./.env:/app/.env
-      - ./.env.enabler:/app/.env.enabler
+      # .env / .env.enabler are git-ignored, so a fresh checkout has neither
+      # file. Long syntax with create_host_path: false stops Docker from
+      # silently creating a DIRECTORY at a missing path (short syntax does,
+      # and the loader then died with EISDIR); a missing file instead fails
+      # `docker compose up` loudly with "bind source path does not exist".
+      # Create the files first — see README "Running with Docker Compose"
+      # (cp src/example.env .env). The mounts stay read-write: the control
+      # plane saves .env / .env.enabler back through the UI.
+      - type: bind
+        source: ./.env
+        target: /app/.env
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.env.enabler
+        target: /app/.env.enabler
+        bind:
+          create_host_path: false
       - ./.secrets:/app/.secrets
       - ./.argo_overrides:/app/.argo_overrides
+      # Override dirs: short syntax on purpose, matching .argo_overrides.
+      # These dirs are gitignored local state that usually does not exist
+      # on a fresh checkout, and every consumer tolerates their absence
+      # (existsSync guards; saveOverride mkdirs on demand). Compose has no
+      # skip-if-missing bind mount: long syntax with
+      # bind.create_host_path: false makes a missing source a hard error
+      # at `up` time ("bind source path does not exist"), which would break
+      # fresh checkouts — the E2 failure mode. Short syntax auto-creates
+      # the empty dir instead. Read-write, not :ro: the app writes
+      # overrides (saveOverride, profile import).
+      - ./.flux_overrides:/app/.flux_overrides
+      - ./.init_overrides:/app/.init_overrides
+      - ./.chart_overrides:/app/.chart_overrides
     environment:
       - NODE_ENV=production
     restart: unless-stopped

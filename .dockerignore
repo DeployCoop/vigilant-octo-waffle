@@ -1,6 +1,7 @@
 # Docker build context exclusions (Plan III §8.4).
 # The builder stage COPYs only the workspace manifests, packages/, apps/,
-# and src/ — everything below is secret, generated, or local state that
+# src/, migrations/, and the app catalog data trees (argo/, charts/, init/,
+# flux/) — everything below is secret, generated, or local state that
 # must never enter the build context (and therefore never the image).
 
 # VCS metadata and local secrets / runtime state
@@ -9,6 +10,9 @@
 .vow
 .vow-cache
 .argo_overrides
+.init_overrides
+.flux_overrides
+.chart_overrides
 
 # Dependencies and build outputs (rebuilt inside the image)
 **/node_modules

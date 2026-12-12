@@ -35,7 +35,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -46,11 +46,20 @@ jobs:
         # prepare build, coupling this workflow to the engine's health.
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # E4: the base-path test ran nowhere (not in any CI job, not in
+      # check.sh) — the asset-prefix contract it pins is exactly what
+      # a wrong GITHUBIO_BASE_PATH breaks, silently, on Pages.
+      - name: Base-path tests
+        run: pnpm --filter @vow/githubio test
+
       - name: Build static export
         env:
-          # A project Pages site is served from /<repo-name>; PR builds
-          # verify the root-served variant instead.
-          GITHUBIO_BASE_PATH: ${{ github.event_name != 'pull_request' && '/vigilant-octo-waffle' || '' }}
+          # A project Pages site is served from /<repo-name>. PR builds
+          # verify the same basePath variant main deploys (E4: the old
+          # root-served PR build never exercised the deployed config,
+          # and the upload step below is skipped on PRs, so the built
+          # output is only ever verified, never served, on a PR).
+          GITHUBIO_BASE_PATH: /vigilant-octo-waffle
         run: pnpm --filter @vow/githubio build
 
       - name: Upload Pages artifact
