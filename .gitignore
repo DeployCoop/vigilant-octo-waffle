@@ -5,6 +5,8 @@
 .aider*
 .argo_overrides
 .init_overrides
+.flux_overrides
+.chart_overrides
 node_modules/
 .next/
 # apps/githubio static export (deployed to GitHub Pages by workflow)

@@ -510,6 +510,38 @@ export function assertCommandSuccess(result: CommandWaitResult, label: string): 
   }
 }
 
+/**
+ * Batch E3: resolve a binary the way spawn(..., { shell: false }) does —
+ * an executable file on the effective PATH, or an executable at an
+ * explicit path. Returns the resolved path, or null when the binary is
+ * absent. Used by runCommand to fail closed with a typed "not available
+ * in this image" error instead of a bare spawn ENOENT: the image does
+ * not ship every allowlisted binary (k3s is deliberately absent — see
+ * the Dockerfile), so a missing binary must say so, not just fail to
+ * spawn.
+ */
+function resolveBinaryOnPath(binary: string, envPath: string | undefined): string | null {
+  if (binary.includes(path.sep)) {
+    try {
+      fs.accessSync(binary, fs.constants.X_OK);
+      return binary;
+    } catch {
+      return null;
+    }
+  }
+  const dirs = (envPath ?? '').split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const candidate = path.join(dir, binary);
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch {
+      // Not in this directory — keep looking.
+    }
+  }
+  return null;
+}
+
 export class ProcessManager {
   private tasks: Map<string, TaskRun> = new Map();
   private store: TaskStore | null = null;
@@ -684,6 +716,27 @@ export class ProcessManager {
       'system',
       `Executing: ${effectiveCmd} ${redactSensitiveArgs(effectiveArgs).join(' ')}`
     );
+
+    // Batch E3: fail closed with a typed error when the binary is not
+    // installed, instead of a bare `spawn <bin> ENOENT` in the task
+    // log. The effective PATH is the merged spawn env, so this resolves
+    // exactly what spawn would resolve. Validation (allowlist + arg
+    // policy) already ran above, so this never widens what may run —
+    // it only names why an allowed route cannot run in this image
+    // (k3s is the deliberate case: not shipped, see the Dockerfile).
+    const effectivePath = { ...process.env, ...options.env }.PATH;
+    if (!resolveBinaryOnPath(effectiveCmd, effectivePath)) {
+      task.status = 'failed';
+      task.finishedAt = new Date().toISOString();
+      this.appendLog(
+        task,
+        'system',
+        `Binary "${effectiveCmd}" is not available in this image: it is not installed on PATH, so this route cannot run here (see the Dockerfile base stage for the binaries this image ships).`
+      );
+      this.persist(task);
+      task.emitter.emit('close', null);
+      return task;
+    }
 
     try {
       const child = spawn(effectiveCmd, effectiveArgs, {

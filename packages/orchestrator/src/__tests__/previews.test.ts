@@ -1,5 +1,8 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   createPreviewEnvironment,
   destroyPreviewEnvironment,
@@ -36,7 +39,10 @@ async function expirePreview(id: string, harness: DepsHarness): Promise<void> {
   await listPreviewEnvironments();
 }
 
-const PROJECT_ROOT = '/tmp/vow-previews-test';
+// Unpredictable per-process root: a hardcoded '/tmp/...' literal flows
+// into loadProjectConfig's file opens and trips CodeQL
+// js/insecure-temporary-file (alert #284).
+const PROJECT_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-previews-test-'));
 
 function catalogApp(overrides: Partial<CatalogAppMeta> & { appId: string }): CatalogAppMeta {
   return {

@@ -49,7 +49,16 @@ pnpm start
 
 ### Running with Docker Compose
 
+`.env` and `.env.enabler` are git-ignored, so a fresh checkout has neither
+file — create them first, otherwise `docker compose up` fails with
+`bind source path does not exist` (the compose mounts do not auto-create
+them, so a missing file can no longer silently become a directory):
+
 ```bash
+# Create the config files (required before the first `up`)
+cp src/example.env .env
+cp src/example.env.enabler .env.enabler
+
 # Build and run the control plane container
 docker compose up -d
 ```
