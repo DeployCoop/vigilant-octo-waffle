@@ -104,6 +104,15 @@ RUN curl -fsSL -o argocd "https://github.com/argoproj/argo-cd/releases/download/
 # https://github.com/fluxcd/flux2/releases/download/v<version>/flux_<version>_checksums.txt
 # entry for flux_<version>_linux_amd64.tar.gz. (FLUX_VERSION is bare —
 # the release tag is v<version> but the tarball name has no `v`.)
+# The CLI deliberately runs ahead of the in-cluster controllers
+# (Flux 2.7.5, the Kubernetes 1.32 ceiling): cluster-mode
+# `flux migrate` rewrites stored versions to each CRD's own storage
+# version, so a newer CLI is skew-safe for the upgrade procedure in
+# docs/FLUX_UPGRADE.md. Filesystem migration is NOT skew-safe by
+# default — pass `flux migrate -f . --version=2.7` for this repo.
+# Do not use this CLI's `flux install`/`bootstrap` against the
+# 1.32 cluster: it would install 2.10 controllers needing k8s
+# 1.35.2+.
 ARG FLUX_VERSION="2.10.2"
 ARG FLUX_SHA256="bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544"
 RUN curl -fsSL -o flux.tar.gz "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_amd64.tar.gz" \
