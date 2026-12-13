@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://helm.goharbor.io
     chart: harbor
-    targetRevision: 1.19.4
+    targetRevision: 1.20.0
     helm:
       values: |
         expose:
@@ -984,7 +984,7 @@ spec:
           type: internal
           internal:
             image:
-              repository: goharbor/redis-photon
+              repository: goharbor/valkey-photon # chart default since the Redis->Valkey switch; redis-photon has no v2.15.4/v2.16.0 image
             # set the service account to be used, default if left empty
             serviceAccountName: ""
             # mount the service account token
