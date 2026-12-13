@@ -247,7 +247,10 @@ spec:
           enabled: true
           image:
             repository: redis
-            tag: "7-alpine"
+            # Redis 8 (big-update Dec 2026): the chart default
+            # still pins 7-alpine by digest; AOF data carries
+            # forward across the 7 -> 8 major.
+            tag: "8-alpine"
             pullPolicy: IfNotPresent
           service:
             port: 6379
