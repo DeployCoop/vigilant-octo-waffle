@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://github.com/cvat-ai/cvat
     path: helm-chart
-    targetRevision: v2.84.0
+    targetRevision: v2.85.0
     helm:
       values: |
         # Default values for cvat.
