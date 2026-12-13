@@ -18,7 +18,6 @@
 127.0.0.1 keycloak.${THIS_DOMAIN}
 127.0.0.1 kubeshark.${THIS_DOMAIN}
 127.0.0.1 lab.${THIS_DOMAIN}
-127.0.0.1 ltb.${THIS_DOMAIN}
 127.0.0.1 mariadb-operator.${THIS_DOMAIN}
 127.0.0.1 mariadb-operator-crds.${THIS_DOMAIN}
 127.0.0.1 master.seaweedfs.${THIS_DOMAIN}
@@ -32,7 +31,6 @@
 127.0.0.1 opensearch-dashboards.${THIS_DOMAIN}
 127.0.0.1 opentelemetry.${THIS_DOMAIN}
 127.0.0.1 pgbounder-airflow.${THIS_DOMAIN}
-127.0.0.1 phpldapadmin.${THIS_DOMAIN}
 127.0.0.1 pipe.${THIS_DOMAIN}
 127.0.0.1 prometheus.${THIS_DOMAIN}
 127.0.0.1 rancher.${THIS_DOMAIN}
@@ -47,3 +45,4 @@
 127.0.0.1 traefik.${THIS_DOMAIN}
 127.0.0.1 trino.${THIS_DOMAIN}
 127.0.0.1 vigil.${THIS_DOMAIN}
+127.0.0.1 ipa.${THIS_DOMAIN}
