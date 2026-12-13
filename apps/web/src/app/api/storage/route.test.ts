@@ -118,7 +118,7 @@ describe('GET /api/storage', () => {
     // Engine flags: lvm/hostpath default on, zfs on via env, the rest off.
     expect(body.openEBS.configuredEngines).toEqual({
       lvm: true, hostpath: true, zfs: true, rawfile: false, mayastor: false,
-      nats: false, minio: false, loki: false, alloy: false, nfs: false,
+      nats: false, loki: false, alloy: false, nfs: false,
     });
     // Project env wins over the status-reported config.
     expect(body.openEBS.config.vg).toBe('DataVG');

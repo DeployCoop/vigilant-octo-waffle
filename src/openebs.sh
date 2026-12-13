@@ -276,32 +276,7 @@ EOF
   fi
 
   # --------------------------------------------------------------------------
-  # 5. MinIO Object Store
-  # --------------------------------------------------------------------------
-  if [[ "${THIS_OPENEBS_ENABLE_MINIO:-false}" == "true" ]]; then
-    local minio_chart="/root/charts/minio"
-    if [[ -d "${minio_chart}" ]]; then
-      echo "--> Deploying MinIO Object Storage..."
-      helm upgrade --install openebs-minio "${minio_chart}" \
-        --namespace "${ns}" \
-        --create-namespace \
-        --set "mode=standalone" \
-        --set "replicas=1" \
-        --set "persistence.storageClass=${THIS_LVM_STORAGECLASS:-openebs-lvmpv}" \
-        --set "persistence.size=10Gi" \
-        --timeout 5m0s
-    fi
-  elif [[ "${THIS_OPENEBS_ENABLE_MINIO:-false}" == "false" ]]; then
-    if helm list -n "${ns}" | grep -q "openebs-minio"; then
-      echo "--> Disabling MinIO Object Storage..."
-      helm uninstall openebs-minio -n "${ns}" || true
-    fi
-    kubectl delete statefulset -n "${ns}" openebs-minio --ignore-not-found
-    kubectl delete svc -n "${ns}" openebs-minio openebs-minio-svc openebs-minio-console --ignore-not-found
-  fi
-
-  # --------------------------------------------------------------------------
-  # 6. Loki Log Aggregator
+  # 5. Loki Log Aggregator
   # --------------------------------------------------------------------------
   if [[ "${THIS_OPENEBS_ENABLE_LOKI:-false}" == "true" ]]; then
     local loki_chart="/root/charts/loki"

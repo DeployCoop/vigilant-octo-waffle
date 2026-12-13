@@ -197,9 +197,8 @@ describe('preserveUnknown sweep: real templates', () => {
     assert.ok(out.includes('$releaseName'), 'Alloy discovery config keeps its Go-template locals');
     assert.ok(out.includes('discovery.relabel'), 'Alloy blocks intact');
     assert.ok(!out.includes('${THIS_'), 'every THIS_* reference expanded');
-    assert.match(out, /enabled: false/, 'minio toggle renders its default.env value');
-    const on = substituteVariables(raw, { ...env, THIS_OPENEBS_ENABLE_MINIO: 'true' }, { preserveUnknown: true });
-    assert.match(on, /enabled: true/, 'minio toggle honors the configured value');
+    assert.match(out, /minio:\n\s+enabled: false/, 'loki bundled minio stays disabled (removed Dec 2026)');
+    assert.ok(!out.includes('THIS_OPENEBS_ENABLE_MINIO'), 'no minio toggle remains');
   });
 });
 

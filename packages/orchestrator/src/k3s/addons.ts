@@ -245,7 +245,6 @@ export interface OpenEBSEngineStatus {
   rawfile: boolean;
   mayastor: boolean;
   nats: boolean;
-  minio: boolean;
   loki: boolean;
   alloy: boolean;
   nfs: boolean;
@@ -299,7 +298,6 @@ export interface OpenEBSInstallOptions {
   enableRawfile?: boolean;
   enableMayastor?: boolean;
   enableNats?: boolean;
-  enableMinio?: boolean;
   enableLoki?: boolean;
   enableAlloy?: boolean;
   enableNfs?: boolean;
@@ -340,7 +338,6 @@ export function installK3sStorage(projectRoot: string, options?: OpenEBSInstallO
   if (options?.enableRawfile !== undefined) args.push('--enable-rawfile', String(options.enableRawfile));
   if (options?.enableMayastor !== undefined) args.push('--enable-mayastor', String(options.enableMayastor));
   if (options?.enableNats !== undefined) args.push('--enable-nats', String(options.enableNats));
-  if (options?.enableMinio !== undefined) args.push('--enable-minio', String(options.enableMinio));
   if (options?.enableLoki !== undefined) args.push('--enable-loki', String(options.enableLoki));
   if (options?.enableAlloy !== undefined) args.push('--enable-alloy', String(options.enableAlloy));
   if (options?.enableNfs !== undefined) args.push('--enable-nfs', String(options.enableNfs));
