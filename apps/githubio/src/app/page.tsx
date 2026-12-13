@@ -23,7 +23,7 @@ const FEATURES = [
   {
     icon: '🧩',
     title: '45+ apps, one catalog',
-    body: 'Harbor, Nextcloud, OpenProject, Keycloak, OpenLDAP, Supabase, Drupal, OpenBAO, OpenSearch and more — each a templated manifest set you can enable, disable, and override without forking the repo.',
+    body: 'Harbor, Nextcloud, OpenProject, Keycloak, FreeIPA, Supabase, Drupal, OpenBAO, OpenSearch and more — each a templated manifest set you can enable, disable, and override without forking the repo.',
   },
   {
     icon: '🖥️',
@@ -39,7 +39,7 @@ const FEATURES = [
 
 const APPS = [
   'ArgoCD', 'cert-manager', 'Harbor', 'Keycloak', 'Nextcloud', 'OpenProject',
-  'OpenLDAP', 'OpenBAO', 'OpenSearch', 'Supabase', 'Drupal', 'FOSSBilling',
+  'FreeIPA', 'OpenBAO', 'OpenSearch', 'Supabase', 'Drupal', 'FOSSBilling',
   'kube-prometheus-stack', 'Kubeshark', 'OpenEBS', 'Velero', '…and 30+ more',
 ];
 

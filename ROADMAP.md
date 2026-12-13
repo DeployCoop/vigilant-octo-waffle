@@ -6,7 +6,7 @@ The project provides a local Kubernetes environment with:
 - KinD/K3s cluster
 - ArgoCD for GitOps deployments
 - TLS with mkcert
-- Multi-application support (OpenLDAP, Harbor, Nextcloud, OpenProject, etc.)
+- Multi-application support (FreeIPA, Harbor, Nextcloud, OpenProject, etc.)
 - Configurable via .env and .env.enabler
 - Optional role-based authorization (CASL): named principals with per-principal tokens or OIDC sign-in, scoped grants/revocations, secret redaction, and an audit log — managed in Settings → Access & Audit or via `vow authz` (see ARCHITECTURE.md § Authorization Model)
 - K3D as an alternative cluster platform alongside KinD and K3s (`cluster.ts` supports `kind`/`k3d`/`k3s`; `src/k3dUp.sh` / `src/k3dDown.sh`)

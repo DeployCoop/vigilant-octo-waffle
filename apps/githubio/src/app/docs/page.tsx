@@ -33,7 +33,7 @@ export default function DocsOverview() {
         </li>
         <li>
           A catalog of <b>45+ applications</b> (Harbor, Nextcloud, Keycloak,
-          OpenLDAP, Supabase, OpenBAO, OpenSearch, …) rendered from templates
+          FreeIPA, Supabase, OpenBAO, OpenSearch, …) rendered from templates
           you configure in <code>.env</code>.
         </li>
         <li>

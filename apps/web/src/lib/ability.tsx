@@ -208,7 +208,7 @@ export function AbilityProvider({ children }: { children: ReactNode }) {
               {status === 'unknown-principal'
                 ? 'Identity not provisioned'
                 : authTab === 'ldap'
-                  ? 'Sign in with OpenLDAP Directory'
+                  ? 'Sign in with LDAP Directory'
                   : 'Sign in with a principal token'}
             </h2>
             {ldap?.enabled && (
@@ -225,7 +225,7 @@ export function AbilityProvider({ children }: { children: ReactNode }) {
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  OpenLDAP Directory
+                  LDAP Directory
                 </button>
                 <button
                   type="button"
@@ -251,7 +251,7 @@ export function AbilityProvider({ children }: { children: ReactNode }) {
                     ? 'Directory authentication failed. Check your username and password.'
                     : 'That token was not accepted. Paste a valid principal token to continue.'
                   : authTab === 'ldap'
-                    ? `Sign in with your Axonwall OpenLDAP account (${ldap?.baseDn ?? 'directory'}) or break-glass owner credentials.`
+                    ? `Sign in with your Axonwall directory account (${ldap?.baseDn ?? 'directory'}) or break-glass owner credentials.`
                     : 'Authorization is enabled for this deployment. Paste your principal token (issued by `vow authz add` or the Access page) to continue.'}
             </p>
             {authTab === 'ldap' ? (

@@ -20,7 +20,7 @@ This project provides a **Kubernetes cluster setup** using [KinD](https://kind.s
 - **Local Kubernetes Cluster**: Spin up a KinD or K3s cluster with a single command or web click.
 - **Dual GitOps CD Runners (ArgoCD & FluxCD)**: Full support for both [ArgoCD](https://argoproj.github.io/argocd/) and [FluxCD](https://fluxcd.io) (`THIS_CD_RUNNER:=argocd|flux|both`).
 - **TLS with mkcert**: Generate trusted certificates for local development (e.g., `https://example.com`).
-- **Multi-App Support**: Includes 45+ open-source applications (OpenLDAP, Harbor, Nextcloud, OpenProject, and more).
+- **Multi-App Support**: Includes 45+ open-source applications (FreeIPA, Harbor, Nextcloud, OpenProject, and more).
 - **Customizable**: Use web Config Studio or `.env` and `.env.enabler` to configure services and toggles.
 
 ---
@@ -166,7 +166,7 @@ When running K3s (`THIS_K8S_TYPE="k3s"`), you can seamlessly expand your cluster
 - **kubeshark
 - **openbao
 - **openebs
-- **openldap
+- **freeipa
 - **openproject
 - **opensearch
 - **opensearch-operator
