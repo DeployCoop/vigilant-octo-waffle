@@ -22,8 +22,8 @@ spec:
         labels: {}
         
         image:
-          repository: ghcr.io/slok/sloth
-          tag: v0.12.0
+          repository: slok/sloth
+          tag: v0.16.0
         
         # -- Container resources: requests and limits for CPU, Memory
         resources:

@@ -22,10 +22,10 @@ spec:
     # single-node); the values shape below is unchanged from 1.24.4.
     repoURL: https://grafana-community.github.io/helm-charts
     chart: tempo
-    targetRevision: 3.2.1
+    targetRevision: 3.2.2
     helm:
       values: |
-        # Tempo 3.2.1 (app 3.1.1), monolithic single-replica mode.
+        # Tempo 3.2.2 (app 3.1.2), monolithic single-replica mode.
         # Tempo has no standalone UI (tempoQuery stays off, the chart
         # default); traces are queried through Grafana, which gets a
         # Tempo datasource in the kube-prometheus-stack app.
