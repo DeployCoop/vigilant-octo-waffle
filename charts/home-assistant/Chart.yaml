@@ -4,7 +4,7 @@ name: home-assistant
 
 version: 0.1.0
 
-appVersion: "2026.11.3"
+appVersion: "2026.12.2"
 
 description: "Home Assistant — open-source local home automation (Home Assistant Container) with persistent /config, ClusterIP service, and Vigilant-octo-waffle TLS ingress"
 
