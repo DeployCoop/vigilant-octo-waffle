@@ -59,7 +59,6 @@ CORE_NAMESPACES=(
   "ingress-nginx"
   "traefik"
   "velero"
-  "minio"
   "opensearch"
   "vault"
 )

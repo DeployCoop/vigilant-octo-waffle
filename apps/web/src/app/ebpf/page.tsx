@@ -142,7 +142,6 @@ export default function EbpfFlowsPage() {
             <option value="nextcloud">nextcloud</option>
             <option value="postgres">postgres</option>
             <option value="redis">redis</option>
-            <option value="minio">minio</option>
             <option value="argocd">argocd</option>
           </select>
 

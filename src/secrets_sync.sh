@@ -113,7 +113,6 @@ else
   if [[ "${AIRFLOW_ENABLED:-false}" == "true" ]]; then TARGET_NAMESPACES+=("airflow"); fi
   if [[ "${HARBOR_ENABLED:-false}" == "true" ]]; then TARGET_NAMESPACES+=("harbor"); fi
   if [[ "${OPENSEARCH_ENABLED:-false}" == "true" ]]; then TARGET_NAMESPACES+=("opensearch"); fi
-  if [[ "${MINIO_OPERATOR_ENABLED:-false}" == "true" || "${MINIO_TENANT_ENABLED:-false}" == "true" ]]; then TARGET_NAMESPACES+=("minio"); fi
   if [[ "${VELERO_ENABLED:-false}" == "true" ]]; then TARGET_NAMESPACES+=("velero"); fi
   if [[ "${VAULT_ENABLED:-false}" == "true" || "${BAO_ENABLED:-false}" == "true" ]]; then TARGET_NAMESPACES+=("vault"); fi
 fi

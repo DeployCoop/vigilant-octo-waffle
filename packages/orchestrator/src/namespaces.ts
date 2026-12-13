@@ -50,7 +50,6 @@ const DEFAULT_CORE_NAMESPACES: Array<{ name: string; category: NamespaceDefiniti
   { name: 'ingress-nginx', category: 'core' },
   { name: 'traefik', category: 'core' },
   { name: 'velero', category: 'security' },
-  { name: 'minio', category: 'storage' },
   { name: 'opensearch', category: 'monitoring' },
   { name: 'vault', category: 'security' },
 ];

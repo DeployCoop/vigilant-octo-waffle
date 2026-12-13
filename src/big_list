@@ -13,8 +13,6 @@ src/kube-prometheus-stack.sh
 src/kubeshark.sh
 src/mariadb-operator-crds.sh
 src/mariadb-operator.sh
-src/minio-operator.sh
-src/minio-tenant.sh
 src/nextcloud.sh
 src/nextjs-docker.sh
 src/node-feature-discovery.sh

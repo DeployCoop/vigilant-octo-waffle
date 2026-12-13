@@ -241,10 +241,12 @@ describe('velero BackupStorageLocation: real SeaweedFS S3 backend', () => {
     );
   });
 
-  it('minio-tenant provisions the velero bucket so the BSL validates', () => {
-    const out = renderAppManifest(repoRoot, 'minio-tenant');
-    assert.ok(out, 'minio-tenant manifest renders');
-    assert.match(out, /- name: velero-backups/, 'tenant creates the velero-backups bucket');
+  it('seaweedfs provisions the velero bucket so the BSL validates', () => {
+    const out = renderAppManifest(repoRoot, 'seaweedFS');
+    assert.ok(out, 'seaweedFS manifest renders');
+    assert.match(out, /- name: velero-backups/, 's3.createBuckets creates the velero-backups bucket');
+    assert.match(out, /- name: opencti-bucket/, 's3.createBuckets creates the opencti-bucket bucket');
+    assert.match(out, /existingConfigSecret: seaweedfs-s3-config/, 'S3 identity auth secret wired');
   });
 });
 

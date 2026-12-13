@@ -119,7 +119,7 @@ export default function TracesStudioPage() {
             <option value="keycloak-auth">keycloak-auth</option>
             <option value="nextcloud-core">nextcloud-core</option>
             <option value="postgresql">postgresql</option>
-            <option value="minio-s3">minio-s3</option>
+            <option value="seaweedfs-s3">seaweedfs-s3</option>
             <option value="argocd-server">argocd-server</option>
           </select>
         </div>

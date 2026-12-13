@@ -280,20 +280,6 @@ export const APP_CATALOG: AppDefinition[] = [
     estimatedMemoryMb: 384,
   },
   {
-    id: 'minio-tenant',
-    name: 'MinIO Object Storage',
-    category: 'Databases & Storage',
-    description: 'High-performance, S3-compatible enterprise object storage tenant',
-    enablerVar: 'MINIO_TENANT_ENABLED',
-    argoPath: 'argo/minio-tenant',
-    initPath: 'init/pre-minio-tenant',
-    subdomain: 'minio-console',
-    port: 443,
-    docsUrl: 'https://min.io/docs/minio/kubernetes/upstream/',
-    icon: 'HardDrive',
-    estimatedMemoryMb: 512,
-  },
-  {
     id: 'seaweedfs',
     name: 'SeaweedFS',
     category: 'Databases & Storage',
@@ -696,9 +682,9 @@ export const DEPLOYMENT_PRESETS: DeploymentPreset[] = [
   {
     id: 'storage',
     name: 'Dev & Storage',
-    description: 'Core + PostgreSQL (Kubegres) + MinIO S3 + OpenEBS',
+    description: 'Core + PostgreSQL (Kubegres) + SeaweedFS S3 + OpenEBS',
     estimatedMemoryMb: 3584,
-    apps: ['argocd', 'certmanager', 'kubegres', 'minio-tenant', 'openebs'],
+    apps: ['argocd', 'certmanager', 'kubegres', 'seaweedfs', 'openebs'],
   },
   {
     id: 'observability',
