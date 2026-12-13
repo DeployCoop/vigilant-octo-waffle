@@ -242,9 +242,19 @@ export class ClusterBringUpEngine extends EventEmitter {
               }
             }
             if (cdRunner === 'flux' || cdRunner === 'both') {
+              // Pin to THIS_FLUX_VERSION (default v2.7.5, the k8s 1.32
+              // ceiling; see docs/FLUX_UPGRADE.md) instead of
+              // releases/latest, which now ships Flux 2.10 requiring
+              // Kubernetes 1.35.2+. Validate before interpolating
+              // into the shell command.
+              const fluxVersion = /^v\d+\.\d+\.\d+$/.test(
+                config.raw.THIS_FLUX_VERSION || ''
+              )
+                ? config.raw.THIS_FLUX_VERSION
+                : 'v2.7.5';
               try {
                 await execAsync(
-                  'kubectl apply --server-side --force-conflicts -f https://github.com/fluxcd/flux2/releases/latest/download/install.yaml',
+                  `kubectl apply --server-side --force-conflicts -f https://github.com/fluxcd/flux2/releases/download/${fluxVersion}/install.yaml`,
                   { cwd: root, env: { ...process.env, ...config.raw } }
                 );
               } catch {
