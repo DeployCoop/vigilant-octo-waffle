@@ -70,8 +70,8 @@ RUN curl -Lo ./kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd6
 # .github/workflows/ci.yml (Plan III §8.2) so CI tests the helm the image
 # ships. Bump HELM_VERSION and HELM_SHA256 together; the digest is the
 # official https://get.helm.sh/helm-<version>-linux-amd64.tar.gz.sha256sum.
-ARG HELM_VERSION="v3.17.1"
-ARG HELM_SHA256="3b66f3cd28409f29832b1b35b43d9922959a32d795003149707fea84cbcd4469"
+ARG HELM_VERSION="v4.3.3"
+ARG HELM_SHA256="6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656"
 RUN curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
     && echo "${HELM_SHA256}  helm.tar.gz" | sha256sum -c - \
     && tar -zxvf helm.tar.gz \
