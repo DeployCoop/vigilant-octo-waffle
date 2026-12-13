@@ -1,0 +1,83 @@
+metadata:
+  name: kasm-${THIS_NAMESPACE}
+  namespace: argocd
+spec:
+  destination:
+    namespace: ${THIS_NAMESPACE}
+    server: https://kubernetes.default.svc
+  project: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - ServerSideApply=false
+  source:
+    # Kasm Workspaces platform (kasmtech/kasm-helm), chart 1.1190.9 /
+    # appVersion 1.19.0, pinned to the exact commit carrying that chart
+    # version (release/1.1190.9 head, verified 2026-12-13; the repo's
+    # default branch still sits on the older 1.1190.6, and 1.1190.8
+    # fixed a version-upgrade path that could delete the bundled
+    # database, so do not pin below 1.1190.8). Upstream publishes no
+    # Helm repo, so this is a git source like argo/supabase.
+    #
+    # Session capacity does NOT come from this chart: it creates no
+    # Role/RoleBinding and the manager gets no pod-creation RBAC.
+    # Workspaces run on Docker Agent hosts or server pools registered
+    # in the Kasm UI (or preseeded autoscale configs) after install.
+    path: charts/kasm-helm
+    repoURL: https://github.com/kasmtech/kasm-helm.git
+    targetRevision: b3407f268a710ee140ccb0efcbd29e7ada14f5b4
+    helm:
+      releaseName: kasm
+      values: |
+        # Kasm Workspaces 1.19.0 — browser-based workspace platform
+        # (api, manager, proxy, guac, RDP gateway, bundled PostgreSQL).
+        # Credential values are envsubst placeholders only; never
+        # commit literal values here.
+        #
+        # All five kasmSecrets passwords are pinned from THIS_KASM_*
+        # vars, including the internal manager/service tokens. The
+        # chart otherwise generates them with randAlphaNum and only
+        # preserves them via Helm lookup, which ArgoCD rendering does
+        # not support — unpinned values would re-randomize on every
+        # sync and break the database and admin logins.
+        deploymentSize: small
+        publicAddr: ${THIS_KASM_HOST}.${THIS_DOMAIN}
+        # Frozen point-in-time image tag; the chart default is the
+        # rolling "1.19.0-rolling" tag.
+        useImageTags: "1.19.0"
+        # Ingress in front of the proxy requires a ClusterIP proxy
+        # service (chart default is LoadBalancer).
+        proxyService:
+          type: ClusterIP
+        ingress:
+          enabled: true
+          tls: true
+          backendProtocol: http
+          ingressClassName: ${THIS_CLUSTER_INGRESS}
+        certificate:
+          certManager:
+            enabled: true
+            # No wildcard SAN: *.kasm.<domain> needs a DNS-01 issuer.
+            addWildCard: false
+            issuerName: ${THIS_CLUSTER_ISSUER}
+            issuerKind: ClusterIssuer
+            issuerGroup: cert-manager.io
+        kasmSecrets:
+          passwords:
+            admin-password: "${THIS_KASM_ADMIN_PASSWORD}"
+            user-password: "${THIS_KASM_USER_PASSWORD}"
+            db-password: "${THIS_KASM_DB_PASSWORD}"
+            manager-token: "${THIS_KASM_MANAGER_TOKEN}"
+            service-token: "${THIS_KASM_SERVICE_TOKEN}"
+        database:
+          storage:
+            storageClassName: ${THIS_STORAGECLASS}
+            pvcSize: 8
+        dbManagement:
+          # Required for the first install. Before upgrading Kasm to a
+          # new version, flip this to false and set
+          # dbManagement.upgrade.enable=true so the chart dumps and
+          # restores the database instead of initializing an empty one.
+          initialize: true
