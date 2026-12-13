@@ -63,37 +63,16 @@ spec:
             user: ${THIS_SUPA_MINIO_USER}
             password: ${THIS_SUPA_MINIO_PASSWORD}
 
-        # Image pins carried from the old values, remapped to
-        # image.<component>.tag (kong uses the chart-default
-        # kong/kong repository, matching the blueprint). The db pin
-        # holds PostgreSQL
-        # 15; the vendored chart default is PG17 (17.6.1.136) --
-        # adopting PG17 is a separate decision.
+        # Only the db image is pinned: it holds PostgreSQL 15; the
+        # vendored chart default is PG17 (17.6.1.136) -- adopting
+        # PG17 (a data-directory major upgrade) is a separate
+        # decision. Every other component uses the vendored chart
+        # 0.8.0 default tag as a compat set; the previous overrides
+        # pinned them years backwards (studio Mar 2024, kong 2.8.1,
+        # auth v2.143.0, ...) against that same chart.
         image:
           db:
             tag: 15.1.0.147
-          auth:
-            tag: v2.143.0
-          rest:
-            tag: v12.0.1
-          realtime:
-            tag: v2.27.5
-          meta:
-            tag: v0.80.0
-          storage:
-            tag: v0.46.4
-          imgproxy:
-            tag: v3.8.0
-          kong:
-            tag: 2.8.1
-          analytics:
-            tag: 1.4.0
-          vector:
-            tag: 0.34.0-alpine
-          functions:
-            tag: v1.41.2
-          studio:
-            tag: 20240326-5e5586d
 
         deployment:
           # Analytics and vector are disabled by default in the

@@ -294,18 +294,26 @@ stages:
 
     const supabase = bp.stages[1].steps[0];
     assert.equal(supabase.id, 'supabase');
-    // 77 set: entries (slice A rewrote the step onto the vendored chart
+    // 66 set: entries (slice A rewrote the step onto the vendored chart
     // 0.8.0 schema, +11 demo-default secretRef entries for
     // analytics/s3/realtime/meta; slice F +4 for the residual minio /
-    // dashboard-OpenAI demo defaults); the runner never reads values:,
-    // so there must be none.
-    assert.equal(Object.keys(supabase.set ?? {}).length, 77);
+    // dashboard-OpenAI demo defaults; big-update Dec 2026 -11 stale
+    // image-tag overrides, leaving only the PG15 db pin); the runner
+    // never reads values:, so there must be none.
+    assert.equal(Object.keys(supabase.set ?? {}).length, 66);
     assert.equal(collectOwnKeys(bp, 'values').length, 0, 'Supabase blueprint must not use values:');
     assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
     assert.equal(supabase.healthCheck?.type, 'podReady');
     // PG15, not PG16 (docs said PG16) and not the vendored chart's PG17
     // default: the db image pin holds PostgreSQL 15.
     assert.equal(supabase.set?.['image.db.tag'], '15.1.0.147');
+    // No other component image is pinned: the vendored chart 0.8.0
+    // defaults are the compat set (the old overrides pinned studio
+    // to Mar 2024, kong to 2.8.1, etc. against that same chart).
+    assert.deepEqual(
+      Object.keys(supabase.set ?? {}).filter((k) => k.startsWith('image.')),
+      ['image.db.tag']
+    );
     assert.match(bp.metadata.description ?? '', /PostgreSQL 15/);
     // Secrets only via keys: — every literal is a fail-closed ${...} env ref,
     // and no interpolation appears anywhere outside a keys subtree.
@@ -374,8 +382,8 @@ stages:
     assert.equal(step.namespace, 'supabase');
     assert.equal(step.set?.['deployment.db.fullnameOverride'], 'supabase-postgres');
     assert.equal(step.healthCheck?.type, 'podReady');
-    // 78 set: entries = the Next.js step's 77 + the fullnameOverride.
-    assert.equal(Object.keys(step.set ?? {}).length, 78);
+    // 67 set: entries = the Next.js step's 66 + the fullnameOverride.
+    assert.equal(Object.keys(step.set ?? {}).length, 67);
     // Keys/set parity via the shared helper: identical literals, and the
     // set: maps differ ONLY by the fullnameOverride (and the keys Secret
     // namespace follows the step namespace).
