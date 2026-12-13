@@ -203,20 +203,20 @@ describe('preserveUnknown sweep: real templates', () => {
   });
 });
 
-describe('velero BackupStorageLocation: real MinIO S3 backend', () => {
-  it('velero app renders provider aws, the real bucket, and the MinIO endpoint', () => {
+describe('velero BackupStorageLocation: real SeaweedFS S3 backend', () => {
+  it('velero app renders provider aws, the real bucket, and the SeaweedFS endpoint', () => {
     const out = renderAppManifest(repoRoot, 'velero');
     assert.ok(out, 'velero manifest renders');
     assert.match(out, /provider: "aws"/, 'BSL provider is aws (S3), not the placeholder openebs');
     assert.match(out, /bucket: "velero-backups"/, 'BSL bucket is the real velero-backups bucket');
     assert.ok(!out.includes('provider: "openebs"'), 'no placeholder provider remains');
     assert.ok(!out.includes('bucket: "example"'), 'no placeholder bucket remains');
-    assert.match(out, /region: "us-east-1"/, 'AWS plugin region set (MinIO default)');
-    assert.match(out, /s3ForcePathStyle: "true"/, 'path-style addressing for MinIO');
+    assert.match(out, /region: "us-east-1"/, 'AWS plugin region set (SeaweedFS convention)');
+    assert.match(out, /s3ForcePathStyle: "true"/, 'path-style addressing for SeaweedFS');
     assert.match(
       out,
-      /s3Url: "http:\/\/\S+-minio\.\S+\.svc\.cluster\.local:9000"/,
-      'BSL points at the in-cluster MinIO tenant service, not an external endpoint',
+      /s3Url: "http:\/\/seaweedfs-s3\.\S+\.svc\.cluster\.local:8333"/,
+      'BSL points at the in-cluster SeaweedFS S3 gateway, not an external endpoint',
     );
     assert.ok(
       out.includes('velero-plugin-for-aws:v1.14.5'),
@@ -224,8 +224,8 @@ describe('velero BackupStorageLocation: real MinIO S3 backend', () => {
     );
     assert.match(out, /aws_access_key_id = \S+/, 'cloud credentials carry an access key');
     assert.match(out, /aws_secret_access_key = \S+/, 'cloud credentials carry a secret key');
-    assert.ok(!out.includes('${THIS_MINIO_ACCESS_KEY}'), 'MinIO access key expands');
-    assert.ok(!out.includes('${THIS_MINIO_SECRET_KEY}'), 'MinIO secret key expands');
+    assert.ok(!out.includes('${THIS_SEAWEEDFS_S3_VELERO_ACCESS_KEY}'), 'SeaweedFS velero access key expands');
+    assert.ok(!out.includes('${THIS_SEAWEEDFS_S3_VELERO_SECRET_KEY}'), 'SeaweedFS velero secret key expands');
     assert.match(out, /^\s+features: EnableCSI$/m, 'EnableCSI on — NFS CSI snapshots (see note)');
     assert.match(out, /provider: "velero.io\/csi"/, 'VSL uses Velero built-in CSI provider');
     assert.match(out, /- name: default/, 'VSL is named default');

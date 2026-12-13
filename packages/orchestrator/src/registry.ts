@@ -546,7 +546,7 @@ export const APP_CATALOG: AppDefinition[] = [
     docsUrl: 'https://docs.opencti.io/',
     icon: 'ShieldAlert',
     estimatedMemoryMb: 8192,
-    dependencies: ['opensearch', 'minio-tenant'],
+    dependencies: ['opensearch', 'seaweedfs'],
   },
   {
     id: 'resourcespace',

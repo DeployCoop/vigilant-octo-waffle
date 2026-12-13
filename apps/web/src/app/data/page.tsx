@@ -98,6 +98,7 @@ export default function DataStudioPage() {
       const data = await res.json();
       if (data.error) throw new Error(apiErrorMessage(data));
       setBuckets(data.buckets || []);
+      if (data.status && data.status !== 'Connected') setS3Error(data.status);
       if (data.buckets?.length > 0 && !selectedBucketRef.current) {
         setSelectedBucket(data.buckets[0].name);
       }
@@ -199,7 +200,7 @@ export default function DataStudioPage() {
             <span>Storage & Database Studio</span>
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Safe live query runner for in-cluster PostgreSQL & object browser for MinIO S3 storage.
+            Safe live query runner for in-cluster PostgreSQL & object browser for SeaweedFS S3 storage.
           </p>
         </div>
 
@@ -225,7 +226,7 @@ export default function DataStudioPage() {
             }`}
           >
             <Folder className="w-3.5 h-3.5" />
-            <span>MinIO S3 Explorer</span>
+            <span>SeaweedFS S3 Explorer</span>
           </button>
         </div>
       </div>
@@ -382,7 +383,7 @@ export default function DataStudioPage() {
         </div>
       )}
 
-      {/* TAB 2: MinIO S3 Explorer */}
+      {/* TAB 2: SeaweedFS S3 Explorer */}
       {activeTab === 's3' && (
         <div className="space-y-6">
           {s3Error && (
@@ -411,7 +412,7 @@ export default function DataStudioPage() {
 
               {buckets.length === 0 ? (
                 <div className="p-4 text-center text-xs text-slate-500">
-                  No buckets found or MinIO is starting up.
+                  No buckets found, or the SeaweedFS S3 gateway is unavailable.
                 </div>
               ) : (
                 <div className="space-y-1">

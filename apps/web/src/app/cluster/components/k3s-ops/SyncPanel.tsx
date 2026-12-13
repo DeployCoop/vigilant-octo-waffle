@@ -29,7 +29,7 @@ export default function SyncPanel({ state }: { state: ClusterPageState }) {
                       </div>
                       <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg">
                         <span className="text-slate-500 block text-[10px] uppercase font-bold">DR Endpoints</span>
-                        <span className="text-white font-mono font-semibold">S3, GCS, MinIO</span>
+                        <span className="text-white font-mono font-semibold">S3, GCS, SeaweedFS</span>
                       </div>
                       <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg">
                         <span className="text-slate-500 block text-[10px] uppercase font-bold">Airgap Package</span>

@@ -1,14 +1,19 @@
 # Velero (chart 12.2.5, Velero 1.18.2) — BackupStorageLocation backend:
-# in-cluster MinIO tenant (argo/minio-tenant), S3 provider "aws" via
-# velero-plugin-for-aws, bucket ${THIS_VELERO_BUCKET} (created by the
-# tenant chart's `buckets:` list — Velero does not create buckets and BSL
-# validation fails against a missing bucket). Credentials are the MinIO
-# tenant root keys (THIS_MINIO_ACCESS_KEY / THIS_MINIO_SECRET_KEY).
-# Why MinIO, not SeaweedFS: MinIO is S3-native and already addressed
-# in-cluster as ${THIS_NAME}-minio:9000 (argo/opencti uses it); SeaweedFS
-# ships with its S3 gateway disabled (filer.s3.enabled and s3.enabled
-# both false in argo/seaweedFS) and would need a new component + auth
-# wiring. EnableCSI is ON — see the `features:` note below: the NFS CSI
+# in-cluster SeaweedFS S3 gateway (argo/seaweedFS standalone s3,
+# seaweedfs-s3.${THIS_NAMESPACE}.svc.cluster.local:8333), S3 provider
+# "aws" via velero-plugin-for-aws, bucket ${THIS_VELERO_BUCKET}
+# (created by the SeaweedFS chart's s3.createBuckets hook — Velero
+# does not create buckets and BSL validation fails against a missing
+# bucket). Credentials are the bucket-scoped velero identity
+# (THIS_SEAWEEDFS_S3_VELERO_*; init/pre-seaweedfs/secret.yaml).
+# History: this BSL originally pointed at the MinIO tenant, and an
+# earlier version of this comment recorded why SeaweedFS was NOT
+# picked (its S3 gateway shipped disabled). Dec 2026 MinIO was
+# removed entirely: the gateway is now enabled with identity auth,
+# so SeaweedFS is the S3 backend. Existing backups in the old MinIO
+# bucket are NOT migrated by this change — copy them before pruning
+# MinIO or they are stranded.
+# EnableCSI is ON — see the `features:` note below: the NFS CSI
 # driver supports snapshots (csi-driver-nfs ships the snapshotter
 # sidecar, the snapshot-controller, and a VolumeSnapshotClass), so
 # Velero snapshots nfs-csi PVCs via the built-in CSI path.
@@ -68,11 +73,12 @@ spec:
               key:
             # Additional provider-specific configuration. See link above
             # for details of required/optional fields for your provider.
-            # S3-compatible endpoint: the in-cluster MinIO tenant
-            # (${THIS_NAME}-minio:9000 — the same address opencti uses).
-            # region is required by velero-plugin-for-aws; MinIO's
-            # default region is us-east-1. s3ForcePathStyle is required
-            # because MinIO is addressed by path, not bucket subdomains.
+            # S3-compatible endpoint: the in-cluster SeaweedFS S3
+            # gateway (seaweedfs-s3:8333 — the same gateway opencti
+            # uses). region is required by velero-plugin-for-aws;
+            # us-east-1 is the conventional value for SeaweedFS.
+            # s3ForcePathStyle is required because the gateway is
+            # addressed by path, not bucket subdomains.
             config:
               region: "${THIS_VELERO_REGION}"
               s3ForcePathStyle: "${THIS_VELERO_S3_FORCE_PATH_STYLE}"
@@ -249,16 +255,17 @@ spec:
         ##
 
         ##
-        ## Object-storage plugin + credentials (MinIO S3 backend).
+        ## Object-storage plugin + credentials (SeaweedFS S3 backend).
         ## The AWS plugin is required: provider "aws" has no built-in
         ## implementation in the Velero server image. Image pin matches
         ## the chart's own documented example for 12.2.5 (Velero 1.18.2).
         ## credentials.secretContents.cloud becomes the `cloud` key of the
         ## chart-created secret in the velero namespace; the BSL above
         ## leaves credential.name/key empty on purpose so Velero uses that
-        ## default secret. The keys are the MinIO tenant root credentials
-        ## (random-generated defaults in src/default.env) — no new secret
-        ## material is introduced here.
+        ## default secret. The keys are the bucket-scoped velero
+        ## identity (THIS_SEAWEEDFS_S3_VELERO_* in src/default.env,
+        ## secret key random-generated) — the same identity
+        ## init/pre-seaweedfs/secret.yaml installs in the gateway.
         ##
         initContainers:
           - name: velero-plugin-for-aws
@@ -273,6 +280,6 @@ spec:
           secretContents:
             cloud: |
               [default]
-              aws_access_key_id = ${THIS_MINIO_ACCESS_KEY}
-              aws_secret_access_key = ${THIS_MINIO_SECRET_KEY}
+              aws_access_key_id = ${THIS_SEAWEEDFS_S3_VELERO_ACCESS_KEY}
+              aws_secret_access_key = ${THIS_SEAWEEDFS_S3_VELERO_SECRET_KEY}
         
