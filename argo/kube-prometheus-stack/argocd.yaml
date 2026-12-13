@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://prometheus-community.github.io/helm-charts
     chart: kube-prometheus-stack
-    targetRevision: 93.11.0
+    targetRevision: 96.2.1
     helm:
       values: |
         alertmanager:
@@ -733,12 +733,12 @@ spec:
             enableFeatures: []
             # - exemplar-storage
         
-            ## Image of Prometheus.
+            ## Image of Prometheus. No tag pin: the chart default
+            ## (v3.17.0-distroless at chart 96.2.1) flows through.
             ##
             image:
               registry: quay.io
               repository: prometheus/prometheus
-              tag: v3.1.0
               sha: ""
         
             ## Tolerations for use with node taints
@@ -1799,12 +1799,12 @@ spec:
             ##
             podMetadata: {}
         
-            ## Image of ThanosRuler
+            ## Image of ThanosRuler. No tag pin: the chart default
+            ## (v0.42.5 at chart 96.2.1) flows through.
             ##
             image:
               registry: quay.io
               repository: thanos/thanos
-              tag: v0.37.2
               sha: ""
         
             ## Namespaces to be selected for PrometheusRules discovery.

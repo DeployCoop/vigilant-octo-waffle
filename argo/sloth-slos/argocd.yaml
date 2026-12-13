@@ -3,7 +3,7 @@
 # (argo/sloth, chart 0.16.0, operator mode). The controller watches
 # PrometheusServiceLevel CRs cluster-wide (sloth.namespace is unset)
 # and generates a PrometheusRule per CR in the CR's own namespace.
-# The main KPS Prometheus 93.11.0 picks those rules up from any
+# The main KPS Prometheus 96.2.1 picks those rules up from any
 # namespace (prometheusSpec.ruleSelector {} + ruleNamespaceSelector {}
 # — verified in the rendered Prometheus object).
 #

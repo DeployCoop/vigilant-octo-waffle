@@ -56,7 +56,7 @@
  * "pod is gone" path, not a failure).
  *
  * Alertmanager is NOT a source here yet: no Alertmanager Service
- * name/namespace is established anywhere in this repo (KPS 93.11.0
+ * name/namespace is established anywhere in this repo (KPS 96.2.1
  * is in the catalog and the monitoring namespace is `monitoring`,
  * but the in-cluster Service name and API port are unverified
  * without a live cluster), so guessing them would trade one

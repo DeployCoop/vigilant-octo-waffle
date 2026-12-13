@@ -18,7 +18,7 @@ controller watches the CRs cluster-wide and generates one
 exactly that, and would need a second pipeline to stay in sync — the
 CRs are the single source of truth.
 
-The main KPS Prometheus 93.11.0 picks the generated rules up from
+The main KPS Prometheus 96.2.1 picks the generated rules up from
 any namespace: `prometheusSpec.ruleSelector: {}` and
 `ruleNamespaceSelector: {}` (verified in the rendered Prometheus
 object, not just in values comments).
@@ -34,7 +34,7 @@ object, not just in values comments).
 
 Availability SLI (all four): `kube_pod_status_ready` from
 kube-state-metrics, which the KPS chart scrapes (ServiceMonitor
-`kps-kube-state-metrics` in the 93.11.0 render). The query is an
+`prometheus-kube-prometheus-kube-state-metrics` in the 96.2.1 render). The query is an
 `avg_over_time(...[{{.window}}])` ratio of not-Ready / total pods,
 so every burn-rate window is a real time-weighted ratio — the same
 definition the SLO studio uses for its live ready ratio.
