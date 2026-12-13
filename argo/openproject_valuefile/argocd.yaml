@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://charts.openproject.org
     chart: openproject
-    targetRevision: 14.0.0
+    targetRevision: 15.0.1
     helm:
       values: |
         # Inlined from the deleted values.yaml (Wave 6): this app is the
@@ -56,17 +56,6 @@ spec:
           ## When set to true, a postgres server will be deployed into current namespace, when false you have to provide your
           ## own database instance.
           bundled: false
-          global:
-            containerSecurityContext:
-              enabled: true
-              allowPrivilegeEscalation: false
-              capabilities:
-                drop:
-                  - "ALL"
-              seccompProfile:
-                type: "RuntimeDefault"
-              readOnlyRootFilesystem: true
-              runAsNonRoot: true
           connection:
             host: "${THIS_NAME}-postgres"
             port: 5432
