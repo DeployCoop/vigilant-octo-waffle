@@ -10,7 +10,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
 
-DEFAULT_VERSION="v1.31.2+k3s1"
+DEFAULT_VERSION="v1.32.13+k3s1"
 DEFAULT_ARCH="amd64"
 OUTPUT_DIR="${SCRIPT_DIR}/../dist/airgap"
 
@@ -27,7 +27,7 @@ Actions:
   status                        Check local airgap staging cache status
 
 Options:
-      --version <tag>           Target K3s version (default: v1.31.2+k3s1)
+      --version <tag>           Target K3s version (default: v1.32.13+k3s1)
       --arch <amd64|arm64>      Target CPU architecture (default: amd64)
       --output <dir>            Output directory for bundle (default: dist/airgap)
       --include-copilot         Include Ollama & AI container images in bundle
@@ -36,14 +36,14 @@ Options:
   -h, --help                    Show this help message
 
 Examples:
-  # Generate airgap bundle for v1.31.2+k3s1:
-  ./src/k3s_airgap.sh bundle v1.31.2+k3s1
+  # Generate airgap bundle for v1.32.13+k3s1:
+  ./src/k3s_airgap.sh bundle v1.32.13+k3s1
 
   # Dry-run inspection of airgap payload:
   ./src/k3s_airgap.sh bundle --dry-run --json
 
   # Install on an air-gapped machine:
-  ./src/k3s_airgap.sh install ./k3s-airgap-bundle-v1.31.2+k3s1-amd64
+  ./src/k3s_airgap.sh install ./k3s-airgap-bundle-v1.32.13+k3s1-amd64
 EOF
 }
 

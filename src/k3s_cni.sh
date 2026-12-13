@@ -17,8 +17,8 @@ if [[ -f "${SCRIPT_DIR}/default.env" ]]; then
   set -u
 fi
 
-CILIUM_VERSION="${CILIUM_VERSION:-1.16.2}"
-TETRAGON_VERSION="${TETRAGON_VERSION:-1.1.2}"
+CILIUM_VERSION="${CILIUM_VERSION:-1.20.5}"
+TETRAGON_VERSION="${TETRAGON_VERSION:-1.8.0}"
 
 usage() {
   cat << 'EOF'
@@ -37,7 +37,7 @@ Options:
       --hubble                  Enable Hubble Relay and Hubble UI visualizer (and install the Hubble CLI)
       --tetragon                Deploy Tetragon eBPF kernel security sensor
       --kube-proxy-replacement  Replace kube-proxy with pure eBPF routing (default: true)
-      --version <tag>           Cilium version tag (default: 1.16.2)
+      --version <tag>           Cilium version tag (default: 1.20.5)
       --dry-run                 Simulate deployment without applying manifests
       --json                    Output status in structured JSON format
   -h, --help                    Show this help message
@@ -207,7 +207,7 @@ cmd_install_cilium() {
     fi
     if [[ "${enable_tetragon}" == "true" ]]; then
       echo "--- [Dry-Run] Planned Tetragon Deployment ---"
-      echo "helm upgrade --install tetragon cilium/tetragon --namespace kube-system"
+      echo "helm upgrade --install tetragon cilium/tetragon --version ${TETRAGON_VERSION} --namespace kube-system"
     fi
     echo "✓ Dry-run completed."
     return 0
@@ -251,6 +251,7 @@ cmd_install_cilium() {
   if [[ "${enable_tetragon}" == "true" ]]; then
     echo "==> Deploying Tetragon real-time kernel eBPF security sensor..."
     helm upgrade --install tetragon cilium/tetragon \
+      --version "${TETRAGON_VERSION}" \
       --namespace kube-system \
       --set tetragon.exportDirectory=/var/run/cilium/tetragon
   fi

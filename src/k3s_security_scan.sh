@@ -17,7 +17,7 @@ if [[ -f "${SCRIPT_DIR}/default.env" ]]; then
   set -u
 fi
 
-TRIVY_VERSION="${TRIVY_VERSION:-0.55.2}"
+TRIVY_VERSION="${TRIVY_VERSION:-0.77.0}"
 SEVERITY="${SEVERITY:-CRITICAL,HIGH}"
 JSON_OUTPUT=false
 TARGET_IMAGE=""
@@ -208,7 +208,7 @@ cmd_scan() {
   fi
 
   if [[ ${#images[@]} -eq 0 ]]; then
-    images=("rancher/mirrored-coredns-coredns:1.10.1" "rancher/k3s:v1.30.4-k3s1")
+    images=("rancher/mirrored-coredns-coredns:1.10.1" "rancher/k3s:v1.32.13-k3s1")
   fi
 
   local crit_total=0

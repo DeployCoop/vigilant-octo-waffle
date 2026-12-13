@@ -63,7 +63,7 @@ persist_storage_env() {
   if [[ -n "${THIS_LVM_IS_DEFAULT_SC:-}" ]]; then persist_env_var "THIS_LVM_IS_DEFAULT_SC" "${THIS_LVM_IS_DEFAULT_SC}"; fi
 }
 
-LONGHORN_VERSION="${LONGHORN_VERSION:-v1.7.1}"
+LONGHORN_VERSION="${LONGHORN_VERSION:-v1.13.0}"
 DEFAULT_REPLICAS="${STORAGE_REPLICAS:-2}"
 JSON_OUTPUT=false
 ENGINE="${STORAGE_ENGINE:-longhorn}"
@@ -601,7 +601,9 @@ cmd_install_longhorn() {
     helm repo update longhorn >/dev/null 2>&1 || true
 
     echo "--> Installing Longhorn chart into longhorn-system..."
+    # Longhorn chart versions drop the leading v (app v1.13.0 = chart 1.13.0)
     helm upgrade --install longhorn longhorn/longhorn \
+      --version "${LONGHORN_VERSION#v}" \
       --namespace longhorn-system \
       --create-namespace \
       --set defaultSettings.defaultReplicaCount="${DEFAULT_REPLICAS}" \

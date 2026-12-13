@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# src/k3s_gateway.sh - Kubernetes Gateway API v1.1+ & L7 Canary Router
+# src/k3s_gateway.sh - Kubernetes Gateway API v1.7 & L7 Canary Router
 # ==============================================================================
 # Manages official Kubernetes Gateway API CRDs, Gateway instances, and HTTPRoute
 # weighted canary traffic shifting (e.g. 90% stable / 10% canary).
@@ -17,7 +17,7 @@ if [[ -f "${SCRIPT_DIR}/default.env" ]]; then
   set -u
 fi
 
-GATEWAY_API_VERSION="${GATEWAY_API_VERSION:-v1.1.0}"
+GATEWAY_API_VERSION="${GATEWAY_API_VERSION:-v1.7.0}"
 DOMAIN="${THIS_DOMAIN:-127.0.0.1.sslip.io}"
 JSON_OUTPUT=false
 DRY_RUN=false
@@ -63,7 +63,7 @@ while [[ $# -gt 0 ]]; do
       cat << 'EOF'
 Usage: ./src/k3s_gateway.sh <action> [options]
 
-Kubernetes Gateway API v1.1+ orchestrator and weighted canary traffic splitter.
+Kubernetes Gateway API v1.7 orchestrator and weighted canary traffic splitter.
 
 Actions:
   status                        Check Gateway API CRDs, Gateways, and HTTPRoutes

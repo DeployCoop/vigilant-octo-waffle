@@ -24,7 +24,7 @@ Usage: ./src/k3s_upgrade.sh [version] [options]
 Zero-downtime rolling upgrade orchestrator for K3s clusters.
 
 Arguments:
-  version                   Target K3s version (e.g. v1.31.1+k3s1). If omitted, installs latest stable.
+  version                   Target K3s version (e.g. v1.32.13+k3s1). If omitted, installs latest stable.
 
 Options:
       --targets <file>      Path to worker targets file for fleet upgrades
@@ -34,10 +34,10 @@ Options:
 
 Examples:
   # Rolling upgrade to a specific release:
-  ./src/k3s_upgrade.sh v1.31.1+k3s1
+  ./src/k3s_upgrade.sh v1.32.13+k3s1
 
   # Dry-run validation of rolling upgrade:
-  ./src/k3s_upgrade.sh v1.31.1+k3s1 --dry-run
+  ./src/k3s_upgrade.sh v1.32.13+k3s1 --dry-run
 EOF
 }
 
