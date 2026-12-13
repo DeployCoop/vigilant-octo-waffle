@@ -53,9 +53,13 @@ RUN curl -LO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubec
 
 # Install kind (pinned + checksum-verified, Plan III §8.1).
 # Bump KIND_VERSION and KIND_SHA256 together; the digest is the official
-# kind-linux-amd64.sha256sum published with the kind release.
-ARG KIND_VERSION="v0.27.0"
-ARG KIND_SHA256="a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b"
+# kind-linux-amd64.sha256sum published with the kind release. The node
+# image the clusters boot is pinned separately in src/kind-config.tpl —
+# bump it with KIND_VERSION: kind only guarantees node images built for
+# its own release, and its default image tracks the newest Kubernetes
+# (v1.37.0 for kind v0.33.0), well past this repo's 1.32 cluster line.
+ARG KIND_VERSION="v0.33.0"
+ARG KIND_SHA256="aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d"
 RUN curl -Lo ./kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64" \
     && echo "${KIND_SHA256}  kind" | sha256sum -c - \
     && chmod +x ./kind \
