@@ -274,7 +274,7 @@ export async function deployCatalogApp(
       const timeout = `${options.timeoutSeconds || 300}s`;
       const { stdout, stderr } = await execFileAsync(
         'helm',
-        ['upgrade', '--install', appId, chartPath, '--namespace', targetNs, '--create-namespace', '--wait', '--timeout', timeout],
+        ['upgrade', '--install', appId, chartPath, '--namespace', targetNs, '--create-namespace', '--wait=legacy', '--timeout', timeout],
         { cwd: projectRoot, env: config.raw }
       );
 

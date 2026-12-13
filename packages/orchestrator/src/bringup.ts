@@ -186,7 +186,7 @@ export class ClusterBringUpEngine extends EventEmitter {
             // Apply cert-manager manifests or helm
             try {
               await execAsync(
-                'helm upgrade --install cert-manager cert-manager --repo https://charts.jetstack.io --namespace cert-manager --create-namespace --version v1.16.3 --set prometheus.enabled=true --set crds.enabled=true --wait --timeout 5m',
+                'helm upgrade --install cert-manager cert-manager --repo https://charts.jetstack.io --namespace cert-manager --create-namespace --version v1.16.3 --set prometheus.enabled=true --set crds.enabled=true --wait=legacy --timeout 5m',
                 { cwd: root, env: { ...process.env, ...config.raw } }
               );
               step.message = 'Cert-Manager v1.16.3 installed and Ready';
@@ -207,7 +207,7 @@ export class ClusterBringUpEngine extends EventEmitter {
             if (ingress === 'nginx') {
               try {
                 await execAsync(
-                  'helm upgrade --install ingress-nginx ingress-nginx --repo https://kubernetes.github.io/ingress-nginx --namespace ingress-nginx --create-namespace --wait --timeout 5m',
+                  'helm upgrade --install ingress-nginx ingress-nginx --repo https://kubernetes.github.io/ingress-nginx --namespace ingress-nginx --create-namespace --wait=legacy --timeout 5m',
                   { cwd: root, env: { ...process.env, ...config.raw } }
                 );
                 step.message = 'Ingress-Nginx controller deployed and Ready';
@@ -217,7 +217,7 @@ export class ClusterBringUpEngine extends EventEmitter {
             } else if (ingress === 'traefik') {
               try {
                 await execAsync(
-                  'helm upgrade --install traefik traefik --repo https://traefik.github.io/charts --namespace traefik --create-namespace --wait --timeout 5m',
+                  'helm upgrade --install traefik traefik --repo https://traefik.github.io/charts --namespace traefik --create-namespace --wait=legacy --timeout 5m',
                   { cwd: root, env: { ...process.env, ...config.raw } }
                 );
                 step.message = 'Traefik ingress controller deployed';
@@ -289,7 +289,7 @@ export class ClusterBringUpEngine extends EventEmitter {
             }
             try {
               await execAsync(
-                'helm upgrade --install openebs openebs --repo https://openebs.github.io/openebs --namespace openebs --create-namespace --wait --timeout 5m',
+                'helm upgrade --install openebs openebs --repo https://openebs.github.io/openebs --namespace openebs --create-namespace --wait=legacy --timeout 5m',
                 { cwd: root, env: { ...process.env, ...config.raw } }
               );
               step.message = 'OpenEBS LocalPV dynamic storage class configured';

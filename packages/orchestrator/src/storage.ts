@@ -429,7 +429,7 @@ export async function deployCsiDriverNfs(
   const cmdArgs = [
     'upgrade', '--install', 'csi-driver-nfs', 'csi-driver-nfs/csi-driver-nfs',
     '--namespace', 'kube-system',
-    '--wait',
+    '--wait=legacy',
     '--timeout', '10m0s',
   ];
 
