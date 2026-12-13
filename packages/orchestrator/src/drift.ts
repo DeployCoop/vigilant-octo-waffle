@@ -18,7 +18,7 @@
  *    `flux/<dir>/flux.yaml` via `FluxManager.prepareAppManifest`).
  *    The live application name and the local dir name are often
  *    different (dir `nextcloud`, CR name `examplenc`; dir `bao`,
- *    path `charts/openbao`), so the match is by `spec.source.path`
+ *    CR name `openbao`), so the match is by `spec.source.path`
  *    first, live name second. Helm-repo sources carry `source.chart`
  *    instead of a path, so drift cannot resolve them from git and
  *    skips them — never fabricated (pre-existing: most of the fleet
