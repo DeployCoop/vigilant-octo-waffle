@@ -26,6 +26,11 @@ spec:
         # v2.13.0 against chart defaults v4.13.6 / v6.3.0 / v2.2.1 /
         # v8.6.0 / v2.19.0 / v2.17.0. Everything not listed here
         # takes the chart default.
+        controller:
+          # Explicit even though it equals the chart default:
+          # the csi-snapshotter sidecar must stay on for
+          # VolumeSnapshots to complete.
+          enableSnapshotter: true
         externalSnapshotter:
           enabled: true
           customResourceDefinitions:
@@ -33,13 +38,13 @@ spec:
         volumeSnapshotClass:
           create: true
           annotations:
-            snapshot.storage.kubernetes.io/is-default-class: 'true'
+            snapshot.storage.kubernetes.io/is-default-class: "true"
           name: ${THIS_NFS_SNAPSHOT_CLASS}
         storageClass:
           create: true
           name: nfs-csi
           annotations:
-            storageclass.kubernetes.io/is-default-class: 'true'
+            storageclass.kubernetes.io/is-default-class: "true"
           parameters:
             server: nfs-server.nfs-server.svc.cluster.local
             share: /
