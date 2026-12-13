@@ -219,7 +219,7 @@ describe('velero BackupStorageLocation: real MinIO S3 backend', () => {
       'BSL points at the in-cluster MinIO tenant service, not an external endpoint',
     );
     assert.ok(
-      out.includes('velero-plugin-for-aws:v1.13.1'),
+      out.includes('velero-plugin-for-aws:v1.14.5'),
       'AWS plugin initContainer present — provider aws has no built-in implementation',
     );
     assert.match(out, /aws_access_key_id = \S+/, 'cloud credentials carry an access key');
