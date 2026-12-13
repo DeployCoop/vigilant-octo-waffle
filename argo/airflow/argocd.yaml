@@ -66,14 +66,14 @@ spec:
         # Default airflow repository -- overridden by all the specific images below
         defaultAirflowRepository: apache/airflow
         
-        # Default airflow tag to deploy
-        defaultAirflowTag: "3.0.2"
+        # defaultAirflowTag / airflowVersion intentionally unset:
+        # chart 1.22.0 defaults (Airflow 3.2.2) deploy. The old
+        # values pinned app 3.0.2 and froze the statsd/gitSync/
+        # redis/pgbouncer images; those overrides are dropped too
+        # (chart redis stays 7.2-bookworm for licensing reasons).
         
         # Default airflow digest. If specified, it takes precedence over tag
         defaultAirflowDigest: ~
-        
-        # Airflow version (Used to make some decisions based on Airflow Version being deployed)
-        airflowVersion: "3.0.2"
         
         # Images
         images:
@@ -102,29 +102,6 @@ spec:
             repository: ~
             tag: ~
             pullPolicy: IfNotPresent
-          statsd:
-            repository: quay.io/prometheus/statsd-exporter
-            tag: v0.28.0
-            pullPolicy: IfNotPresent
-          redis:
-            repository: redis
-            # Redis is limited to 7.2-bookworm due to licencing change
-            # https://redis.io/blog/redis-adopts-dual-source-available-licensing/
-            tag: 7.2-bookworm
-            pullPolicy: IfNotPresent
-          pgbouncer:
-            repository: apache/airflow
-            tag: airflow-pgbouncer-2025.03.05-1.23.1
-            pullPolicy: IfNotPresent
-          pgbouncerExporter:
-            repository: apache/airflow
-            tag: airflow-pgbouncer-exporter-2025.03.05-0.18.0
-            pullPolicy: IfNotPresent
-          gitSync:
-            repository: registry.k8s.io/git-sync/git-sync
-            tag: v4.3.0
-            pullPolicy: IfNotPresent
-        
         # Select certain nodes for airflow pods.
         nodeSelector: {}
         affinity: {}
