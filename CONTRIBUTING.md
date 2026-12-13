@@ -5,7 +5,7 @@
 - **Node 24** — the repo pins it in `.nvmrc` (`nvm use` picks it up) and in
   `engines` across all packages; CI and the shipped Docker image use the
   same version.
-- **pnpm 11** — the exact version is pinned by the `packageManager` field in
+- **pnpm 12** — the exact version is pinned by the `packageManager` field in
   the root `package.json`. Install with `pnpm install --frozen-lockfile`.
 
 ## Running tests

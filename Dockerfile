@@ -2,7 +2,13 @@
 FROM node:24-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable
+# pnpm is provisioned by an exact-version npm install, not corepack:
+# Node 25+ no longer ships corepack, so `corepack enable` hard-fails on
+# newer bases. Keep this version in lockstep with "packageManager" in
+# package.json — bump the two as a pair (CI reads packageManager via
+# pnpm/action-setup; the image must run the same pnpm the lockfile was
+# generated with).
+RUN npm install -g pnpm@12.29.0
 
 # Install system dependencies & CLIs needed for cluster management.
 # Batch E3 additions (allowlisted in packages/orchestrator/src/executor.ts
@@ -279,15 +285,17 @@ ENV NODE_ENV=production
 ENV PORT=3000
 # The builder's production pass ran under CI=true, which records
 # enableGlobalVirtualStore=false in the install state; at runtime
-# (no CI) pnpm 11 computes its default for that setting, so
+# (no CI) pnpm computes its default for that setting, so
 # `pnpm start`'s deps-status check reports drift ("The value of the
 # enableGlobalVirtualStore setting has changed") — and its default
 # response is a production reinstall at every boot (network + store
 # writes). The tree is built from the frozen lockfile in this same
 # Dockerfile and is immutable at runtime, so demote the check to a
 # boot-log warning. The env name is pnpm's own override, read
-# verbatim by @pnpm/config in pnpm 11; the npm_config_ form does
-# not reach this setting.
+# verbatim by pnpm's config loader (re-verified on pnpm 12.29.0:
+# `pnpm_config_verify_deps_before_run=warn pnpm config get
+# verifyDepsBeforeRun` prints warn); the npm_config_ form does not
+# reach this setting.
 ENV pnpm_config_verify_deps_before_run=warn
 
 # Run as the image's non-root node user (uid 1000, Plan III §8.4). The
