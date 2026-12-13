@@ -561,6 +561,19 @@ export const APP_CATALOG: AppDefinition[] = [
     estimatedMemoryMb: 512,
     dependencies: ['mariadb-operator'],
   },
+  {
+    id: 'kasm',
+    name: 'Kasm Workspaces',
+    category: 'Collaboration & Business',
+    description: 'Browser-based workspace platform streaming containerized desktops and apps',
+    enablerVar: 'KASM_ENABLED',
+    argoPath: 'argo/kasm',
+    subdomain: 'kasm',
+    port: 443,
+    docsUrl: 'https://docs.kasm.com/',
+    icon: 'AppWindow',
+    estimatedMemoryMb: 4096,
+  },
 
   // AI, ML & GPU
   {
