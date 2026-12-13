@@ -281,8 +281,8 @@ export async function deployTraefik(
 
   // Apply Traefik CRDs and RBAC
   try {
-    await execAsync('kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v3.5/docs/content/reference/dynamic-configuration/kubernetes-crd-definition-v1.yml', { cwd: projectRoot });
-    await execAsync('kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v3.5/docs/content/reference/dynamic-configuration/kubernetes-crd-rbac.yml', { cwd: projectRoot });
+    await execAsync('kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v3.8/docs/content/reference/dynamic-configuration/kubernetes-crd-definition-v1.yml', { cwd: projectRoot });
+    await execAsync('kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v3.8/docs/content/reference/dynamic-configuration/kubernetes-crd-rbac.yml', { cwd: projectRoot });
   } catch {
     // If offline or already applied, proceed
   }
