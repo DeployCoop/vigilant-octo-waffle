@@ -233,9 +233,18 @@ export class ClusterBringUpEngine extends EventEmitter {
           case 'gitops_engines': {
             const cdRunner = config.cluster.cdRunner;
             if (cdRunner === 'argocd' || cdRunner === 'both') {
+              // Pinned release (THIS_ARGOCD_VERSION, default
+              // ARGOCD_VERSION) instead of the moving stable
+              // branch. Validate before interpolating into the
+              // shell command.
+              const argocdVersion = /^v\d+\.\d+\.\d+$/.test(
+                config.raw.THIS_ARGOCD_VERSION || ''
+              )
+                ? config.raw.THIS_ARGOCD_VERSION
+                : ARGOCD_VERSION;
               try {
                 await execAsync(
-                  `kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/${config.raw.THIS_ARGOCD_VERSION || ARGOCD_VERSION}/manifests/install.yaml`,
+                  `kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/${argocdVersion}/manifests/install.yaml`,
                   { cwd: root, env: { ...process.env, ...config.raw } }
                 );
               } catch {
