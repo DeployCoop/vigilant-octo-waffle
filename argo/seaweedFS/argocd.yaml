@@ -950,7 +950,7 @@ spec:
           # identities, bucket-scoped Admin + List.
           existingConfigSecret: seaweedfs-s3-config
           auditLogConfig: {}
-          # Buckets for the two S3 consumers, created by the chart's
+          # Buckets for the S3 consumers, created by the chart's
           # post-install hook (idempotent weed-shell check-then-create).
           # velero-backups = THIS_VELERO_BUCKET default; opencti-bucket
           # is OpenCTI's platform default (MINIO__BUCKET_NAME unset).
@@ -958,6 +958,12 @@ spec:
             - name: velero-backups
               anonymousRead: false
             - name: opencti-bucket
+              anonymousRead: false
+            - name: loki-chunks
+              anonymousRead: false
+            - name: loki-ruler
+              anonymousRead: false
+            - name: loki-admin
               anonymousRead: false
         
           # Suffix of the host name, {bucket}.{domainName}

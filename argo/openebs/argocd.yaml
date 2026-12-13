@@ -35,11 +35,27 @@ spec:
             mayastor:
               enabled: ${THIS_OPENEBS_ENGINE_MAYASTOR}
         loki:
+          loki:
+            # Chunk storage on SeaweedFS S3 (MinIO removed Dec 2026;
+            # the bundled MinIO stays off below). Buckets + identity
+            # are provisioned by argo/seaweedFS + init/pre-seaweedfs.
+            storage:
+              type: s3
+              bucketNames:
+                chunks: loki-chunks
+                ruler: loki-ruler
+                admin: loki-admin
+              s3:
+                endpoint: http://seaweedfs-s3.${THIS_NAMESPACE}.svc.cluster.local:8333
+                accessKeyId: ${THIS_SEAWEEDFS_S3_LOKI_ACCESS_KEY}
+                secretAccessKey: ${THIS_SEAWEEDFS_S3_LOKI_SECRET_KEY}
+                s3ForcePathStyle: true
+                insecure: true
           singleBinary:
             persistence:
               size: ${THIS_DEFAULT_STORAGE_SIZE}
           # MinIO removed (Dec 2026): Loki's bundled MinIO stays off;
-          # chunk storage needs an external S3 (SeaweedFS) config.
+          # chunk storage is SeaweedFS S3 (loki.storage above).
           minio:
             enabled: false
         preUpgradeHook:

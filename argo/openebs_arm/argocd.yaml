@@ -70,6 +70,19 @@ spec:
               app: loki
             podLabels:
               app: loki
+            # Chunk storage on SeaweedFS S3 (MinIO removed Dec 2026).
+            storage:
+              type: s3
+              bucketNames:
+                chunks: loki-chunks
+                ruler: loki-ruler
+                admin: loki-admin
+              s3:
+                endpoint: http://seaweedfs-s3.${THIS_NAMESPACE}.svc.cluster.local:8333
+                accessKeyId: ${THIS_SEAWEEDFS_S3_LOKI_ACCESS_KEY}
+                secretAccessKey: ${THIS_SEAWEEDFS_S3_LOKI_SECRET_KEY}
+                s3ForcePathStyle: true
+                insecure: true
             schemaConfig:
               configs:
                 - from: 2024-04-01
