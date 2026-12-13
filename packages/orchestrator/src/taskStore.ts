@@ -2,7 +2,7 @@
  * Persistent task records (improvements plan WS5).
  *
  * Background-task *records* live in SQLite at
- * `<projectRoot>/.vow/state.db` via `node:sqlite` (flag-free on
+ * `<projectRoot>/.vow/state.db` via `node:sqlite` (flag-free since
  * Node 24, zero new dependencies), next to the authz store and audit
  * log. The process manager keeps live tasks in memory and writes
  * through to this store on state transitions; reads merge memory

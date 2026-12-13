@@ -39,17 +39,19 @@ updates:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 
-  # Keeps the digest-pinned Dockerfile base image (Node 24) fresh.
+  # Keeps the digest-pinned Dockerfile base image (Node 26) fresh.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
     ignore:
-      # The project standard is Node 24 (plan §16 Q1: .nvmrc, engines,
-      # CI version gate). A node major is a deliberate runtime-alignment
-      # change, not a weekly bump — PR #34's node 26 image broke the
-      # build (no corepack) and had to be reverted in PR #60.
+      # The project standard is Node 26 (.nvmrc, engines, CI version
+      # gate). A node major is a deliberate runtime-alignment change,
+      # not a weekly bump — PR #34's node 26 image broke the build
+      # (Node 25+ ships no corepack) and was reverted in PR #60; the
+      # major was later taken deliberately once pnpm provisioning no
+      # longer depended on corepack.
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
 

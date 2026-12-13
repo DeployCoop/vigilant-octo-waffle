@@ -167,7 +167,7 @@ jobs:
         run: |
           docker build -t vow-web:ci .
           docker run --rm vow-web:ci node --version | tee /tmp/nodever
-          grep -E '^v24\.' /tmp/nodever
+          grep -E '^v26\.' /tmp/nodever
           docker images vow-web:ci
           # §8.4: the runner stage's default user is node (uid 1000).
           docker run --rm --entrypoint id vow-web:ci | tee /tmp/imguser

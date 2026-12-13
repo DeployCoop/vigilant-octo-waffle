@@ -74,7 +74,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-export PATH="/root/.nvm/versions/node/v24.21.0/bin:${PATH}"
+export PATH="/root/.nvm/versions/node/v26.15.0/bin:${PATH}"
 
 # Execute Node engine doctor if available
 run_node_doctor() {
