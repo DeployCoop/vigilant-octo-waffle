@@ -91,7 +91,7 @@ spec:
         redis:
           internal:
             image:
-              repository: goharbor/redis-photon
+              repository: goharbor/valkey-photon
         exporter:
           image:
             repository: goharbor/harbor-exporter
