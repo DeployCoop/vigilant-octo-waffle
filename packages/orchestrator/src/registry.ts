@@ -300,6 +300,7 @@ export const APP_CATALOG: AppDefinition[] = [
     description: 'Fast distributed storage system for blobs, objects, files, and data lakes',
     enablerVar: 'SEAWEEDFS_ENABLED',
     argoPath: 'argo/seaweedFS',
+    initPath: 'init/pre-seaweedfs',
     subdomain: 'seaweedfs',
     docsUrl: 'https://github.com/seaweedfs/seaweedfs',
     icon: 'Layers',
