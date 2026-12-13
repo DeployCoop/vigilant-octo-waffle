@@ -15,10 +15,10 @@ spec:
   source:
     repoURL: https://devops-ia.github.io/helm-opencti
     chart: opencti
-    targetRevision: 4.0.8
+    targetRevision: 4.0.11
     helm:
       values: |
-        # devops-ia/helm-opencti 4.0.8 (app 7.261127.0). There is no
+        # devops-ia/helm-opencti 4.0.11 (app 7.261210.0). There is no
         # official OpenCTI chart; this community chart is the de-facto
         # one (bus-factor-1 — a trust call, see the PR body). The old
         # values block was a 4-line placeholder for a chart path that
