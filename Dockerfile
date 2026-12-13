@@ -35,8 +35,11 @@ RUN apt-get update && apt-get install -y \
 # Dependabot does not track these curl installs: bump KUBECTL_VERSION and
 # KUBECTL_SHA256 together. The digest is the official
 # https://dl.k8s.io/release/<version>/bin/linux/amd64/kubectl.sha256 file.
-ARG KUBECTL_VERSION="v1.32.2"
-ARG KUBECTL_SHA256="4f6a959dcc5b702135f8354cc7109b542a2933c46b808b248a214c1f69f817ea"
+# Deliberately NOT latest kubectl: pinned to the newest 1.32.x patch
+# (same-minor ceiling) to stay in skew with the 1.32.3 cluster; bump
+# the minor only when the cluster minor moves.
+ARG KUBECTL_VERSION="v1.32.13"
+ARG KUBECTL_SHA256="db2ae479a63f3665d7f704ab18c0d4d4050144237980763221835b7305703c4c"
 RUN curl -LO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" \
     && echo "${KUBECTL_SHA256}  kubectl" | sha256sum -c - \
     && chmod +x kubectl \
@@ -77,7 +80,7 @@ RUN curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-am
 # pattern as kubectl: ARG VERSION + ARG SHA256, curl, sha256sum -c -,
 # chmod, mv to /usr/local/bin. Dependabot does not track these curl
 # installs: bump each VERSION and SHA256 together. Versions are the
-# verified-latest upstream releases as of 2026-12-06; each digest below
+# verified-latest upstream releases as of 2026-12-13; each digest below
 # was taken from the official release checksum file named in its comment
 # (and re-verified against a fresh download of the artifact).
 
@@ -89,8 +92,8 @@ RUN curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-am
 # in the 3.x CLI. Note the CLI is 3.x while the cluster's ArgoCD server
 # may be older (chart default); the CLI warns on skew but the invoked
 # subcommands are unchanged.
-ARG ARGOCD_VERSION="v3.6.4"
-ARG ARGOCD_SHA256="918edd91b3e2d5444fc0c682336707cf3fd9eca73bb80a95b890a46494ebef7c"
+ARG ARGOCD_VERSION="v3.6.6"
+ARG ARGOCD_SHA256="7d501846c7fadf6e2cd3d077fb522f5464f9000b795c0530a154ed080dba8a51"
 RUN curl -fsSL -o argocd "https://github.com/argoproj/argo-cd/releases/download/${ARGOCD_VERSION}/argocd-linux-amd64" \
     && echo "${ARGOCD_SHA256}  argocd" | sha256sum -c - \
     && chmod +x argocd \
@@ -101,8 +104,8 @@ RUN curl -fsSL -o argocd "https://github.com/argoproj/argo-cd/releases/download/
 # https://github.com/fluxcd/flux2/releases/download/v<version>/flux_<version>_checksums.txt
 # entry for flux_<version>_linux_amd64.tar.gz. (FLUX_VERSION is bare —
 # the release tag is v<version> but the tarball name has no `v`.)
-ARG FLUX_VERSION="2.10.1"
-ARG FLUX_SHA256="967365ff84aabc97871827ff33713ef0c09f62dd83c18759e3a5e39adcea9285"
+ARG FLUX_VERSION="2.10.2"
+ARG FLUX_SHA256="bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544"
 RUN curl -fsSL -o flux.tar.gz "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_amd64.tar.gz" \
     && echo "${FLUX_SHA256}  flux.tar.gz" | sha256sum -c - \
     && tar -zxvf flux.tar.gz \
@@ -130,8 +133,8 @@ RUN curl -fsSL -o velero.tar.gz "https://github.com/vmware-tanzu/velero/releases
 # client binary is extracted; the daemon is NOT installed. The daemon
 # socket comes from the compose mount (/var/run/docker.sock in
 # docker-compose.yaml), so the CLI talks to the host daemon.
-ARG DOCKER_VERSION="29.10.1"
-ARG DOCKER_SHA256="061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962"
+ARG DOCKER_VERSION="29.10.2"
+ARG DOCKER_SHA256="6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9"
 RUN curl -fsSL -o docker.tgz "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_VERSION}.tgz" \
     && echo "${DOCKER_SHA256}  docker.tgz" | sha256sum -c - \
     && tar -zxvf docker.tgz docker/docker \
@@ -155,8 +158,8 @@ RUN curl -fsSL -o k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VER
 # official https://github.com/cilium/hubble/releases/download/<version>/hubble-linux-amd64.tar.gz.sha256sum
 # file. The eBPF studio reads flows from Hubble Relay through this CLI
 # (packages/orchestrator/src/hubble.ts, allowlisted by #160).
-ARG HUBBLE_VERSION="v1.20.4"
-ARG HUBBLE_SHA256="78ed68bd56d244bf2691ae4ba186d78e87e6814df58573d6de6089d0e5d7ddd8"
+ARG HUBBLE_VERSION="v1.20.5"
+ARG HUBBLE_SHA256="d69b44afe87cb66d10c6e45b03c0c8e2996d78f1c41b7b968d7d96c03ea4b12f"
 RUN curl -fsSL -o hubble.tar.gz "https://github.com/cilium/hubble/releases/download/${HUBBLE_VERSION}/hubble-linux-amd64.tar.gz" \
     && echo "${HUBBLE_SHA256}  hubble.tar.gz" | sha256sum -c - \
     && tar -zxvf hubble.tar.gz \
@@ -172,8 +175,8 @@ RUN curl -fsSL -o hubble.tar.gz "https://github.com/cilium/hubble/releases/downl
 # checksums_hashes_order file and upstream's extract-checksum.sh
 # extracts it — `extract-checksum.sh SHA-256 yq_linux_amd64`).
 # This is mikefarah/yq, not the Debian `yq` package (a different tool).
-ARG YQ_VERSION="v4.54.3"
-ARG YQ_SHA256="129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973"
+ARG YQ_VERSION="v4.55.1"
+ARG YQ_SHA256="6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9"
 RUN curl -fsSL -o yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" \
     && echo "${YQ_SHA256}  yq" | sha256sum -c - \
     && chmod +x yq \
