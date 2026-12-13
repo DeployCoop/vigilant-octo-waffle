@@ -8,6 +8,7 @@ import { checkConfig } from './config-doctor.js';
 import { generateModularSecretBundles, syncSecretsAcrossNamespaces } from './secrets-sync.js';
 import { applyClusterNamespaces } from './namespaces.js';
 import { checkOpenEbsStatus } from './storage.js';
+import { ARGOCD_VERSION } from './registry.js';
 
 const execAsync = promisify(exec);
 import { execFileAsync } from './exec-argv.js';
@@ -234,7 +235,7 @@ export class ClusterBringUpEngine extends EventEmitter {
             if (cdRunner === 'argocd' || cdRunner === 'both') {
               try {
                 await execAsync(
-                  'kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml',
+                  `kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/${config.raw.THIS_ARGOCD_VERSION || ARGOCD_VERSION}/manifests/install.yaml`,
                   { cwd: root, env: { ...process.env, ...config.raw } }
                 );
               } catch {

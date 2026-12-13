@@ -22,14 +22,15 @@ main() {
       --namespace argocd \
       argocd argo-cd \
       --repo https://argoproj.github.io/argo-helm \
+      --version "${THIS_ARGOCD_CHART_VERSION:-10.20.9}" \
       --wait \
       --timeout "${THIS_HELM_TIMEOUT:-15m0s}" \
       -f "${TMP}/values.yaml"
   else
-    #kubectl delete -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+    #kubectl delete -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/${THIS_ARGOCD_VERSION:-v3.6.6}/manifests/install.yaml
     kubectl apply -n argocd \
       --server-side --force-conflicts \
-      -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+      -f https://raw.githubusercontent.com/argoproj/argo-cd/${THIS_ARGOCD_VERSION:-v3.6.6}/manifests/install.yaml
     # no stop error block for the w8s which might have errant errors as they wait
     echo "Deploying DeployCoop components:"
     if [[ ${THIS_CLUSTER_INGRESS} == "nginx" ]]; then

@@ -32,6 +32,17 @@ export interface AppDefinition {
   appVersion?: string;
 }
 
+/**
+ * Pinned Argo CD release and matching argo-helm chart version
+ * (chart 10.20.9 ships app v3.6.6; bump both together). The shell
+ * paths read THIS_ARGOCD_VERSION / THIS_ARGOCD_CHART_VERSION from
+ * src/default.env, which carry the same values; these constants
+ * are the TS-side mirror for bringup/export. Nothing may float
+ * on the `stable` branch or an unpinned chart again.
+ */
+export const ARGOCD_VERSION = 'v3.6.6';
+export const ARGOCD_CHART_VERSION = '10.20.9';
+
 export interface DeploymentPreset {
   id: string;
   name: string;
@@ -54,6 +65,8 @@ export const APP_CATALOG: AppDefinition[] = [
     docsUrl: 'https://argo-cd.readthedocs.io/',
     icon: 'GitBranch',
     estimatedMemoryMb: 512,
+    chartVersion: ARGOCD_CHART_VERSION,
+    appVersion: ARGOCD_VERSION,
   },
   {
     id: 'flux',
