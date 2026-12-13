@@ -9,7 +9,7 @@ set -e
 # ==============================================================================
 
 # Ensure Node & pnpm are on PATH
-export PATH="/root/.nvm/versions/node/v24.21.0/bin:${PATH}"
+export PATH="/root/.nvm/versions/node/v26.15.0/bin:${PATH}"
 
 if [[ $# -eq 0 ]]; then
   if [[ -t 1 && -z "${CI:-}" ]]; then

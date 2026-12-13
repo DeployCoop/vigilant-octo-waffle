@@ -1,0 +1,34 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  # The freeipa chart ships no Ingress; VOW adds one alongside (the
+  # init/bao/openbaoui-ingress.yaml pattern). Backend is HTTPS: the
+  # FreeIPA web UI serves TLS with its own CA, so the ingress
+  # terminates with the cert-manager certificate and re-encrypts.
+  # The UI checks the Host header against the server FQDN — set
+  # THIS_FREEIPA_FQDN to ipa.${THIS_DOMAIN} or change this host.
+  name: freeipa
+  namespace: ${THIS_NAMESPACE}
+  annotations:
+    cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
+    spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
+spec:
+  ingressClassName: ${THIS_CLUSTER_INGRESS}
+  rules:
+  - host: ${THIS_FREEIPA_HOST}.${THIS_DOMAIN}
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            # Chart fullname: release freeipa-${THIS_NAMESPACE}
+            # contains the chart name, so the Service keeps it.
+            name: freeipa-${THIS_NAMESPACE}
+            port:
+              number: 443
+  tls:
+  - hosts:
+    - ${THIS_FREEIPA_HOST}.${THIS_DOMAIN}
+    secretName: ${THIS_NAME}-freeipa-ingress-tls

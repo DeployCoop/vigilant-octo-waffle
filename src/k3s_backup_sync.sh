@@ -93,7 +93,7 @@ decrypt_file() {
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in "${input}" -out "${output}" -k "${pass}"
 }
 
-# Object storage tool dispatch (aws-cli, gcloud storage, s3cmd, mc, or rclone)
+# Object storage tool dispatch (aws-cli, gcloud storage, s3cmd, or rclone)
 detect_s3_tool() {
   if command -v aws >/dev/null 2>&1; then
     echo "aws"
@@ -101,8 +101,6 @@ detect_s3_tool() {
     echo "gcloud"
   elif command -v s3cmd >/dev/null 2>&1; then
     echo "s3cmd"
-  elif command -v mc >/dev/null 2>&1; then
-    echo "mc"
   elif command -v rclone >/dev/null 2>&1; then
     echo "rclone"
   else
@@ -192,9 +190,6 @@ cmd_push() {
       ;;
     s3cmd)
       s3cmd put "${upload_file}" "s3://${bucket}/${prefix}${final_dest_name}"
-      ;;
-    mc)
-      mc cp "${upload_file}" "myminio/${bucket}/${prefix}${final_dest_name}"
       ;;
     mock)
       echo "Notice: Cloud CLI (aws/gcloud/rclone/s3cmd) not found in PATH."

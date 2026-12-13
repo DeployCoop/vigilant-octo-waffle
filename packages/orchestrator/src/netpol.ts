@@ -75,7 +75,7 @@ export async function scanNetworkPolicies(): Promise<NetworkPolicyReport> {
 
   // Build 2D communication matrix for prominent services/namespaces
   const matrix: TrafficConnection[] = [];
-  const relevantNamespaces = ['traefik', 'argocd', 'default', 'minio', 'postgres', 'vault', 'monitoring'];
+  const relevantNamespaces = ['traefik', 'argocd', 'default', 'postgres', 'vault', 'monitoring'];
 
   for (const src of relevantNamespaces) {
     for (const tgt of relevantNamespaces) {

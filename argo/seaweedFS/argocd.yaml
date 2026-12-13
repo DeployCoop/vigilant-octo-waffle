@@ -1,3 +1,20 @@
+# SeaweedFS (chart 4.57.0) — VOW's S3 object store (MinIO replacement,
+# Dec 2026). The standalone S3 gateway (top-level s3:, port 8333) is
+# enabled with identity auth: identities come from the
+# seaweedfs-s3-config Secret applied by init/pre-seaweedfs/ before this
+# Application syncs (deployCatalogApp applies init/pre-<appId>/ first).
+# Endpoint: seaweedfs-s3.${THIS_NAMESPACE}.svc.cluster.local:8333 —
+# deterministic because fullnameOverride pins every resource name
+# (without it the release name seaweedFS-${THIS_NAMESPACE} makes the
+# Service name case-dependent). Consumers: Velero (velero-backups
+# bucket) and OpenCTI (opencti-bucket, the platform default bucket
+# name); both buckets are created by the chart's post-install hook
+# (s3.createBuckets below, weed-shell based, idempotent).
+# NOTE: these values are a ~1600-line copy of an old upstream
+# values.yaml. Legacy global.* keys are live via the chart's
+# _compat.tpl shim (old key wins); some keys are dead (filer.ingress
+# never renders — only the master ingress does). Do not assume a key
+# here does something without a render diff.
 metadata:
   name: seaweedFS-${THIS_NAMESPACE}
   namespace: argocd
@@ -15,9 +32,12 @@ spec:
   source:
     repoURL: https://seaweedfs.github.io/seaweedfs/helm
     chart: seaweedfs
-    targetRevision: 4.56.0
+    targetRevision: 4.57.0
     helm:
       values: |
+        # Pin resource names: S3 Service is seaweedfs-s3, master
+        # seaweedfs-master, filer seaweedfs-filer (see header).
+        fullnameOverride: seaweedfs
         global:
           createClusterRole: true
           registry: ""
@@ -661,7 +681,7 @@ spec:
           # storage: 25Gi
           storage: ${THIS_SEAWEEDFS_STORAGE_SIZE}
           # storageClass is the class of storage which defaults to null (the Kube cluster will pick the default).
-          storageClass: "${THIS_SEAWEEEDFS_STORAGECLASS}"
+          storageClass: "${THIS_SEAWEEDFS_STORAGECLASS}"
           # You may use ANY storage-class, example with local-path-provisioner
           # Annotations are optional.
           #  data:
@@ -910,7 +930,9 @@ spec:
             #     anonymousRead: false
         
         s3:
-          enabled: false
+          # Standalone S3 gateway ON (MinIO replacement). filer.s3
+          # stays disabled; this is the only S3 endpoint.
+          enabled: true
           imageOverride: null
           restartPolicy: null
           replicas: 1
@@ -920,12 +942,29 @@ spec:
           httpsPort: 0
           metricsPort: 9327
           loggingOverrideLevel: null
-          # enable user & permission to s3 (need to inject to all services)
-          enableAuth: false
-          # set to the name of an existing kubernetes Secret with the s3 json config file
-          # should have a secret key called seaweedfs_s3_config with an inline json config
-          existingConfigSecret: null
+          # Identity auth ON: without enableAuth the gateway serves
+          # anonymous requests and the config secret never mounts.
+          enableAuth: true
+          # Identities JSON (key seaweedfs_s3_config) supplied by
+          # init/pre-seaweedfs/secret.yaml — velero + opencti
+          # identities, bucket-scoped Admin + List.
+          existingConfigSecret: seaweedfs-s3-config
           auditLogConfig: {}
+          # Buckets for the S3 consumers, created by the chart's
+          # post-install hook (idempotent weed-shell check-then-create).
+          # velero-backups = THIS_VELERO_BUCKET default; opencti-bucket
+          # is OpenCTI's platform default (MINIO__BUCKET_NAME unset).
+          createBuckets:
+            - name: velero-backups
+              anonymousRead: false
+            - name: opencti-bucket
+              anonymousRead: false
+            - name: loki-chunks
+              anonymousRead: false
+            - name: loki-ruler
+              anonymousRead: false
+            - name: loki-admin
+              anonymousRead: false
         
           # Suffix of the host name, {bucket}.{domainName}
           domainName: ""

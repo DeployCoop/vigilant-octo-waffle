@@ -337,7 +337,16 @@ export function installLocalChart(
   ];
 
   if (options.wait !== false) {
-    args.push('--wait');
+    // Helm 4: bare --wait selects the kstatus "watcher" strategy, which
+    // is stricter than Helm 3's polling (it can wait on resources whose
+    // status kstatus cannot assess until --timeout, 15m by default
+    // here and 5m at the runner/ingress call sites). Pin the legacy
+    // strategy so this major bump preserves the proven readiness
+    // semantics; revisit watcher after a live-cluster trial against
+    // the catalog. The same pin is applied at every other orchestrator
+    // helm-upgrade call site (app-deployer, ingress, storage,
+    // waffle/runner, bringup).
+    args.push('--wait=legacy');
   }
 
   if (options.valuesYaml && options.valuesYaml.trim()) {

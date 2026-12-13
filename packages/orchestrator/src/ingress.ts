@@ -106,7 +106,7 @@ export async function deployCertManager(
     '--repo', 'https://charts.jetstack.io',
     '--namespace', 'cert-manager',
     '--create-namespace',
-    '--wait',
+    '--wait=legacy',
     '--timeout', timeout,
     '--version', version,
     '--set', 'prometheus.enabled=true',
@@ -234,7 +234,7 @@ export async function deployIngressNginx(
     '--repo', 'https://kubernetes.github.io/ingress-nginx',
     '--namespace', 'ingress-nginx',
     '--create-namespace',
-    '--wait',
+    '--wait=legacy',
     '--timeout', timeout,
     '-f', valuesFile,
   ];
@@ -281,8 +281,8 @@ export async function deployTraefik(
 
   // Apply Traefik CRDs and RBAC
   try {
-    await execAsync('kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v3.5/docs/content/reference/dynamic-configuration/kubernetes-crd-definition-v1.yml', { cwd: projectRoot });
-    await execAsync('kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v3.5/docs/content/reference/dynamic-configuration/kubernetes-crd-rbac.yml', { cwd: projectRoot });
+    await execAsync('kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v3.8/docs/content/reference/dynamic-configuration/kubernetes-crd-definition-v1.yml', { cwd: projectRoot });
+    await execAsync('kubectl apply -f https://raw.githubusercontent.com/traefik/traefik/v3.8/docs/content/reference/dynamic-configuration/kubernetes-crd-rbac.yml', { cwd: projectRoot });
   } catch {
     // If offline or already applied, proceed
   }
@@ -317,7 +317,7 @@ export async function deployTraefik(
     '--repo', 'https://traefik.github.io/charts',
     '--namespace', 'traefik',
     '--create-namespace',
-    '--wait',
+    '--wait=legacy',
     '--timeout', timeout,
     '-f', valuesFile,
   ];
@@ -376,7 +376,7 @@ export async function deployHAProxy(
   const cmdArgs = [
     'upgrade', '--install', 'haproxy-kubernetes-ingress', 'kubernetes-ingress',
     '--repo', 'https://haproxytech.github.io/helm-charts',
-    '--wait',
+    '--wait=legacy',
     '--timeout', timeout,
     '--set', 'controller.image.tag=3.0',
     '--namespace', 'ingress-haproxy',

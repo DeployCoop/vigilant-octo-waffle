@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://otwld.github.io/ollama-helm/
     chart: ollama
-    targetRevision: 1.14.0
+    targetRevision: 1.97.0
     helm:
       releaseName: ollama
       values: |
@@ -23,7 +23,8 @@ spec:
           gpu:
             enabled: false
           models:
-            - llama3.2:1b
+            pull:
+              - llama3.2:1b
         persistentVolume:
           enabled: true
           size: 10Gi

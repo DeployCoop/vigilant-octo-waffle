@@ -15,33 +15,47 @@ spec:
   source:
     repoURL: https://vllm-project.github.io/production-stack
     chart: vllm-stack
-    targetRevision: 0.1.0
+    targetRevision: 0.1.14
     helm:
       releaseName: vllm
       values: |
-        model:
-          name: meta-llama/Meta-Llama-3-8B-Instruct
-        service:
-          type: ClusterIP
-          port: 8000
-        resources:
-          requests:
-            cpu: 1000m
-            memory: 4Gi
-          limits:
-            cpu: 8000m
-            memory: 16Gi
-        ingress:
-          enabled: true
-          className: ${THIS_CLUSTER_INGRESS}
-          hosts:
-            - host: ${THIS_VLLM_HOST}.${THIS_DOMAIN}
-              paths:
-                - path: /
-                  pathType: Prefix
-          annotations:
-            cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-          tls:
-            - secretName: vllm-tls
-              hosts:
-                - ${THIS_VLLM_HOST}.${THIS_DOMAIN}
+        # The previous values (model/service/resources/ingress) matched
+        # neither the 0.1.0 nor the 0.1.14 schema and were silently
+        # ignored: the app rendered the router only, with no engine and
+        # no ingress. Rewritten to the real schema below, preserving
+        # that effective state (router only) — enabling an engine is an
+        # operator decision (GPU node + HF token for the gated
+        # meta-llama/Meta-Llama-3-8B-Instruct model + model PVC).
+        # To enable: add a servingEngineSpec.modelSpec entry
+        # {name: llama3-8b, modelURL: meta-llama/Meta-Llama-3-8B-Instruct,
+        #  repository: lmcache/vllm-openai, tag: latest,
+        #  storageClass: "${THIS_STORAGECLASS}"} and an HF token secret.
+        # modelSpec must stay [] (not the chart default): the default
+        # example entry renders a 50Gi mistral PVC + engine Service
+        # even though the model is disabled.
+        servingEngineSpec:
+          modelSpec: []
+        routerSpec:
+          ingress:
+            enabled: true
+            className: ${THIS_CLUSTER_INGRESS}
+            annotations:
+              cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
+            hosts:
+              - host: ${THIS_VLLM_HOST}.${THIS_DOMAIN}
+                paths:
+                  - path: /
+                    pathType: Prefix
+            tls:
+              - secretName: vllm-tls
+                hosts:
+                  - ${THIS_VLLM_HOST}.${THIS_DOMAIN}
+        # Bundled monitoring subcharts: pinned off so VOW never gets a
+        # second kube-prometheus-stack from this app (also the chart
+        # defaults, made explicit against default flips).
+        kube-prometheus-stack:
+          enabled: false
+        prometheus-adapter:
+          enabled: false
+        k8s-aibom:
+          enabled: false

@@ -1,13 +1,11 @@
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: GitRepository
+kind: HelmRepository
 metadata:
   name: bao-repo
   namespace: ${THIS_FLUX_NAMESPACE}
 spec:
   interval: ${THIS_FLUX_INTERVAL}
-  url: https://github.com/joshuacox/argocd-tests.git
-  ref:
-    branch: main
+  url: https://openbao.github.io/openbao-helm
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -19,9 +17,10 @@ spec:
   targetNamespace: ${THIS_NAMESPACE}
   chart:
     spec:
-      chart: charts/openbao
+      chart: openbao
+      version: 0.30.8
       sourceRef:
-        kind: GitRepository
+        kind: HelmRepository
         name: bao-repo
         namespace: ${THIS_FLUX_NAMESPACE}
   values:

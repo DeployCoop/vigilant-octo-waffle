@@ -49,7 +49,7 @@ export const MODULAR_SECRET_BUNDLES: ModularBundleDefinition[] = [
     id: 'apps',
     name: 'app-secrets',
     description: 'Service-specific admin accounts and initial tokens',
-    targetNamespaces: ['harbor', 'opensearch', 'minio'],
+    targetNamespaces: ['harbor', 'opensearch'],
     keys: [
       'nextcloud-username',
       'nextcloud-password',
@@ -171,7 +171,6 @@ export function discoverTargetNamespaces(projectRoot: string): string[] {
   if (config.enablers['AIRFLOW_ENABLED']) set.add('airflow');
   if (config.enablers['HARBOR_ENABLED']) set.add('harbor');
   if (config.enablers['OPENSEARCH_ENABLED']) set.add('opensearch');
-  if (config.enablers['MINIO_TENANT_ENABLED'] || config.enablers['MINIO_OPERATOR_ENABLED']) set.add('minio');
   if (config.enablers['VELERO_ENABLED']) set.add('velero');
   if (config.enablers['VAULT_ENABLED'] || config.enablers['BAO_ENABLED']) set.add('vault');
   if (config.cluster.cdRunner === 'argocd' || config.cluster.cdRunner === 'both') set.add('argocd');

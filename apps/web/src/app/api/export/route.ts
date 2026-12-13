@@ -19,7 +19,7 @@ export async function POST(req: Request) {
       provider: body.provider,
       clusterName: body.clusterName,
       domain: body.domain,
-      enabledAppIds: body.enabledAppIds || ['argocd', 'certmanager', 'traefik', 'minio', 'kubegres'],
+      enabledAppIds: body.enabledAppIds || ['argocd', 'certmanager', 'traefik', 'seaweedfs', 'kubegres'],
     });
 
     return NextResponse.json({

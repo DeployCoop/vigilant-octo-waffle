@@ -32,6 +32,17 @@ export interface AppDefinition {
   appVersion?: string;
 }
 
+/**
+ * Pinned Argo CD release and matching argo-helm chart version
+ * (chart 10.20.9 ships app v3.6.6; bump both together). The shell
+ * paths read THIS_ARGOCD_VERSION / THIS_ARGOCD_CHART_VERSION from
+ * src/default.env, which carry the same values; these constants
+ * are the TS-side mirror for bringup/export. Nothing may float
+ * on the `stable` branch or an unpinned chart again.
+ */
+export const ARGOCD_VERSION = 'v3.6.6';
+export const ARGOCD_CHART_VERSION = '10.20.9';
+
 export interface DeploymentPreset {
   id: string;
   name: string;
@@ -54,6 +65,8 @@ export const APP_CATALOG: AppDefinition[] = [
     docsUrl: 'https://argo-cd.readthedocs.io/',
     icon: 'GitBranch',
     estimatedMemoryMb: 512,
+    chartVersion: ARGOCD_CHART_VERSION,
+    appVersion: ARGOCD_VERSION,
   },
   {
     id: 'flux',
@@ -231,17 +244,18 @@ export const APP_CATALOG: AppDefinition[] = [
     estimatedMemoryMb: 256,
   },
   {
-    id: 'openldap',
-    name: 'OpenLDAP & phpLDAPadmin',
+    id: 'freeipa',
+    name: 'FreeIPA',
     category: 'Security & Identity',
-    description: 'Directory service daemon and web-based administration client',
-    enablerVar: 'OPENLDAP_ENABLED',
-    argoPath: 'argo/openldap',
-    subdomain: 'phpldapadmin',
+    description: 'Identity management: LDAP directory, Kerberos, Dogtag CA (spike-gated runtime)',
+    enablerVar: 'FREEIPA_ENABLED',
+    argoPath: 'argo/freeipa',
+    initPath: 'init/pre-freeipa',
+    subdomain: 'ipa',
     port: 443,
-    docsUrl: 'https://www.openldap.org/doc/',
+    docsUrl: 'https://www.freeipa.org/',
     icon: 'Users',
-    estimatedMemoryMb: 256,
+    estimatedMemoryMb: 4096,
   },
   {
     id: 'certmanager',
@@ -280,26 +294,13 @@ export const APP_CATALOG: AppDefinition[] = [
     estimatedMemoryMb: 384,
   },
   {
-    id: 'minio-tenant',
-    name: 'MinIO Object Storage',
-    category: 'Databases & Storage',
-    description: 'High-performance, S3-compatible enterprise object storage tenant',
-    enablerVar: 'MINIO_TENANT_ENABLED',
-    argoPath: 'argo/minio-tenant',
-    initPath: 'init/pre-minio-tenant',
-    subdomain: 'minio-console',
-    port: 443,
-    docsUrl: 'https://min.io/docs/minio/kubernetes/upstream/',
-    icon: 'HardDrive',
-    estimatedMemoryMb: 512,
-  },
-  {
     id: 'seaweedfs',
     name: 'SeaweedFS',
     category: 'Databases & Storage',
     description: 'Fast distributed storage system for blobs, objects, files, and data lakes',
     enablerVar: 'SEAWEEDFS_ENABLED',
     argoPath: 'argo/seaweedFS',
+    initPath: 'init/pre-seaweedfs',
     subdomain: 'seaweedfs',
     docsUrl: 'https://github.com/seaweedfs/seaweedfs',
     icon: 'Layers',
@@ -545,7 +546,7 @@ export const APP_CATALOG: AppDefinition[] = [
     docsUrl: 'https://docs.opencti.io/',
     icon: 'ShieldAlert',
     estimatedMemoryMb: 8192,
-    dependencies: ['opensearch', 'minio-tenant'],
+    dependencies: ['opensearch', 'seaweedfs'],
   },
   {
     id: 'resourcespace',
@@ -695,9 +696,9 @@ export const DEPLOYMENT_PRESETS: DeploymentPreset[] = [
   {
     id: 'storage',
     name: 'Dev & Storage',
-    description: 'Core + PostgreSQL (Kubegres) + MinIO S3 + OpenEBS',
+    description: 'Core + PostgreSQL (Kubegres) + SeaweedFS S3 + OpenEBS',
     estimatedMemoryMb: 3584,
-    apps: ['argocd', 'certmanager', 'kubegres', 'minio-tenant', 'openebs'],
+    apps: ['argocd', 'certmanager', 'kubegres', 'seaweedfs', 'openebs'],
   },
   {
     id: 'observability',

@@ -36,7 +36,7 @@ export function buildTopologyGraph(
 
   // Categorize apps into layers:
   // Layer 1: Cluster Core, Networking & Ingress
-  // Layer 2: Foundation & Storage (DBs, MinIO, OpenEBS)
+  // Layer 2: Foundation & Storage (DBs, SeaweedFS, OpenEBS)
   // Layer 3: Gateways, Security & GitOps (ArgoCD, Keycloak, Harbor)
   // Layer 4: Workloads, Applications & Monitoring (Grafana, CVAT, Nextcloud, etc.)
 
@@ -54,7 +54,7 @@ export function buildTopologyGraph(
       layerName = 'Core & Ingress Network';
     } else if (
       app.id === 'kubegres' ||
-      app.id === 'minio-tenant' ||
+      app.id === 'seaweedfs' ||
       app.id === 'openebs' ||
       app.id === 'dragonfly' ||
       app.category === 'Databases & Storage'

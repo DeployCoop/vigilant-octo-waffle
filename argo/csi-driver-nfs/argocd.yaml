@@ -18,212 +18,28 @@ spec:
     targetRevision: 4.13.6
     helm:
       values: |
-        customLabels: {}
-        image:
-            baseRepo: registry.k8s.io
-            nfs:
-                repository: registry.k8s.io/sig-storage/nfsplugin
-                tag: v4.11.0
-                pullPolicy: IfNotPresent
-            csiProvisioner:
-                repository: registry.k8s.io/sig-storage/csi-provisioner
-                tag: v5.2.0
-                pullPolicy: IfNotPresent
-            csiResizer:
-                repository: registry.k8s.io/sig-storage/csi-resizer
-                tag: v1.13.1
-                pullPolicy: IfNotPresent
-            csiSnapshotter:
-                repository: registry.k8s.io/sig-storage/csi-snapshotter
-                tag: v8.2.0
-                pullPolicy: IfNotPresent
-            livenessProbe:
-                repository: registry.k8s.io/sig-storage/livenessprobe
-                tag: v2.15.0
-                pullPolicy: IfNotPresent
-            nodeDriverRegistrar:
-                repository: registry.k8s.io/sig-storage/csi-node-driver-registrar
-                tag: v2.13.0
-                pullPolicy: IfNotPresent
-            externalSnapshotter:
-                repository: registry.k8s.io/sig-storage/snapshot-controller
-                tag: v8.2.0
-                pullPolicy: IfNotPresent
-        
-        serviceAccount:
-          create: true # When true, service accounts will be created for you. Set to false if you want to use your own.
-          controller: csi-nfs-controller-sa # Name of Service Account to be created or used
-          node: csi-nfs-node-sa # Name of Service Account to be created or used
-        
-        rbac:
-          create: true
-          name: nfs
-        
-        driver:
-          name: nfs.csi.k8s.io
-          mountPermissions: 0
-        
-        feature:
-          enableFSGroupPolicy: true
-          enableInlineVolume: false
-          propagateHostMountOptions: false
-        
-        kubeletDir: /var/lib/kubelet
-        
+        # Overrides only, trimmed against chart 4.13.6 defaults
+        # (big-update Dec 2026). The frozen image block is dropped:
+        # it pinned nfsplugin v4.11.0, csi-provisioner v5.2.0,
+        # csi-resizer v1.13.1, csi-snapshotter/snapshot-controller
+        # v8.2.0, livenessprobe v2.15.0 and node-driver-registrar
+        # v2.13.0 against chart defaults v4.13.6 / v6.3.0 / v2.2.1 /
+        # v8.6.0 / v2.19.0 / v2.17.0. Everything not listed here
+        # takes the chart default.
         controller:
-          name: csi-nfs-controller
-          replicas: 1
-          strategyType: Recreate
-          runOnMaster: false
-          runOnControlPlane: false
+          # Explicit even though it equals the chart default:
+          # the csi-snapshotter sidecar must stay on for
+          # VolumeSnapshots to complete.
           enableSnapshotter: true
-          useTarCommandInSnapshot: false
-          livenessProbe:
-            healthPort: 29652
-          logLevel: 5
-          workingMountDir: /tmp
-          dnsPolicy: ClusterFirstWithHostNet  # available values: Default, ClusterFirstWithHostNet, ClusterFirst
-          defaultOnDeletePolicy: delete  # available values: delete, retain
-          affinity: {}
-          nodeSelector: {}
-          priorityClassName: system-cluster-critical
-          tolerations:
-            - key: "node-role.kubernetes.io/master"
-              operator: "Exists"
-              effect: "NoSchedule"
-            - key: "node-role.kubernetes.io/controlplane"
-              operator: "Exists"
-              effect: "NoSchedule"
-            - key: "node-role.kubernetes.io/control-plane"
-              operator: "Exists"
-              effect: "NoSchedule"
-            - key: "CriticalAddonsOnly"
-              operator: "Exists"
-              effect: "NoSchedule"
-          resources:
-            csiProvisioner:
-              limits:
-                memory: 400Mi
-              requests:
-                cpu: 10m
-                memory: 20Mi
-            csiResizer:
-              limits:
-                memory: 400Mi
-              requests:
-                cpu: 10m
-                memory: 20Mi
-            csiSnapshotter:
-              limits:
-                memory: 200Mi
-              requests:
-                cpu: 10m
-                memory: 20Mi
-            livenessProbe:
-              limits:
-                memory: 100Mi
-              requests:
-                cpu: 10m
-                memory: 20Mi
-            nfs:
-              limits:
-                memory: 200Mi
-              requests:
-                cpu: 10m
-                memory: 20Mi
-        
-        node:
-          name: csi-nfs-node
-          dnsPolicy: ClusterFirstWithHostNet  # available values: Default, ClusterFirstWithHostNet, ClusterFirst
-          maxUnavailable: 1
-          logLevel: 5
-          livenessProbe:
-            healthPort: 29653
-          affinity: {}
-          nodeSelector: {}
-          priorityClassName: system-cluster-critical
-          tolerations:
-            - operator: "Exists"
-          resources:
-            livenessProbe:
-              limits:
-                memory: 100Mi
-              requests:
-                cpu: 10m
-                memory: 20Mi
-            nodeDriverRegistrar:
-              limits:
-                memory: 100Mi
-              requests:
-                cpu: 10m
-                memory: 20Mi
-            nfs:
-              limits:
-                memory: 300Mi
-              requests:
-                cpu: 10m
-                memory: 20Mi
-        
-        # Snapshot-controller: enabled so CSI VolumeSnapshots can
-        # complete. The csi-snapshotter sidecar is already on in the
-        # controller (controller.enableSnapshotter: true) and the NFS
-        # driver implements CreateSnapshot, but without this controller
-        # nothing ever turns a VolumeSnapshot into a
-        # VolumeSnapshotContent — the failure mode PR #163 refused to
-        # ship. Velero's EnableCSI (argo/velero) depends on this.
         externalSnapshotter:
           enabled: true
-          name: snapshot-controller
-          priorityClassName: system-cluster-critical
-          deletionPolicy: Delete
-          controller:
-            replicas: 1
-          resources:
-            limits:
-              memory: 300Mi
-            requests:
-              cpu: 10m
-              memory: 20Mi
-          # Create volume snapshot CRDs.
-          # false: the snapshot CRDs (VolumeSnapshot,
-          # VolumeSnapshotContent, VolumeSnapshotClass) are already
-          # installed by the openebs app — argo/openebs sets
-          # openebs-crds.csi.volumeSnapshots.enabled: true (verified
-          # against the openebs 4.6.2 chart source). Letting this
-          # chart install them too would put the same CRDs under two
-          # Argo-managed releases fighting over the object.
           customResourceDefinitions:
-            enabled: false   #if set true, VolumeSnapshot, VolumeSnapshotContent and VolumeSnapshotClass CRDs will be created. Set it false, If they already exist in cluster.
-        
-        ## volumeSnapshotClass resource:
-        # Created for the NFS CSI driver so Velero's CSI path has a
-        # class to snapshot against. Velero 1.18
-        # (pkg/util/csi/volume_snapshot.go,
-        # GetVolumeSnapshotClassForStorageClass) picks the VSC for a
-        # driver by the velero.io/csi-volumesnapshot-class label first
-        # and by the snapshot.storage.kubernetes.io/is-default-class
-        # annotation second; this chart's VSC template exposes
-        # annotations only (its labels come from the shared nfs.labels
-        # helper, which would stamp the Velero label on every resource
-        # in the release), so the annotation carries the selection —
-        # and this is the only VSC for nfs.csi.k8s.io. Snapshots are
-        # tar copies on the NFS server, not array snapshots: snapshot
-        # durability is the NFS server's durability, and a snapshot
-        # costs disk + time proportional to the volume.
+            enabled: false
         volumeSnapshotClass:
           create: true
           annotations:
             snapshot.storage.kubernetes.io/is-default-class: "true"
           name: ${THIS_NFS_SNAPSHOT_CLASS}
-          deletionPolicy: Delete
-          
-        ## Reference to one or more secrets to be used when pulling images
-        ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
-        ##
-        imagePullSecrets: []
-        # - name: "image-pull-secret"
-        
-        ## StorageClass resource example:
         storageClass:
           create: true
           name: nfs-csi
@@ -232,12 +48,8 @@ spec:
           parameters:
             server: nfs-server.nfs-server.svc.cluster.local
             share: /
-            # subDir:
-            mountPermissions: "0"
-            # csi.storage.k8s.io/provisioner-secret is only needed for providing mountOptions in DeleteVolume
-            # csi.storage.k8s.io/provisioner-secret-name: "mount-options"
-            # csi.storage.k8s.io/provisioner-secret-namespace: "default"
+            mountPermissions: '0'
           reclaimPolicy: Delete
           volumeBindingMode: Immediate
           mountOptions:
-            - nfsvers=4.1
+          - nfsvers=4.1

@@ -5,4 +5,4 @@ metadata:
   name: k3s-default
 servers: 1
 agents: 0
-image: docker.io/rancher/k3s:v1.31.5-k3s1
+image: docker.io/rancher/k3s:v1.32.13-k3s1

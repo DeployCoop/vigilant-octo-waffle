@@ -112,16 +112,6 @@ loki:
       reclaimPolicy: Delete
       # -- VolumeBindingMode of loki's localpv hostpath storage class.
       volumeBindingMode: WaitForFirstConsumer
-    minio:
-      # Name of minio's localpv hostpath storage class.
-      name: "openebs-minio-localpv"
-      # -- Host path where local minio data is stored in.
-      basePath: "/var/local/{{ .Release.Name }}/localpv-hostpath/minio"
-      # -- ReclaimPolicy of minio's localpv hostpath storage class.
-      reclaimPolicy: Delete
-      # -- VolumeBindingMode of minio's localpv hostpath storage class.
-      volumeBindingMode: WaitForFirstConsumer
-
   loki:
     serviceLabels:
       app: loki
@@ -167,24 +157,10 @@ loki:
       # -- Size of loki local storage volume
       size: ${THIS_DEFAULT_STORAGE_SIZE}
 
+  # MinIO removed (Dec 2026): Loki's bundled MinIO stays off;
+  # chunk storage needs an external S3 (SeaweedFS) config.
   minio:
-    replicas: 1
-    drivesPerNode: 1
-    mode: standalone
-    # Disable this if you want to enabled external s3 bucket, and uncomment the storage section above.
-    # Plain reference on purpose: THIS_OPENEBS_ENABLE_MINIO is always set
-    # (src/default.env defaults it to false), and the TS renderer uses
-    # envsubst-allowlist semantics, which leave ${VAR:-default} forms
-    # untouched - the plain form is what actually expands.
-    enabled: ${THIS_OPENEBS_ENABLE_MINIO}
-    persistence:
-      # -- Enabled persistence for minio
-      enabled: true
-      # -- Storage class for minio storage
-      storageClass: "openebs-minio-localpv"
-      # -- Size of minio local storage volume
-      size: ${THIS_DEFAULT_STORAGE_SIZE}
-
+    enabled: false
   deploymentMode: SingleBinary
 
   lokiCanary:

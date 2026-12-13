@@ -56,14 +56,13 @@ persist_storage_env() {
   if [[ -n "${THIS_OPENEBS_ENGINE_RAWFILE:-}" ]]; then persist_env_var "THIS_OPENEBS_ENGINE_RAWFILE" "${THIS_OPENEBS_ENGINE_RAWFILE}"; fi
   if [[ -n "${THIS_OPENEBS_ENGINE_MAYASTOR:-}" ]]; then persist_env_var "THIS_OPENEBS_ENGINE_MAYASTOR" "${THIS_OPENEBS_ENGINE_MAYASTOR}"; fi
   if [[ -n "${THIS_OPENEBS_ENABLE_NATS:-}" ]]; then persist_env_var "THIS_OPENEBS_ENABLE_NATS" "${THIS_OPENEBS_ENABLE_NATS}"; fi
-  if [[ -n "${THIS_OPENEBS_ENABLE_MINIO:-}" ]]; then persist_env_var "THIS_OPENEBS_ENABLE_MINIO" "${THIS_OPENEBS_ENABLE_MINIO}"; fi
   if [[ -n "${THIS_OPENEBS_ENABLE_LOKI:-}" ]]; then persist_env_var "THIS_OPENEBS_ENABLE_LOKI" "${THIS_OPENEBS_ENABLE_LOKI}"; fi
   if [[ -n "${THIS_OPENEBS_ENABLE_ALLOY:-}" ]]; then persist_env_var "THIS_OPENEBS_ENABLE_ALLOY" "${THIS_OPENEBS_ENABLE_ALLOY}"; fi
   if [[ -n "${THIS_OPENEBS_INSTALL_NFS:-}" ]]; then persist_env_var "THIS_OPENEBS_INSTALL_NFS" "${THIS_OPENEBS_INSTALL_NFS}"; fi
   if [[ -n "${THIS_LVM_IS_DEFAULT_SC:-}" ]]; then persist_env_var "THIS_LVM_IS_DEFAULT_SC" "${THIS_LVM_IS_DEFAULT_SC}"; fi
 }
 
-LONGHORN_VERSION="${LONGHORN_VERSION:-v1.7.1}"
+LONGHORN_VERSION="${LONGHORN_VERSION:-v1.13.0}"
 DEFAULT_REPLICAS="${STORAGE_REPLICAS:-2}"
 JSON_OUTPUT=false
 ENGINE="${STORAGE_ENGINE:-longhorn}"
@@ -169,10 +168,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --enable-nats)
       export THIS_OPENEBS_ENABLE_NATS="$2"
-      shift 2
-      ;;
-    --enable-minio)
-      export THIS_OPENEBS_ENABLE_MINIO="$2"
       shift 2
       ;;
     --enable-loki)
@@ -375,7 +370,6 @@ cmd_status() {
     local zfs_active=false
     local rawfile_active=false
     local mayastor_active=false
-    local minio_active=false
     local nats_active=false
     local loki_active=false
     local alloy_active=false
@@ -386,7 +380,6 @@ cmd_status() {
     local zfs_state="stopped"
     local rawfile_state="stopped"
     local mayastor_state="stopped"
-    local minio_state="stopped"
     local nats_state="stopped"
     local loki_state="stopped"
     local alloy_state="stopped"
@@ -423,13 +416,6 @@ cmd_status() {
       mayastor_state="running"
     elif kubectl get pods -n openebs -l openebs.io/engine=mayastor --no-headers 2>/dev/null | grep -q .; then
       mayastor_state="error"
-    fi
-
-    if kubectl get pods -n openebs -l app.kubernetes.io/name=minio --no-headers 2>/dev/null | grep -q "Running" || kubectl get pods -n minio --no-headers 2>/dev/null | grep -q "Running"; then
-      minio_active=true
-      minio_state="running"
-    elif kubectl get pods -n openebs -l app.kubernetes.io/name=minio --no-headers 2>/dev/null | grep -q . || kubectl get statefulset -n openebs openebs-minio >/dev/null 2>&1 || kubectl get statefulset -n minio minio >/dev/null 2>&1; then
-      minio_state="error"
     fi
 
     if kubectl get pods -n openebs -l app.kubernetes.io/name=nats --no-headers 2>/dev/null | grep -q "Running"; then
@@ -473,8 +459,6 @@ cmd_status() {
   [[ "${THIS_OPENEBS_ENGINE_MAYASTOR:-false}" == "true" ]] && cfg_mayastor="true"
   local cfg_nats="false"
   [[ "${THIS_OPENEBS_ENABLE_NATS:-false}" == "true" ]] && cfg_nats="true"
-  local cfg_minio="false"
-  [[ "${THIS_OPENEBS_ENABLE_MINIO:-false}" == "true" ]] && cfg_minio="true"
   local cfg_loki="false"
   [[ "${THIS_OPENEBS_ENABLE_LOKI:-false}" == "true" ]] && cfg_loki="true"
   local cfg_alloy="false"
@@ -529,7 +513,6 @@ cmd_status() {
     "rawfile": ${rawfile_active},
     "mayastor": ${mayastor_active},
     "nats": ${nats_active},
-    "minio": ${minio_active},
     "loki": ${loki_active},
     "alloy": ${alloy_active},
     "nfs": ${nfs_active}
@@ -541,7 +524,6 @@ cmd_status() {
     "rawfile": "${rawfile_state}",
     "mayastor": "${mayastor_state}",
     "nats": "${nats_state}",
-    "minio": "${minio_state}",
     "loki": "${loki_state}",
     "alloy": "${alloy_state}",
     "nfs": "${nfs_state}"
@@ -553,7 +535,6 @@ cmd_status() {
     "rawfile": ${cfg_rawfile},
     "mayastor": ${cfg_mayastor},
     "nats": ${cfg_nats},
-    "minio": ${cfg_minio},
     "loki": ${cfg_loki},
     "alloy": ${cfg_alloy},
     "nfs": ${cfg_nfs}
@@ -601,7 +582,9 @@ cmd_install_longhorn() {
     helm repo update longhorn >/dev/null 2>&1 || true
 
     echo "--> Installing Longhorn chart into longhorn-system..."
+    # Longhorn chart versions drop the leading v (app v1.13.0 = chart 1.13.0)
     helm upgrade --install longhorn longhorn/longhorn \
+      --version "${LONGHORN_VERSION#v}" \
       --namespace longhorn-system \
       --create-namespace \
       --set defaultSettings.defaultReplicaCount="${DEFAULT_REPLICAS}" \

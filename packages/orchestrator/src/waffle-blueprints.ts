@@ -99,12 +99,13 @@ function buildSupabaseStep(options: {
       },
     },
     // Values ONLY via set: (the runner never reads values:).
-    // Image pins are carried from argo/supabase/argocd.yaml and
-    // remapped onto the current chart schema (image.<component>.tag;
-    // the old per-component <component>.image.tag paths no longer
-    // exist and Helm silently ignores them). The db pin holds
-    // PostgreSQL 15; the vendored chart default is PG17
-    // (17.6.1.136) — adopting PG17 is a separate decision.
+    // Only the db image is pinned (mirroring argo/supabase/argocd.yaml):
+    // it holds PostgreSQL 15; the vendored chart default is PG17
+    // (17.6.1.136) — adopting PG17 (a data-directory major upgrade)
+    // is a separate decision. Every other component uses the
+    // vendored chart 0.8.0 default tag as a compat set; the previous
+    // overrides pinned them years backwards (studio Mar 2024, kong
+    // 2.8.1, auth v2.143.0, ...) against that same chart.
     set: {
       // Standalone blueprint only: pin the DB StatefulSet/Service name
       // to supabase-postgres (see BLUEPRINT_SUPABASE). The Next.js
@@ -114,17 +115,6 @@ function buildSupabaseStep(options: {
         ? { 'deployment.db.fullnameOverride': dbFullnameOverride }
         : {}),
       'image.db.tag': '15.1.0.147',
-      'image.auth.tag': 'v2.143.0',
-      'image.rest.tag': 'v12.0.1',
-      'image.realtime.tag': 'v2.27.5',
-      'image.meta.tag': 'v0.80.0',
-      'image.storage.tag': 'v0.46.4',
-      'image.imgproxy.tag': 'v3.8.0',
-      'image.kong.tag': '2.8.1',
-      'image.analytics.tag': '1.4.0',
-      'image.vector.tag': '0.34.0-alpine',
-      'image.functions.tag': 'v1.41.2',
-      'image.studio.tag': '20240326-5e5586d',
       // Analytics and vector are disabled by default in the current
       // chart; the VOW ArgoCD values configure them as running, so
       // enable them to preserve that shape.

@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://nextcloud.github.io/helm/
     chart: nextcloud
-    targetRevision: 9.4.5
+    targetRevision: 9.4.6
     helm:
       values: |
         ## Official nextcloud image version
@@ -554,7 +554,7 @@ spec:
         
           image:
             repository: xperimental/nextcloud-exporter
-            tag: 0.6.2
+            tag: 0.9.2
             pullPolicy: IfNotPresent
             # pullSecrets:
           service:

@@ -101,7 +101,7 @@ export default function NetworkPolicyPage() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const namespaces = ['traefik', 'argocd', 'default', 'minio', 'postgres', 'vault', 'monitoring'];
+  const namespaces = ['traefik', 'argocd', 'default', 'postgres', 'vault', 'monitoring'];
 
   return (
     <div className="space-y-6">

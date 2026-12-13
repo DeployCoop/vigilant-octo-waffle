@@ -70,10 +70,6 @@ export const DEPENDENCY_DEFINITIONS: Record<string, { parent: string; compute: (
     parent: 'THIS_NAME',
     compute: (env) => `/mnt/${env['THIS_NAME'] || 'example'}`,
   },
-  THIS_LDAP_ORGANISATION: {
-    parent: 'THIS_NAME',
-    compute: (env) => `${env['THIS_NAME'] || 'example'} ${env['THIS_TLD'] || 'com'}`,
-  },
   THIS_OPENPROJECT_ADMIN_CRED_SECRET: {
     parent: 'THIS_NAME',
     compute: (env) => `openproject-${env['THIS_NAME'] || 'example'}-admin-cred`,

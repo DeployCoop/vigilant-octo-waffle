@@ -1,8 +1,14 @@
 # Multi-stage Dockerfile for Vigilant Octo Waffle Next.js Web Control Plane
-FROM node:24-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS base
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable
+# pnpm is provisioned by an exact-version npm install, not corepack:
+# Node 25+ no longer ships corepack, so `corepack enable` hard-fails on
+# newer bases. Keep this version in lockstep with "packageManager" in
+# package.json — bump the two as a pair (CI reads packageManager via
+# pnpm/action-setup; the image must run the same pnpm the lockfile was
+# generated with).
+RUN npm install -g pnpm@12.29.0
 
 # Install system dependencies & CLIs needed for cluster management.
 # Batch E3 additions (allowlisted in packages/orchestrator/src/executor.ts
@@ -35,8 +41,11 @@ RUN apt-get update && apt-get install -y \
 # Dependabot does not track these curl installs: bump KUBECTL_VERSION and
 # KUBECTL_SHA256 together. The digest is the official
 # https://dl.k8s.io/release/<version>/bin/linux/amd64/kubectl.sha256 file.
-ARG KUBECTL_VERSION="v1.32.2"
-ARG KUBECTL_SHA256="4f6a959dcc5b702135f8354cc7109b542a2933c46b808b248a214c1f69f817ea"
+# Deliberately NOT latest kubectl: pinned to the newest 1.32.x patch
+# (same-minor ceiling) to stay in skew with the 1.32.3 cluster; bump
+# the minor only when the cluster minor moves.
+ARG KUBECTL_VERSION="v1.32.13"
+ARG KUBECTL_SHA256="db2ae479a63f3665d7f704ab18c0d4d4050144237980763221835b7305703c4c"
 RUN curl -LO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" \
     && echo "${KUBECTL_SHA256}  kubectl" | sha256sum -c - \
     && chmod +x kubectl \
@@ -44,9 +53,13 @@ RUN curl -LO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubec
 
 # Install kind (pinned + checksum-verified, Plan III §8.1).
 # Bump KIND_VERSION and KIND_SHA256 together; the digest is the official
-# kind-linux-amd64.sha256sum published with the kind release.
-ARG KIND_VERSION="v0.27.0"
-ARG KIND_SHA256="a6875aaea358acf0ac07786b1a6755d08fd640f4c79b7a2e46681cc13f49a04b"
+# kind-linux-amd64.sha256sum published with the kind release. The node
+# image the clusters boot is pinned separately in src/kind-config.tpl —
+# bump it with KIND_VERSION: kind only guarantees node images built for
+# its own release, and its default image tracks the newest Kubernetes
+# (v1.37.0 for kind v0.33.0), well past this repo's 1.32 cluster line.
+ARG KIND_VERSION="v0.33.0"
+ARG KIND_SHA256="aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d"
 RUN curl -Lo ./kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64" \
     && echo "${KIND_SHA256}  kind" | sha256sum -c - \
     && chmod +x ./kind \
@@ -57,8 +70,8 @@ RUN curl -Lo ./kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd6
 # .github/workflows/ci.yml (Plan III §8.2) so CI tests the helm the image
 # ships. Bump HELM_VERSION and HELM_SHA256 together; the digest is the
 # official https://get.helm.sh/helm-<version>-linux-amd64.tar.gz.sha256sum.
-ARG HELM_VERSION="v3.17.1"
-ARG HELM_SHA256="3b66f3cd28409f29832b1b35b43d9922959a32d795003149707fea84cbcd4469"
+ARG HELM_VERSION="v4.3.3"
+ARG HELM_SHA256="6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656"
 RUN curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
     && echo "${HELM_SHA256}  helm.tar.gz" | sha256sum -c - \
     && tar -zxvf helm.tar.gz \
@@ -77,7 +90,7 @@ RUN curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-am
 # pattern as kubectl: ARG VERSION + ARG SHA256, curl, sha256sum -c -,
 # chmod, mv to /usr/local/bin. Dependabot does not track these curl
 # installs: bump each VERSION and SHA256 together. Versions are the
-# verified-latest upstream releases as of 2026-12-06; each digest below
+# verified-latest upstream releases as of 2026-12-13; each digest below
 # was taken from the official release checksum file named in its comment
 # (and re-verified against a fresh download of the artifact).
 
@@ -89,8 +102,8 @@ RUN curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-am
 # in the 3.x CLI. Note the CLI is 3.x while the cluster's ArgoCD server
 # may be older (chart default); the CLI warns on skew but the invoked
 # subcommands are unchanged.
-ARG ARGOCD_VERSION="v3.6.4"
-ARG ARGOCD_SHA256="918edd91b3e2d5444fc0c682336707cf3fd9eca73bb80a95b890a46494ebef7c"
+ARG ARGOCD_VERSION="v3.6.6"
+ARG ARGOCD_SHA256="7d501846c7fadf6e2cd3d077fb522f5464f9000b795c0530a154ed080dba8a51"
 RUN curl -fsSL -o argocd "https://github.com/argoproj/argo-cd/releases/download/${ARGOCD_VERSION}/argocd-linux-amd64" \
     && echo "${ARGOCD_SHA256}  argocd" | sha256sum -c - \
     && chmod +x argocd \
@@ -101,8 +114,17 @@ RUN curl -fsSL -o argocd "https://github.com/argoproj/argo-cd/releases/download/
 # https://github.com/fluxcd/flux2/releases/download/v<version>/flux_<version>_checksums.txt
 # entry for flux_<version>_linux_amd64.tar.gz. (FLUX_VERSION is bare —
 # the release tag is v<version> but the tarball name has no `v`.)
-ARG FLUX_VERSION="2.10.1"
-ARG FLUX_SHA256="967365ff84aabc97871827ff33713ef0c09f62dd83c18759e3a5e39adcea9285"
+# The CLI deliberately runs ahead of the in-cluster controllers
+# (Flux 2.7.5, the Kubernetes 1.32 ceiling): cluster-mode
+# `flux migrate` rewrites stored versions to each CRD's own storage
+# version, so a newer CLI is skew-safe for the upgrade procedure in
+# docs/FLUX_UPGRADE.md. Filesystem migration is NOT skew-safe by
+# default — pass `flux migrate -f . --version=2.7` for this repo.
+# Do not use this CLI's `flux install`/`bootstrap` against the
+# 1.32 cluster: it would install 2.10 controllers needing k8s
+# 1.35.2+.
+ARG FLUX_VERSION="2.10.2"
+ARG FLUX_SHA256="bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544"
 RUN curl -fsSL -o flux.tar.gz "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_amd64.tar.gz" \
     && echo "${FLUX_SHA256}  flux.tar.gz" | sha256sum -c - \
     && tar -zxvf flux.tar.gz \
@@ -130,8 +152,8 @@ RUN curl -fsSL -o velero.tar.gz "https://github.com/vmware-tanzu/velero/releases
 # client binary is extracted; the daemon is NOT installed. The daemon
 # socket comes from the compose mount (/var/run/docker.sock in
 # docker-compose.yaml), so the CLI talks to the host daemon.
-ARG DOCKER_VERSION="29.10.1"
-ARG DOCKER_SHA256="061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962"
+ARG DOCKER_VERSION="29.10.2"
+ARG DOCKER_SHA256="6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9"
 RUN curl -fsSL -o docker.tgz "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_VERSION}.tgz" \
     && echo "${DOCKER_SHA256}  docker.tgz" | sha256sum -c - \
     && tar -zxvf docker.tgz docker/docker \
@@ -155,8 +177,8 @@ RUN curl -fsSL -o k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VER
 # official https://github.com/cilium/hubble/releases/download/<version>/hubble-linux-amd64.tar.gz.sha256sum
 # file. The eBPF studio reads flows from Hubble Relay through this CLI
 # (packages/orchestrator/src/hubble.ts, allowlisted by #160).
-ARG HUBBLE_VERSION="v1.20.4"
-ARG HUBBLE_SHA256="78ed68bd56d244bf2691ae4ba186d78e87e6814df58573d6de6089d0e5d7ddd8"
+ARG HUBBLE_VERSION="v1.20.5"
+ARG HUBBLE_SHA256="d69b44afe87cb66d10c6e45b03c0c8e2996d78f1c41b7b968d7d96c03ea4b12f"
 RUN curl -fsSL -o hubble.tar.gz "https://github.com/cilium/hubble/releases/download/${HUBBLE_VERSION}/hubble-linux-amd64.tar.gz" \
     && echo "${HUBBLE_SHA256}  hubble.tar.gz" | sha256sum -c - \
     && tar -zxvf hubble.tar.gz \
@@ -172,8 +194,8 @@ RUN curl -fsSL -o hubble.tar.gz "https://github.com/cilium/hubble/releases/downl
 # checksums_hashes_order file and upstream's extract-checksum.sh
 # extracts it — `extract-checksum.sh SHA-256 yq_linux_amd64`).
 # This is mikefarah/yq, not the Debian `yq` package (a different tool).
-ARG YQ_VERSION="v4.54.3"
-ARG YQ_SHA256="129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973"
+ARG YQ_VERSION="v4.55.1"
+ARG YQ_SHA256="6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9"
 RUN curl -fsSL -o yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" \
     && echo "${YQ_SHA256}  yq" | sha256sum -c - \
     && chmod +x yq \
@@ -267,15 +289,17 @@ ENV NODE_ENV=production
 ENV PORT=3000
 # The builder's production pass ran under CI=true, which records
 # enableGlobalVirtualStore=false in the install state; at runtime
-# (no CI) pnpm 11 computes its default for that setting, so
+# (no CI) pnpm computes its default for that setting, so
 # `pnpm start`'s deps-status check reports drift ("The value of the
 # enableGlobalVirtualStore setting has changed") — and its default
 # response is a production reinstall at every boot (network + store
 # writes). The tree is built from the frozen lockfile in this same
 # Dockerfile and is immutable at runtime, so demote the check to a
 # boot-log warning. The env name is pnpm's own override, read
-# verbatim by @pnpm/config in pnpm 11; the npm_config_ form does
-# not reach this setting.
+# verbatim by pnpm's config loader (re-verified on pnpm 12.29.0:
+# `pnpm_config_verify_deps_before_run=warn pnpm config get
+# verifyDepsBeforeRun` prints warn); the npm_config_ form does not
+# reach this setting.
 ENV pnpm_config_verify_deps_before_run=warn
 
 # Run as the image's non-root node user (uid 1000, Plan III §8.4). The

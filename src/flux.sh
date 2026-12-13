@@ -12,7 +12,7 @@ main() {
   fi
 
   local flux_ns="${THIS_FLUX_NAMESPACE:-flux-system}"
-  local flux_ver="${THIS_FLUX_VERSION:-v2.5.1}"
+  local flux_ver="${THIS_FLUX_VERSION:-v2.7.5}"
   local flux_method="${THIS_FLUX_METHOD:-yaml}"
 
   echo "==> Setting up FluxCD namespace: ${flux_ns}"

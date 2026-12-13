@@ -215,7 +215,7 @@ spec:
     spec:
       containers:
         - name: victoria-metrics
-          image: victoriametrics/victoria-metrics:v1.103.0
+          image: victoriametrics/victoria-metrics:${VICTORIA_METRICS_VERSION:-v1.158.0}
           args:
             - -retentionPeriod=${RETENTION_PERIOD}
             - -storageDataPath=/vmagent-data

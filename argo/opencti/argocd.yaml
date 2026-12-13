@@ -15,19 +15,19 @@ spec:
   source:
     repoURL: https://devops-ia.github.io/helm-opencti
     chart: opencti
-    targetRevision: 4.0.8
+    targetRevision: 4.0.11
     helm:
       values: |
-        # devops-ia/helm-opencti 4.0.8 (app 7.261127.0). There is no
+        # devops-ia/helm-opencti 4.0.11 (app 7.261210.0). There is no
         # official OpenCTI chart; this community chart is the de-facto
         # one (bus-factor-1 — a trust call, see the PR body). The old
         # values block was a 4-line placeholder for a chart path that
         # never existed in urban-disco.
         #
         # Bundled OpenSearch + RustFS are DISABLED: VOW already runs
-        # opensearch and minio-tenant, and the server + worker are
-        # rewired to them via env below. RabbitMQ + Dragonfly (redis)
-        # stay bundled: VOW has no equivalent.
+        # opensearch and the SeaweedFS S3 gateway, and the server +
+        # worker are rewired to them via env below. RabbitMQ +
+        # Dragonfly (redis) stay bundled: VOW has no equivalent.
         #
         # The chart renders .Values.env verbatim and its
         # "release-name-*" defaults are literal placeholders, so every
@@ -40,12 +40,16 @@ spec:
         # reject it. If opensearch ever gets a real certificate, flip
         # this back to true.
         #
-        # MINIO__ACCESS_KEY / MINIO__SECRET_KEY are new operator
-        # credentials: the operator must create the matching MinIO user
-        # in minio-tenant, or point these vars at the MinIO root
-        # credentials. The root credentials live inside the
-        # ${THIS_NAME}-minio-env-configuration secret's config.env,
-        # not as discrete keys, so they cannot be referenced directly.
+        # MINIO__* are OpenCTI's own env names for its S3 backend
+        # (they stay MINIO__* whatever serves S3). The backend is the
+        # SeaweedFS S3 gateway (seaweedfs-s3:8333, same namespace);
+        # MINIO__ACCESS_KEY / MINIO__SECRET_KEY are the opencti
+        # identity installed by init/pre-seaweedfs/secret.yaml from
+        # THIS_OPENCTI_S3_* — one source of truth, no operator step.
+        # The bucket is the platform default opencti-bucket
+        # (MINIO__BUCKET_NAME unset), created by the SeaweedFS
+        # chart's s3.createBuckets hook. Objects in the old MinIO
+        # bucket are NOT migrated by this change.
         #
         # The worker does NOT inherit .Values.env — its connection
         # variables are duplicated under worker.env below.
@@ -78,10 +82,10 @@ spec:
           ELASTICSEARCH__USERNAME: admin
           ELASTICSEARCH__PASSWORD: ${THIS_OPENSEARCH_ADMIN_PASSWORD}
           ELASTICSEARCH__SSL__REJECT_UNAUTHORIZED: false
-          MINIO__ENDPOINT: ${THIS_NAME}-minio
-          MINIO__PORT: 9000
-          MINIO__ACCESS_KEY: ${THIS_OPENCTI_MINIO_ACCESS_KEY}
-          MINIO__SECRET_KEY: ${THIS_OPENCTI_MINIO_SECRET_KEY}
+          MINIO__ENDPOINT: seaweedfs-s3
+          MINIO__PORT: 8333
+          MINIO__ACCESS_KEY: ${THIS_OPENCTI_S3_ACCESS_KEY}
+          MINIO__SECRET_KEY: ${THIS_OPENCTI_S3_SECRET_KEY}
           RABBITMQ__HOSTNAME: opencti-${THIS_NAMESPACE}-rabbitmq
           RABBITMQ__USERNAME: user
           RABBITMQ__PASSWORD: ${THIS_OPENCTI_RABBITMQ_PASSWORD}
@@ -92,10 +96,10 @@ spec:
             ELASTICSEARCH__USERNAME: admin
             ELASTICSEARCH__PASSWORD: ${THIS_OPENSEARCH_ADMIN_PASSWORD}
             ELASTICSEARCH__SSL__REJECT_UNAUTHORIZED: false
-            MINIO__ENDPOINT: ${THIS_NAME}-minio
-            MINIO__PORT: 9000
-            MINIO__ACCESS_KEY: ${THIS_OPENCTI_MINIO_ACCESS_KEY}
-            MINIO__SECRET_KEY: ${THIS_OPENCTI_MINIO_SECRET_KEY}
+            MINIO__ENDPOINT: seaweedfs-s3
+            MINIO__PORT: 8333
+            MINIO__ACCESS_KEY: ${THIS_OPENCTI_S3_ACCESS_KEY}
+            MINIO__SECRET_KEY: ${THIS_OPENCTI_S3_SECRET_KEY}
             RABBITMQ__HOSTNAME: opencti-${THIS_NAMESPACE}-rabbitmq
             RABBITMQ__USERNAME: user
             RABBITMQ__PASSWORD: ${THIS_OPENCTI_RABBITMQ_PASSWORD}

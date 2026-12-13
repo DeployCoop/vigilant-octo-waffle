@@ -19,7 +19,7 @@ Hub (`/helm`) with linting, values inspection, template preview, and
   `home-assistant.example.com` — change `ingress.host`
 - PersistentVolumeClaim, 5Gi, `local-path`, mounted at `/config`
 - ServiceAccount
-- Image: `ghcr.io/home-assistant/home-assistant:2026.11.3` (pinned;
+- Image: `ghcr.io/home-assistant/home-assistant:2026.12.2` (pinned;
   bump the tag and `appVersion` in `Chart.yaml` together)
 
 ## Install
@@ -64,7 +64,7 @@ both are running.
 
 | Value | Default | Notes |
 | --- | --- | --- |
-| `image.tag` | `2026.11.3` | Pinned; `stable` would jump a whole monthly release on pull |
+| `image.tag` | `2026.12.2` | Pinned; `stable` would jump a whole monthly release on pull |
 | `timezone` | `America/Chicago` | Passed as `TZ` |
 | `hostNetwork` | `false` | `true` for full device discovery, see above |
 | `ingress.host` | `home-assistant.example.com` | Set to your real hostname |

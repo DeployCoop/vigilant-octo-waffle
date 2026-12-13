@@ -15,7 +15,7 @@
  *      `kubectl port-forward -n monitoring svc/prometheus-kube-prometheus-prometheus 9090:9090`.
  *
  * Service identity, confirmed from a real helm-template of
- * kube-prometheus-stack 93.11.0 (release `prometheus`, namespace
+ * kube-prometheus-stack 96.2.1 (release `prometheus`, namespace
  * `monitoring` — see argo/kube-prometheus-stack/argocd.yaml):
  *   Service `prometheus-kube-prometheus-prometheus`, namespace
  *   `monitoring`, port 9090 (`http-web`). The Prometheus CR has the

@@ -114,11 +114,11 @@ export function listCatalogApps(projectRoot: string = findProjectRoot()): Catalo
       category = 'Ingress & Network';
     } else if (['prometheus', 'fluent', 'opensearch', 'sloth', 'vigil', 'metrics'].some((s) => appId.includes(s))) {
       category = 'Monitoring & Observability';
-    } else if (['mariadb', 'supabase', 'minio', 'redis', 'postgresql', 'kubegres'].some((s) => appId.includes(s))) {
+    } else if (['mariadb', 'supabase', 'redis', 'postgresql', 'kubegres'].some((s) => appId.includes(s))) {
       category = 'Database & State';
     } else if (['gpu-operator', 'nfd-operator', 'operator', 'olm', 'k3ai'].some((s) => appId.includes(s))) {
       category = 'Operators & Hardware';
-    } else if (['keycloak', 'openldap', 'bao', 'openbao'].some((s) => appId.includes(s))) {
+    } else if (['keycloak', 'freeipa', 'bao', 'openbao'].some((s) => appId.includes(s))) {
       category = 'Identity & Security';
     } else if (['ollama', 'vllm', 'cvat', 'kubeflow', 'multica'].some((s) => appId.includes(s))) {
       category = 'AI / ML Platforms';
@@ -274,7 +274,7 @@ export async function deployCatalogApp(
       const timeout = `${options.timeoutSeconds || 300}s`;
       const { stdout, stderr } = await execFileAsync(
         'helm',
-        ['upgrade', '--install', appId, chartPath, '--namespace', targetNs, '--create-namespace', '--wait', '--timeout', timeout],
+        ['upgrade', '--install', appId, chartPath, '--namespace', targetNs, '--create-namespace', '--wait=legacy', '--timeout', timeout],
         { cwd: projectRoot, env: config.raw }
       );
 

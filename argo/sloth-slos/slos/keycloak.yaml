@@ -1,7 +1,7 @@
 # Keycloak SSO & Auth — availability SLO (30d).
 #
 # SLI (events): share of keycloak pods Ready, from kube-state-metrics
-# (scraped by the main KPS Prometheus 93.11.0; kube-state-metrics
+# (scraped by the main KPS Prometheus 96.2.1; kube-state-metrics
 # ServiceMonitor is part of the KPS chart). The query is an
 # avg_over_time over sloth's {{.window}} so every burn-rate window is a
 # real time-weighted ratio, not a snapshot.

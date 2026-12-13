@@ -56,7 +56,6 @@ export interface OpenEBSEngineStatus {
   rawfile: boolean;
   mayastor: boolean;
   nats: boolean;
-  minio: boolean;
   loki: boolean;
   alloy: boolean;
   nfs: boolean;
@@ -116,7 +115,6 @@ export default function StoragePage() {
     rawfile: false,
     mayastor: false,
     nats: false,
-    minio: false,
     loki: false,
     alloy: false,
     nfs: false,
@@ -212,7 +210,6 @@ export default function StoragePage() {
             enableRawfile: toggles.rawfile,
             enableMayastor: toggles.mayastor,
             enableNats: toggles.nats,
-            enableMinio: toggles.minio,
             enableLoki: toggles.loki,
             enableAlloy: toggles.alloy,
             enableNfs: toggles.nfs,
@@ -386,7 +383,7 @@ export default function StoragePage() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
-                  Comprehensive storage orchestrator: LocalPV (LVM, Hostpath, ZFS, Rawfile), Replicated PV (Mayastor), MinIO &amp; NATS event fabric.
+                  Comprehensive storage orchestrator: LocalPV (LVM, Hostpath, ZFS, Rawfile), Replicated PV (Mayastor) &amp; NATS event fabric.
                 </p>
               </div>
             </div>

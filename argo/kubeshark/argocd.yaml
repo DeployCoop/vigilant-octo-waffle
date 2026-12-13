@@ -23,7 +23,7 @@ spec:
         tap:
           docker:
             registry: docker.io/kubeshark
-            tag: "v52.7"
+            tag: "v53.6.0"
             tagLocked: true
             imagePullPolicy: Always
             imagePullSecrets: []

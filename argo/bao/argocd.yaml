@@ -14,20 +14,14 @@ spec:
       prune: true      # (Optional) cleans up removed resources
       selfHeal: true   # (Optional) attempts to revert out-of-sync resources
   source:
-    path: charts/openbao
-    repoURL: https://github.com/joshuacox/argocd-tests.git
-    targetRevision: HEAD 
+    repoURL: https://openbao.github.io/openbao-helm
+    chart: openbao
+    targetRevision: 0.30.8
     helm:
       releaseName: "openbao"
       # Reference your custom values file
       #valueFiles:
         #- "./openbao-values.yaml"
-      # Replicate `--helm-set` flags using Helm parameters
-      parameters:
-      - name: replicaCount
-        value: "2"
-      - name: image.repository
-        value: "openbao/openbao"
       values: |
         global:
           enabled: true

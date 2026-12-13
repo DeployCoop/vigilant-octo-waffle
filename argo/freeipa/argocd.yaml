@@ -1,0 +1,77 @@
+# FreeIPA (OpenLDAP replacement, Dec 2026) — single master from
+# axonwall/charts charts/freeipa v0.1.2 (FreeIPA 4.13.4, official
+# quay.io/freeipa/freeipa-server image, digest-pinned by the chart),
+# pinned to an exact commit so the chart cannot drift under ArgoCD.
+#
+# SPIKE-GATED RUNTIME: rendering is proven, running is not. The
+# chart is designed for Axonwall's k3s super mode and its runtime
+# under hostUsers:false on k3s 1.32.3 (UserNamespacesSupport gate),
+# UDP 88/464 exposure, x86-64-v3 CPU requirement and arm64 are all
+# unverified until the hardware spike reads out. Do not treat a
+# green ArgoCD sync as a working directory.
+#
+# Identity is fail-closed: THIS_FREEIPA_DOMAIN / _REALM / _FQDN have
+# EMPTY defaults in src/default.env on purpose. Realm and domain are
+# permanent (they salt every Kerberos key) and must be a real
+# subdomain or home.arpa — never .local (chart validation rejects
+# it) and never silently derived from the example.com defaults.
+# The chart render fails until the operator sets all three, e.g.
+#   THIS_FREEIPA_DOMAIN=identity.example.com
+#   THIS_FREEIPA_REALM=IDENTITY.EXAMPLE.COM   (uppercase)
+#   THIS_FREEIPA_FQDN=ipa.identity.example.com
+# Set the FQDN to ipa.${THIS_DOMAIN} (or align the ingress host in
+# init/pre-freeipa/ingress.yaml) so the web UI's host checks pass.
+#
+# CA mode is integrated (chart default): Dogtag self-signed root
+# in-cluster, self-contained. Alternatives are the operator's call:
+# external (a real CA signs the IPA CA CSR — mkcert cannot, it is
+# leaf-only with a pathlen-0 root) or ca-less (operator-supplied
+# HTTP/LDAP leaf certificates, mkcert-minted leaves acceptable,
+# lab/small only). See the chart README CA modes.
+#
+# DNS is OFF (dns.enabled: false): VOW does not delegate a zone to
+# the integrated BIND; the operator publishes the SRV/A records
+# FreeIPA clients need. Secrets are operator-supplied references
+# only — init/pre-freeipa/secret.yaml creates freeipa-dm and
+# freeipa-admin (key: password, independently random-generated)
+# before this Application syncs.
+metadata:
+  name: freeipa-${THIS_NAMESPACE}
+  namespace: argocd
+spec:
+  destination:
+    namespace: ${THIS_NAMESPACE}
+    server: https://kubernetes.default.svc
+  project: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - ServerSideApply=false
+  source:
+    repoURL: https://github.com/axonwall/charts.git
+    path: charts/freeipa
+    # charts/freeipa v0.1.2 (app 4.13.4), axonwall/charts main
+    # 2026-12-13. Bump deliberately, with a render diff.
+    targetRevision: 854f014dd119d7b1869e68758da8d851aac22877
+    helm:
+      values: |
+        mode: master
+        realm: "${THIS_FREEIPA_REALM}"
+        domain: "${THIS_FREEIPA_DOMAIN}"
+        fqdn: "${THIS_FREEIPA_FQDN}"
+        secrets:
+          dm:
+            name: freeipa-dm
+            key: password
+          admin:
+            name: freeipa-admin
+            key: password
+        dns:
+          enabled: false
+        ca:
+          mode: integrated
+        persistence:
+          size: ${THIS_FREEIPA_STORAGE_SIZE}
+          storageClass: "${THIS_STORAGECLASS}"

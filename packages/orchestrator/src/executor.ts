@@ -172,7 +172,10 @@ export function validateBinaryArgs(binary: string, args: string[]): string | nul
     case 'helm': {
       for (const arg of args) {
         if (arg === '--post-renderer' || arg.startsWith('--post-renderer=')) {
-          return 'helm --post-renderer executes an arbitrary binary and is forbidden';
+          // Helm 4 post-renderers must be installed plugins (executable
+          // paths are rejected by helm itself); either form executes
+          // code outside the chart, so the ban covers both.
+          return 'helm --post-renderer executes an arbitrary binary/plugin and is forbidden';
         }
       }
       return null;

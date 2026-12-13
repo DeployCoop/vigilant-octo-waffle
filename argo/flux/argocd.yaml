@@ -10,7 +10,14 @@ spec:
   source:
     repoURL: https://fluxcd-community.github.io/helm-charts
     chart: flux2
-    targetRevision: 2.14.0
+    # Chart 2.17.2 ships Flux v2.7.5, the highest Flux line supporting
+    # the cluster's Kubernetes 1.32 (Flux 2.7: k8s 1.32-1.34; Flux 2.8
+    # requires 1.33+, 2.9 requires 1.34+, 2.10 requires 1.35.2+).
+    # Do not bump past 2.17.x until the cluster minor moves.
+    # BEFORE ArgoCD syncs this bump, run `flux migrate` against the
+    # cluster (Flux 2.7 CRDs drop the v1beta1/v2beta1 APIs); run it
+    # again after the sync. See docs/FLUX_UPGRADE.md.
+    targetRevision: 2.17.2
     helm:
       valuesObject:
         helmController:
@@ -21,6 +28,9 @@ spec:
           create: true
         sourceController:
           create: true
+        # New in chart 2.17.x (Flux 2.7); opt-in component, keep off.
+        sourceWatcher:
+          create: false
   destination:
     server: https://kubernetes.default.svc
     namespace: ${THIS_FLUX_NAMESPACE}

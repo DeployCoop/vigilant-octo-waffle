@@ -271,47 +271,7 @@ export default function EnginesTab({ openEBS, toggles, targetVg, setTargetVg, to
                 </div>
               </div>
 
-              {/* 4. MinIO S3 Engine */}
-              <div
-                className={`p-4 rounded-xl border transition flex flex-col justify-between ${
-                  toggles.minio
-                    ? 'bg-slate-950 border-amber-500/50 shadow-sm'
-                    : 'bg-slate-950/50 border-slate-800 opacity-60'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center space-x-2">
-                      <div className="w-7 h-7 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                        <Database className="w-4 h-4" />
-                      </div>
-                      <span className="text-xs font-bold text-white">MinIO Object Store</span>
-                    </div>
-                    {renderEngineBadge('minio')}
-                  </div>
-                  <p className="text-[11px] text-slate-400 leading-relaxed mb-3">
-                    S3-compatible bucket backend for persistent storage chunking, backups, and app artifacts. Backed by LVM PVs.
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
-                  <span className="text-[10px] font-mono text-slate-500">minio-standalone</span>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleEngine('minio')}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                      toggles.minio ? 'bg-amber-600' : 'bg-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                        toggles.minio ? 'translate-x-4' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-              </div>
-
-              {/* 5. NATS Message Bus */}
+              {/* 4. NATS Message Bus */}
               <div
                 className={`p-4 rounded-xl border transition flex flex-col justify-between ${
                   toggles.nats
@@ -351,7 +311,7 @@ export default function EnginesTab({ openEBS, toggles, targetVg, setTargetVg, to
                 </div>
               </div>
 
-              {/* 6. RWX NFS Server */}
+              {/* 5. RWX NFS Server */}
               <div
                 className={`p-4 rounded-xl border transition flex flex-col justify-between ${
                   toggles.nfs

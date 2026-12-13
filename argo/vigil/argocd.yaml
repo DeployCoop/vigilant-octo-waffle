@@ -15,7 +15,7 @@ spec:
   source:
     path: infra/helm/vigil
     repoURL: https://github.com/Vigil-SOC/vigil.git
-    targetRevision: 1189f575632dd8c74109fd1b247fdd54b1b43cba
+    targetRevision: 6197cd7b1f86101d49b52042666815c52254c501
     helm:
       values: |
         # Default values for the Vigil SOC Helm chart.
@@ -247,7 +247,10 @@ spec:
           enabled: true
           image:
             repository: redis
-            tag: "7-alpine"
+            # Redis 8 (big-update Dec 2026): the chart default
+            # still pins 7-alpine by digest; AOF data carries
+            # forward across the 7 -> 8 major.
+            tag: "8-alpine"
             pullPolicy: IfNotPresent
           service:
             port: 6379
@@ -306,15 +309,15 @@ spec:
                 size: 5Gi
         
         # -----------------------------------------------------------------------------
-        # Upgrade acknowledgement (chart 1.2.0)
+        # Upgrade acknowledgement (chart 1.3.0)
         # -----------------------------------------------------------------------------
-        # The 1.2.0 chart runs pre-upgrade Jobs that refuse unless
+        # The 1.3.0 chart runs pre-upgrade Jobs that refuse unless
         # upgrade.acknowledgeVersion equals the chart appVersion and
         # upgrade.acknowledgeReason is non-blank. Fresh installs are unaffected.
         upgrade:
           enabled: true
-          acknowledgeVersion: "1.2.0"
-          acknowledgeReason: "Vigil 0.6.0 to 1.2.0 chart upgrade in the monitoring stack-gaps batch; no Vigil restore point is recorded in the repo - verify backup state before syncing."
+          acknowledgeVersion: "1.3.0"
+          acknowledgeReason: "Vigil 1.2.0 to 1.3.0 chart upgrade in the Tier 1 catalog update; no Vigil restore point is recorded in the repo - verify backup state before syncing."
         
         # -----------------------------------------------------------------------------
         # Ingress

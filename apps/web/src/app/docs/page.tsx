@@ -1170,7 +1170,7 @@ spec:
               {[
                 'ArgoCD', 'FluxCD', 'Keycloak', 'Harbor', 'Nextcloud',
                 'Supabase', 'OpenProject', 'HashiCorp Vault', 'OpenBAO',
-                'PostgreSQL', 'MySQL', 'MinIO S3', 'Traefik', 'cert-manager',
+                'PostgreSQL', 'MySQL', 'SeaweedFS S3', 'Traefik', 'cert-manager',
                 'Prometheus', 'Grafana', 'Jaeger', 'Tempo', 'Loki',
                 'OpenEBS', 'Longhorn', 'Cilium', 'Hubble', 'Calico',
                 'Argo Rollouts', 'Chaos Mesh', 'Litmus', 'Sealed Secrets'

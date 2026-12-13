@@ -45,7 +45,6 @@ export async function GET(req: Request) {
       rawfile: config.raw.THIS_OPENEBS_ENGINE_RAWFILE === 'true',
       mayastor: config.raw.THIS_OPENEBS_ENGINE_MAYASTOR === 'true',
       nats: config.raw.THIS_OPENEBS_ENABLE_NATS === 'true',
-      minio: config.raw.THIS_OPENEBS_ENABLE_MINIO === 'true',
       loki: config.raw.THIS_OPENEBS_ENABLE_LOKI === 'true',
       alloy: config.raw.THIS_OPENEBS_ENABLE_ALLOY === 'true',
       nfs: config.raw.THIS_OPENEBS_INSTALL_NFS === 'true',
@@ -113,9 +112,6 @@ export async function POST(req: Request) {
       }
       if (body.options?.enableNats !== undefined) {
         updatedEnv['THIS_OPENEBS_ENABLE_NATS'] = String(body.options.enableNats);
-      }
-      if (body.options?.enableMinio !== undefined) {
-        updatedEnv['THIS_OPENEBS_ENABLE_MINIO'] = String(body.options.enableMinio);
       }
       if (body.options?.enableLoki !== undefined) {
         updatedEnv['THIS_OPENEBS_ENABLE_LOKI'] = String(body.options.enableLoki);

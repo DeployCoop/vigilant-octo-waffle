@@ -8,6 +8,7 @@ import { checkConfig } from './config-doctor.js';
 import { generateModularSecretBundles, syncSecretsAcrossNamespaces } from './secrets-sync.js';
 import { applyClusterNamespaces } from './namespaces.js';
 import { checkOpenEbsStatus } from './storage.js';
+import { ARGOCD_VERSION } from './registry.js';
 
 const execAsync = promisify(exec);
 import { execFileAsync } from './exec-argv.js';
@@ -185,7 +186,7 @@ export class ClusterBringUpEngine extends EventEmitter {
             // Apply cert-manager manifests or helm
             try {
               await execAsync(
-                'helm upgrade --install cert-manager cert-manager --repo https://charts.jetstack.io --namespace cert-manager --create-namespace --version v1.16.3 --set prometheus.enabled=true --set crds.enabled=true --wait --timeout 5m',
+                'helm upgrade --install cert-manager cert-manager --repo https://charts.jetstack.io --namespace cert-manager --create-namespace --version v1.16.3 --set prometheus.enabled=true --set crds.enabled=true --wait=legacy --timeout 5m',
                 { cwd: root, env: { ...process.env, ...config.raw } }
               );
               step.message = 'Cert-Manager v1.16.3 installed and Ready';
@@ -206,7 +207,7 @@ export class ClusterBringUpEngine extends EventEmitter {
             if (ingress === 'nginx') {
               try {
                 await execAsync(
-                  'helm upgrade --install ingress-nginx ingress-nginx --repo https://kubernetes.github.io/ingress-nginx --namespace ingress-nginx --create-namespace --wait --timeout 5m',
+                  'helm upgrade --install ingress-nginx ingress-nginx --repo https://kubernetes.github.io/ingress-nginx --namespace ingress-nginx --create-namespace --wait=legacy --timeout 5m',
                   { cwd: root, env: { ...process.env, ...config.raw } }
                 );
                 step.message = 'Ingress-Nginx controller deployed and Ready';
@@ -216,7 +217,7 @@ export class ClusterBringUpEngine extends EventEmitter {
             } else if (ingress === 'traefik') {
               try {
                 await execAsync(
-                  'helm upgrade --install traefik traefik --repo https://traefik.github.io/charts --namespace traefik --create-namespace --wait --timeout 5m',
+                  'helm upgrade --install traefik traefik --repo https://traefik.github.io/charts --namespace traefik --create-namespace --wait=legacy --timeout 5m',
                   { cwd: root, env: { ...process.env, ...config.raw } }
                 );
                 step.message = 'Traefik ingress controller deployed';
@@ -232,9 +233,18 @@ export class ClusterBringUpEngine extends EventEmitter {
           case 'gitops_engines': {
             const cdRunner = config.cluster.cdRunner;
             if (cdRunner === 'argocd' || cdRunner === 'both') {
+              // Pinned release (THIS_ARGOCD_VERSION, default
+              // ARGOCD_VERSION) instead of the moving stable
+              // branch. Validate before interpolating into the
+              // shell command.
+              const argocdVersion = /^v\d+\.\d+\.\d+$/.test(
+                config.raw.THIS_ARGOCD_VERSION || ''
+              )
+                ? config.raw.THIS_ARGOCD_VERSION
+                : ARGOCD_VERSION;
               try {
                 await execAsync(
-                  'kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml',
+                  `kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/${argocdVersion}/manifests/install.yaml`,
                   { cwd: root, env: { ...process.env, ...config.raw } }
                 );
               } catch {
@@ -242,9 +252,19 @@ export class ClusterBringUpEngine extends EventEmitter {
               }
             }
             if (cdRunner === 'flux' || cdRunner === 'both') {
+              // Pin to THIS_FLUX_VERSION (default v2.7.5, the k8s 1.32
+              // ceiling; see docs/FLUX_UPGRADE.md) instead of
+              // releases/latest, which now ships Flux 2.10 requiring
+              // Kubernetes 1.35.2+. Validate before interpolating
+              // into the shell command.
+              const fluxVersion = /^v\d+\.\d+\.\d+$/.test(
+                config.raw.THIS_FLUX_VERSION || ''
+              )
+                ? config.raw.THIS_FLUX_VERSION
+                : 'v2.7.5';
               try {
                 await execAsync(
-                  'kubectl apply --server-side --force-conflicts -f https://github.com/fluxcd/flux2/releases/latest/download/install.yaml',
+                  `kubectl apply --server-side --force-conflicts -f https://github.com/fluxcd/flux2/releases/download/${fluxVersion}/install.yaml`,
                   { cwd: root, env: { ...process.env, ...config.raw } }
                 );
               } catch {
@@ -269,7 +289,7 @@ export class ClusterBringUpEngine extends EventEmitter {
             }
             try {
               await execAsync(
-                'helm upgrade --install openebs openebs --repo https://openebs.github.io/openebs --namespace openebs --create-namespace --wait --timeout 5m',
+                'helm upgrade --install openebs openebs --repo https://openebs.github.io/openebs --namespace openebs --create-namespace --wait=legacy --timeout 5m',
                 { cwd: root, env: { ...process.env, ...config.raw } }
               );
               step.message = 'OpenEBS LocalPV dynamic storage class configured';

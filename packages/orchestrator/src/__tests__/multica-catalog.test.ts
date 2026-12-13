@@ -11,7 +11,7 @@ import { parseYaml } from '../yaml.js';
 /**
  * Multica catalog app (argo/multica + init/pre-multica):
  * - listed under AI / ML Platforms with an ArgoCD manifest and pre-step
- * - OCI chart pinned to 0.11.1, telemetry off, no secret values in git
+ * - OCI chart pinned to 0.12.1, telemetry off, no secret values in git
  * - rendered manifest + embedded Helm values parse as YAML with the
  *   expected hosts, ingress, storage class, and backend config
  */
@@ -69,7 +69,7 @@ describe('Multica catalog app', () => {
     ]) {
       assert.ok(!raw.includes(secretKey), `Manifest must not mention ${secretKey}`);
     }
-    assert.ok(raw.includes('targetRevision: 0.11.1'), 'Chart must be pinned to 0.11.1');
+    assert.ok(raw.includes('targetRevision: 0.12.1'), 'Chart must be pinned to 0.12.1');
     assert.ok(raw.includes('doNotTrack: "1"'), 'Telemetry must be disabled');
   });
 
@@ -93,7 +93,7 @@ describe('Multica catalog app', () => {
     const source = asRecord(spec.source);
     assert.strictEqual(source.repoURL, 'oci://ghcr.io/multica-ai/charts/multica');
     assert.strictEqual(source.chart, 'multica');
-    assert.strictEqual(source.targetRevision, '0.11.1');
+    assert.strictEqual(source.targetRevision, '0.12.1');
     const helm = asRecord(source.helm);
     assert.strictEqual(helm.releaseName, 'multica');
     assert.equal(typeof helm.values, 'string');

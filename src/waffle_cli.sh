@@ -8,7 +8,7 @@ set -euo pipefail
 THIS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_ROOT="$(cd "${THIS_DIR}/.." && pwd)"
 
-export PATH="/root/.nvm/versions/node/v24.21.0/bin:${PATH}"
+export PATH="/root/.nvm/versions/node/v26.15.0/bin:${PATH}"
 
 ACTION="${1:-help}"
 shift || true

@@ -106,7 +106,7 @@ export async function fetchClusterTraces(
         {
           spanId: 'sp-s3-proxy',
           parentId: 'sp-err-root',
-          serviceName: 'minio-s3',
+          serviceName: 'seaweedfs-s3',
           operationName: 'PutObject bucket/raw-dataset.bin',
           startTimeOffsetMs: 25,
           durationMs: 280,
@@ -117,7 +117,7 @@ export async function fetchClusterTraces(
           spanId: 'sp-pv-io',
           parentId: 'sp-s3-proxy',
           serviceName: 'local-path-storage',
-          operationName: 'fsync /data/minio',
+          operationName: 'fsync /data/seaweedfs',
           startTimeOffsetMs: 110,
           durationMs: 195,
           statusCode: 500,

@@ -450,7 +450,7 @@ export class WaffleRunner extends EventEmitter {
             // task log) instead of execFileAsync, which bypassed both.
             const helmResult = await processManager.runCommandAndWait(
               'helm',
-              ['upgrade', '--install', 'openebs', localOpenEBSChart, '--namespace', 'openebs', '--create-namespace', '--wait', '--timeout', '5m'],
+              ['upgrade', '--install', 'openebs', localOpenEBSChart, '--namespace', 'openebs', '--create-namespace', '--wait=legacy', '--timeout', '5m'],
               { cwd: baseDir }
             );
             assertCommandSuccess(helmResult, 'helm upgrade --install openebs');
@@ -643,7 +643,7 @@ export class WaffleRunner extends EventEmitter {
       }
 
       if (step.wait && !dryRun) {
-        helmArgs.push('--wait');
+        helmArgs.push('--wait=legacy');
       }
 
       helmArgs.push('--timeout', timeout);

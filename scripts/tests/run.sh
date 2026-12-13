@@ -543,9 +543,9 @@ check_contains "namespaces: discovered apps are categorized" "vow.dev/category: 
 check_contains "namespaces: flux targetNamespace discovered" "name: web-frontend" "${out}"
 # A leaked variable namespace would surface as an extra manifest with
 # an empty name (the generating heredoc expands the variable away), so
-# pin both the exact count — primary (1) + core (12) + argo demo (1) +
+# pin both the exact count — primary (1) + core (11) + argo demo (1) +
 # flux web (1) — and the absence of empty-name manifests.
-check "namespaces: manifest count matches discovery" "15" \
+check "namespaces: manifest count matches discovery" "14" \
   "$(printf '%s\n' "${out}" | grep -c '^kind: Namespace$')"
 check "namespaces: no empty-name (leaked variable) manifest" "0" \
   "$(printf '%s\n' "${out}" | grep -c '^  name: *$')"

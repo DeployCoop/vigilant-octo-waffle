@@ -65,7 +65,7 @@
  *   database would need `kubectl exec`, which the executor argv policy
  *   forbids, and there is no psql client pod in the drill.
  * - Volume data is only restored to the extent Velero captured it:
- *   argo/velero pins chart 12.2.5 (Velero 1.18.x) with a real MinIO S3
+ *   argo/velero pins chart 12.2.5 (Velero 1.18.x) with a real SeaweedFS S3
  *   BackupStorageLocation (provider aws, bucket "velero-backups") and
  *   `features: EnableCSI`: CSI snapshots cover nfs-csi PVCs — the
  *   csi-driver-nfs app deploys the snapshot-controller and the

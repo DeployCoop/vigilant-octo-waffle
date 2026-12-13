@@ -1,4 +1,6 @@
+import { createHash, createHmac } from 'node:crypto';
 import { execFileAsync, assertK8sLabel } from './exec-argv.js';
+import { loadProjectConfig } from './config.js';
 
 export interface S3BucketInfo {
   name: string;
@@ -34,53 +36,137 @@ export class PostgresUnavailableError extends Error {
   }
 }
 
-export async function listS3Buckets(): Promise<{ buckets: S3BucketInfo[]; status: string }> {
-  try {
-    // Check if minio pod or mc client is accessible
-    const { stdout } = await execFileAsync('kubectl', ['get', 'pods', '-A', '-l', 'app.kubernetes.io/name=minio', '-o', 'jsonpath={.items[0].metadata.name}']).catch(() => ({ stdout: '' }));
-    const podName = stdout.trim();
+export interface S3ListOptions {
+  endpoint?: string;
+  accessKey?: string;
+  secretKey?: string;
+  region?: string;
+  /** Injectable for tests; defaults to global fetch. */
+  fetchFn?: typeof fetch;
+  env?: NodeJS.ProcessEnv;
+}
 
-    if (!podName) {
-      return {
-        buckets: [
-          { name: 'default-assets', creationDate: new Date().toISOString() },
-          { name: 'nextcloud-storage', creationDate: new Date().toISOString() },
-          { name: 'velero-backups', creationDate: new Date().toISOString() },
-        ],
-        status: 'MinIO tenant standby',
-      };
-    }
+function sha256Hex(data: string): string {
+  return createHash('sha256').update(data).digest('hex');
+}
 
-    // Try querying mc in pod
+function hmac(key: Buffer | string, data: string): Buffer {
+  return createHmac('sha256', key).update(data).digest();
+}
+
+/**
+ * List buckets from the in-cluster SeaweedFS S3 gateway with a real
+ * SigV4-signed ListBuckets request (no new dependency: node:crypto +
+ * fetch). Endpoint/credentials default to the Velero identity
+ * (THIS_VELERO_S3_URL + THIS_SEAWEEDFS_S3_VELERO_*) from process.env,
+ * falling back to the project config (.env over src/default.env).
+ *
+ * Honest-unavailable rule (same as PostgresUnavailableError above):
+ * when the gateway is unreachable, unconfigured, or rejects the
+ * request, this returns an empty list with a status naming the
+ * reason — never fabricated buckets. The previous implementation
+ * exec'd `mc ls` in a MinIO pod and invented default-assets /
+ * nextcloud-storage / velero-backups when no pod existed.
+ */
+export async function listS3Buckets(
+  options: S3ListOptions = {}
+): Promise<{ buckets: S3BucketInfo[]; status: string }> {
+  const env = options.env ?? process.env;
+  let configRaw: Record<string, string> = {};
+  if (!options.endpoint || !options.accessKey || !options.secretKey) {
     try {
-      const { stdout: mcOut } = await execFileAsync('kubectl', ['exec', podName, '--', 'mc', 'ls', 'local', '--json']).catch(() => ({ stdout: '' }));
-      if (mcOut) {
-        const lines = mcOut.trim().split('\n').filter(Boolean);
-        const buckets: S3BucketInfo[] = lines.map((l) => {
-          try {
-            const parsed = JSON.parse(l);
-            return {
-              name: parsed.key || parsed.target || 'bucket',
-              creationDate: parsed.lastModified || new Date().toISOString(),
-            };
-          } catch {
-            return { name: l.trim(), creationDate: new Date().toISOString() };
-          }
-        });
-        return { buckets, status: 'Connected' };
-      }
-    } catch {}
-
-    return {
-      buckets: [
-        { name: 'default-assets', creationDate: new Date().toISOString() },
-        { name: 'velero-backups', creationDate: new Date().toISOString() },
-      ],
-      status: 'Connected',
-    };
-  } catch {
-    return { buckets: [], status: 'Disconnected' };
+      configRaw = loadProjectConfig().raw;
+    } catch {
+      configRaw = {};
+    }
   }
+  const pick = (explicit: string | undefined, name: string): string => {
+    const v = explicit ?? env[name] ?? configRaw[name] ?? '';
+    // default.env random-generated defaults stay literal $(...) in the
+    // parsed config; that is not a credential.
+    return v.includes('$(') ? '' : v;
+  };
+  const endpoint = pick(options.endpoint, 'THIS_VELERO_S3_URL');
+  const accessKey = pick(options.accessKey, 'THIS_SEAWEEDFS_S3_VELERO_ACCESS_KEY');
+  const secretKey = pick(options.secretKey, 'THIS_SEAWEEDFS_S3_VELERO_SECRET_KEY');
+  const region = options.region ?? env.THIS_VELERO_REGION ?? configRaw.THIS_VELERO_REGION ?? 'us-east-1';
+
+  if (!endpoint || !accessKey || !secretKey) {
+    return {
+      buckets: [],
+      status:
+        'SeaweedFS S3 unavailable: endpoint/credentials not configured ' +
+        '(THIS_VELERO_S3_URL, THIS_SEAWEEDFS_S3_VELERO_ACCESS_KEY/SECRET_KEY)',
+    };
+  }
+
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return { buckets: [], status: `SeaweedFS S3 unavailable: invalid endpoint ${endpoint}` };
+  }
+
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+  const dateStamp = amzDate.slice(0, 8);
+  const payloadHash = sha256Hex('');
+  const canonicalHeaders =
+    `host:${url.host}\n` +
+    `x-amz-content-sha256:${payloadHash}\n` +
+    `x-amz-date:${amzDate}\n`;
+  const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+  const canonicalRequest = [
+    'GET',
+    '/',
+    '',
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash,
+  ].join('\n');
+  const scope = `${dateStamp}/${region}/s3/aws4_request`;
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256Hex(canonicalRequest)].join('\n');
+  const kDate = hmac(`AWS4${secretKey}`, dateStamp);
+  const kRegion = hmac(kDate, region);
+  const kService = hmac(kRegion, 's3');
+  const kSigning = hmac(kService, 'aws4_request');
+  const signature = createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+  const authorization =
+    `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, ` +
+    `SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  const fetchFn = options.fetchFn ?? fetch;
+  let res: Response;
+  try {
+    res = await fetchFn(url.toString(), {
+      method: 'GET',
+      headers: {
+        Authorization: authorization,
+        'x-amz-content-sha256': payloadHash,
+        'x-amz-date': amzDate,
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return { buckets: [], status: `SeaweedFS S3 unavailable: ${reason}` };
+  }
+  const body = await res.text();
+  if (!res.ok) {
+    const code = body.match(/<Code>([^<]+)<\/Code>/)?.[1];
+    return {
+      buckets: [],
+      status: `SeaweedFS S3 unavailable: HTTP ${res.status}${code ? ` (${code})` : ''}`,
+    };
+  }
+  const buckets: S3BucketInfo[] = [];
+  for (const m of body.matchAll(/<Bucket>([\s\S]*?)<\/Bucket>/g)) {
+    const name = m[1].match(/<Name>([^<]+)<\/Name>/)?.[1];
+    if (!name) continue;
+    const creationDate = m[1].match(/<CreationDate>([^<]+)<\/CreationDate>/)?.[1] ?? '';
+    buckets.push({ name, creationDate });
+  }
+  return { buckets, status: 'Connected' };
 }
 
 export async function executePostgresQuery(

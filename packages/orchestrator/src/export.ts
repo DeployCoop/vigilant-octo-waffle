@@ -1,4 +1,4 @@
-import { APP_CATALOG } from './registry.js';
+import { APP_CATALOG, ARGOCD_CHART_VERSION } from './registry.js';
 
 export interface BlueprintOptions {
   provider: 'aws' | 'gcp' | 'azure' | 'baremetal';
@@ -160,7 +160,7 @@ provider "azurerm" {
   name             = "argo-cd"
   repository       = "https://argoproj.github.io/argo-helm"
   chart            = "argo-cd"
-  version          = "5.51.6"
+  version          = "${ARGOCD_CHART_VERSION}"
   namespace        = "argocd"
   create_namespace = true
 

@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://charts.rook.io/release
     chart: rook-ceph
-    targetRevision: 1.21.2
+    targetRevision: 1.21.4
     helm:
       values: |
         monitoring:

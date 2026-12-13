@@ -20,7 +20,7 @@ fi
 
 K3S_MANIFEST_DIR="/var/lib/rancher/k3s/server/manifests"
 DEFAULT_VIP="${THIS_K3S_HA_VIP:-192.168.1.100}"
-KUBE_VIP_VERSION="v0.8.9"
+KUBE_VIP_VERSION="${KUBE_VIP_VERSION:-v1.3.2}"
 
 usage() {
   cat << 'EOF'
@@ -38,7 +38,7 @@ Options:
       --vip <ip>                Floating Virtual IP address (default: $THIS_K3S_HA_VIP or 192.168.1.100)
       --interface <iface>       Network interface to bind VIP (default: default route interface)
       --mode <arp|bgp>          Routing mode: 'arp' for L2 local network, 'bgp' for routers (default: arp)
-      --version <tag>           kube-vip container image version (default: v0.8.9)
+      --version <tag>           kube-vip container image version (default: v1.3.2)
       --dry-run                 Output generated manifests without applying to filesystem
       --json                    Output status in structured JSON format
   -h, --help                    Show this help message
@@ -93,6 +93,11 @@ rules:
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     verbs: ["list", "get", "watch", "update", "create"]
+  # kube-vip v1.x watches EndpointSlices by default (Endpoints is opt-in
+  # via enable_endpoints); without this the control-plane watcher fails.
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list", "get", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -158,8 +163,6 @@ spec:
               value: "6443"
             - name: vip_interface
               value: "${iface}"
-            - name: vip_cidr
-              value: "32"
             - name: cp_enable
               value: "true"
             - name: cp_namespace

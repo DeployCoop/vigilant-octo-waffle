@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://charts.openproject.org
     chart: openproject
-    targetRevision: 14.0.0
+    targetRevision: 15.0.1
     helm:
       values: |
         develop: ${THIS_OPENPROJECT_DEV}
@@ -49,18 +49,13 @@ spec:
         postgresql:
           ## When set to true, a postgres server will be deployed into current namespace, when false you have to provide your
           ## own database instance.
+          # Chart 15 replaced the bundled Bitnami PostgreSQL subchart with an
+          # in-chart PostgreSQL 18 (new StatefulSet/Service/PVC names).
+          # Upgrading a live bundled install requires a dump/restore
+          # maintenance window — the old PVC is NOT migrated in place.
           bundled: ${THIS_OPENPROJECT_POSTGRES_BUNDLED}
-          global:
-            containerSecurityContext:
-              enabled: true
-              allowPrivilegeEscalation: false
-              capabilities:
-                drop:
-                  - "ALL"
-              seccompProfile:
-                type: "RuntimeDefault"
-              readOnlyRootFilesystem: true
-              runAsNonRoot: true
+          persistence:
+            storageClassName: "${THIS_STORAGECLASS}"
           connection:
             host: "${THIS_NAME}-postgres"
             port: 5432

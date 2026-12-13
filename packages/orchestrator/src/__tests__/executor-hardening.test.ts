@@ -46,6 +46,8 @@ describe('validateCommand argument policy', () => {
     ['docker', ['--tlscert', 'ps', 'run', 'alpine', 'sh']],
     ['docker', ['--tlskey=/path', 'run', 'alpine']],
     ['helm', ['upgrade', '--install', '--post-renderer', '/tmp/evil', 'rel', 'chart']],
+    // Helm 4 form: post-renderer as a plugin name is still code execution.
+    ['helm', ['upgrade', '--install', '--post-renderer', 'evil-plugin', 'rel', 'chart']],
     ['kubectl', ['--server', 'https://evil.example', 'get', 'pods']],
     ['kubectl', ['exec', 'pod', '--', 'sh']],
     ['kubectl', ['cp', 'pod:/etc/passwd', '/tmp/passwd']],
@@ -427,8 +429,8 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
     assert.ok(fs.existsSync(storageScript), `expected project script at ${storageScript}`);
     const allowed: Array<[string, string[], string]> = [
       // runner.ts preflight + step deploy
-      ['helm', ['upgrade', '--install', 'openebs', '/charts/openebs', '--namespace', 'openebs', '--create-namespace', '--wait', '--timeout', '5m'], process.cwd()],
-      ['helm', ['upgrade', '--install', 'rel', 'chart', '--namespace', 'ns', '--create-namespace', '--wait', '--timeout', '5m', '--take-ownership', '--set', 'ingress.host=example.com', '--set', 'replicas=3', '--dry-run'], process.cwd()],
+      ['helm', ['upgrade', '--install', 'openebs', '/charts/openebs', '--namespace', 'openebs', '--create-namespace', '--wait=legacy', '--timeout', '5m'], process.cwd()],
+      ['helm', ['upgrade', '--install', 'rel', 'chart', '--namespace', 'ns', '--create-namespace', '--wait=legacy', '--timeout', '5m', '--take-ownership', '--set', 'ingress.host=example.com', '--set', 'replicas=3', '--dry-run'], process.cwd()],
       ['bash', [storageScript, 'install', '--engine', 'openebs'], repoRoot],
       // watcher.ts poll loop + rollout
       ['git', ['fetch', '--depth', '1'], process.cwd()],
