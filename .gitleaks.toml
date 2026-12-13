@@ -79,3 +79,13 @@ description = "Vendored Supabase chart demo/test/CI fixtures"
 condition = "AND"
 paths = ['^charts/supabase/(ci/example\.yaml|scripts/upgrade-pg17\.sh|templates/test/secretrefs\.yaml|values\.yaml)$']
 rules = ["generic-api-key", "jwt", "jwt-base64", "kubernetes-secret-yaml"]
+
+# SeaweedFS bucket browser (big-update Dec 2026): the generic rule fires
+# on the env-var NAME string 'THIS_SEAWEEDFS_S3_VELERO_ACCESS_KEY' passed
+# to a config picker in data.ts — a variable name, not a credential.
+# Audited by hand 2026-12-13.
+[[allowlists]]
+description = "Env-var name string in SeaweedFS bucket browser"
+condition = "AND"
+paths = ['^packages/orchestrator/src/data\.ts$']
+rules = ["generic-api-key"]
