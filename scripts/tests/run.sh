@@ -264,7 +264,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1033,6 +1033,65 @@ check_contains "security scan: trivy failure is UNKNOWN" '"status": "UNKNOWN"' "
 reset_logs
 out=$(p2env -- k3s_security_scan.sh bogus-action 2>&1); rc=$?
 check_rc "security scan: unknown action exits 1" 1 "${rc}"
+
+echo
+echo "== M3: k3s_secrets_rotate.sh fail-closed rotation =="
+mkdir -p "${WORK}/rotate-config"
+printf '#!/bin/bash\nexit 0\n' > "${WORK}/etcd-ok.sh"
+printf '#!/bin/bash\nexit 1\n' > "${WORK}/etcd-fail.sh"
+chmod +x "${WORK}/etcd-ok.sh" "${WORK}/etcd-fail.sh"
+reset_logs
+out=$(p2env VOW_K3S_CONFIG_DIR="${WORK}/rotate-config" -- k3s_secrets_rotate.sh status --json 2>&1); rc=$?
+check_rc "rotate status: succeeds" 0 "${rc}"
+check_contains "rotate status: provider none when disabled" \
+  '"activeProvider": "none"' "${out}"
+reset_logs
+echo "get secrets" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env -- k3s_secrets_rotate.sh reencrypt 2>&1); rc=$?
+check_rc "reencrypt: list failure exits nonzero" 1 "${rc}"
+check_not_contains "reencrypt: no success banner on list failure" \
+  "Successfully re-encrypted" "${out}"
+reset_logs
+echo "get secrets" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env -- k3s_secrets_rotate.sh verify --json 2>&1); rc=$?
+check_rc "verify: list failure exits nonzero" 1 "${rc}"
+reset_logs
+out=$(p2env VOW_K3S_CONFIG_DIR="${WORK}/rotate-config" VOW_K3S_ETCD_SCRIPT="${WORK}/etcd-fail.sh" \
+  -- k3s_secrets_rotate.sh rotate 2>&1); rc=$?
+check_rc "rotate: snapshot failure aborts" 1 "${rc}"
+if [[ ! -f "${WORK}/rotate-config/secrets-encryption.yaml" ]]; then
+  PASS=$((PASS + 1)); echo "ok   - rotate: snapshot failure leaves config absent"
+else
+  FAIL=$((FAIL + 1)); echo "FAIL - rotate: config written despite snapshot failure"
+fi
+reset_logs
+out=$(p2env VOW_K3S_CONFIG_DIR="${WORK}/rotate-config" VOW_K3S_ETCD_SCRIPT="${WORK}/etcd-ok.sh" \
+  -- k3s_secrets_rotate.sh rotate 2>&1); rc=$?
+check_rc "rotate: full rotation succeeds" 0 "${rc}"
+check_contains "rotate: success banner" "successfully rotated" "${out}"
+check "rotate: config mode 600" "600" \
+  "$(stat -c %a "${WORK}/rotate-config/secrets-encryption.yaml")"
+check "rotate: one key after first rotation" "1" \
+  "$(grep -c 'secret:' "${WORK}/rotate-config/secrets-encryption.yaml")"
+reset_logs
+out=$(p2env VOW_K3S_CONFIG_DIR="${WORK}/rotate-config" VOW_K3S_ETCD_SCRIPT="${WORK}/etcd-ok.sh" \
+  -- k3s_secrets_rotate.sh rotate 2>&1); rc=$?
+check_rc "rotate: second rotation succeeds" 0 "${rc}"
+check "rotate: old key carried forward" "2" \
+  "$(grep -c 'secret:' "${WORK}/rotate-config/secrets-encryption.yaml")"
+cp "${WORK}/rotate-config/secrets-encryption.yaml" "${WORK}/rotate-before.yaml"
+reset_logs
+echo "restart k3s" > "${WORK}/stubs/systemctl.fail"
+out=$(p2env VOW_K3S_CONFIG_DIR="${WORK}/rotate-config" VOW_K3S_ETCD_SCRIPT="${WORK}/etcd-ok.sh" \
+  -- k3s_secrets_rotate.sh rotate 2>&1); rc=$?
+check_rc "rotate: restart failure exits nonzero" 1 "${rc}"
+check_not_contains "rotate: no success banner on restart failure" \
+  "successfully rotated" "${out}"
+if cmp -s "${WORK}/rotate-before.yaml" "${WORK}/rotate-config/secrets-encryption.yaml"; then
+  PASS=$((PASS + 1)); echo "ok   - rotate: config rolled back on restart failure"
+else
+  FAIL=$((FAIL + 1)); echo "FAIL - rotate: config not rolled back"
+fi
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
