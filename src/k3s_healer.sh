@@ -171,7 +171,7 @@ cmd_status() {
   if [[ -x "${SCRIPT_DIR}/k3s_certs.sh" ]]; then
     local certs_json
     certs_json=$("${SCRIPT_DIR}/k3s_certs.sh" check --json 2>/dev/null || echo "{}")
-    if echo "${certs_json}" | grep -q '"warning": true'; then
+    if printf '%s' "${certs_json}" | grep -Eq '"status": "(WARNING|EXPIRED)"'; then
       cert_expiring=true
     fi
   fi
@@ -527,7 +527,7 @@ EOF
   if [[ -x "${SCRIPT_DIR}/k3s_certs.sh" ]]; then
     local certs_json
     certs_json=$("${SCRIPT_DIR}/k3s_certs.sh" check --json 2>/dev/null || echo "{}")
-    if printf '%s' "${certs_json}" | grep -q '"warning": true'; then
+    if printf '%s' "${certs_json}" | grep -Eq '"status": "(WARNING|EXPIRED)"'; then
       run_one "runbook_cert_expiry" runbook_cert_expiry
     fi
   fi

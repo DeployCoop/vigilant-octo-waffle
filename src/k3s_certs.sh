@@ -7,9 +7,21 @@
 # ==============================================================================
 set -euo pipefail
 
-export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
+  export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+fi
 
-TLS_DIR="/var/lib/rancher/k3s/server/tls"
+json_escape() {
+  local v="$1"
+  v=${v//\\/\\\\}
+  v=${v//\"/\\\"}
+  v=${v//$'\n'/\\n}
+  v=${v//$'\r'/\\r}
+  v=${v//$'\t'/\\t}
+  printf '%s' "${v}"
+}
+
+TLS_DIR="${VOW_K3S_TLS_DIR:-/var/lib/rancher/k3s/server/tls}"
 
 usage() {
   cat << 'EOF'
@@ -58,24 +70,30 @@ cmd_check() {
         shift
         ;;
       --warn-days)
+        [[ $# -ge 2 ]] || { echo "Error: --warn-days requires a value." >&2; return 1; }
         warn_days="$2"
         shift 2
         ;;
       *)
-        shift
+        echo "Unknown option: $1" >&2
+        return 1
         ;;
     esac
   done
 
+  if [[ ! "${warn_days}" =~ ^[0-9]+$ ]]; then
+    echo "Error: --warn-days must be a non-negative integer." >&2
+    return 1
+  fi
   check_root
 
   if [[ ! -d "${TLS_DIR}" ]]; then
     if [[ "${as_json}" == "true" ]]; then
-      echo '{"error": "TLS directory not found or node is worker-only", "certificates": []}'
+      printf '{"status": "UNKNOWN", "warning": true, "error": "TLS directory not found: %s", "certificates": []}\n' "$(json_escape "${TLS_DIR}")"
     else
-      echo "Notice: TLS directory not found at ${TLS_DIR} (this host may be a worker node or cluster is not yet initialized)."
+      echo "Error: TLS directory not found at ${TLS_DIR}; certificate health unknown." >&2
     fi
-    return 0
+    return 1
   fi
 
   local now_ts
@@ -89,75 +107,95 @@ cmd_check() {
     fi
   done < <(${SUDO} find "${TLS_DIR}" -type f -name "*.crt" 2>/dev/null || true)
 
+  if [[ ${#cert_list[@]} -eq 0 ]]; then
+    if [[ "${as_json}" == "true" ]]; then
+      echo '{"status": "UNKNOWN", "warning": true, "error": "no certificates found", "certificates": []}'
+    else
+      echo "Error: no certificates found in ${TLS_DIR}; health unknown." >&2
+    fi
+    return 1
+  fi
+
+  # First pass: compute entries and overall warning/expired state.
+  local entries=()
+  local any_warning=false any_expired=false
+  local cert
+  for cert in "${cert_list[@]}"; do
+    local rel_name="${cert#${TLS_DIR}/}"
+    local enddate_str
+    enddate_str=$(${SUDO} openssl x509 -enddate -noout -in "${cert}" 2>/dev/null | cut -d= -f2 || true)
+    local exp_ts=0 days_left=0 parse_ok=false
+    if [[ -n "${enddate_str}" ]]; then
+      exp_ts=$(date -d "${enddate_str}" +%s 2>/dev/null || echo "0")
+      if [[ ${exp_ts} -gt 0 ]]; then
+        days_left=$(( (exp_ts - now_ts) / 86400 ))
+        parse_ok=true
+      fi
+    fi
+    local is_warning=false
+    if [[ "${parse_ok}" != "true" || ${days_left} -le ${warn_days} ]]; then
+      is_warning=true
+      any_warning=true
+    fi
+    if [[ "${parse_ok}" == "true" && ${days_left} -le 0 ]]; then
+      any_expired=true
+    fi
+    entries+=("${rel_name}|${cert}|${enddate_str:-Unknown}|${days_left}|${is_warning}")
+  done
+
   if [[ "${as_json}" == "true" ]]; then
     echo "{"
+    if [[ "${any_expired}" == "true" ]]; then
+      echo '  "status": "EXPIRED",'
+    elif [[ "${any_warning}" == "true" ]]; then
+      echo '  "status": "WARNING",'
+    else
+      echo '  "status": "HEALTHY",'
+    fi
+    echo "  \"warning\": ${any_warning},"
     echo '  "certificates": ['
     local first=true
-    for cert in "${cert_list[@]}"; do
-      local rel_name="${cert#${TLS_DIR}/}"
-      local enddate_str
-      enddate_str=$(${SUDO} openssl x509 -enddate -noout -in "${cert}" 2>/dev/null | cut -d= -f2 || echo "Unknown")
-      local exp_ts=0
-      local days_left=0
-      if [[ "${enddate_str}" != "Unknown" ]]; then
-        exp_ts=$(date -d "${enddate_str}" +%s 2>/dev/null || echo "0")
-        if [[ ${exp_ts} -gt 0 ]]; then
-          days_left=$(( (exp_ts - now_ts) / 86400 ))
-        fi
-      fi
-      local is_warning=false
-      if [[ ${days_left} -le ${warn_days} ]]; then
-        is_warning=true
-      fi
-
+    local entry rel_name cert enddate_str days_left is_warning
+    for entry in "${entries[@]}"; do
+      IFS="|" read -r rel_name cert enddate_str days_left is_warning <<< "${entry}"
       if [[ "${first}" == "true" ]]; then
         first=false
       else
         echo ","
       fi
       printf '    {"name": "%s", "path": "%s", "expiresAt": "%s", "daysRemaining": %d, "warning": %s}' \
-        "${rel_name}" "${cert}" "${enddate_str}" "${days_left}" "${is_warning}"
+        "$(json_escape "${rel_name}")" "$(json_escape "${cert}")" \
+        "$(json_escape "${enddate_str}")" "${days_left}" "${is_warning}"
     done
     echo ""
     echo "  ]"
     echo "}"
+    [[ "${any_warning}" == "true" ]] && return 1
+    return 0
   else
     echo "================================================================================"
     echo "K3s TLS Certificate Health Inspection (${TLS_DIR})"
     echo "================================================================================"
     printf "%-35s %-25s %-15s %s\n" "CERTIFICATE" "EXPIRATION DATE" "DAYS REMAINING" "STATUS"
     echo "--------------------------------------------------------------------------------"
-    local any_warning=false
-    for cert in "${cert_list[@]}"; do
-      local rel_name="${cert#${TLS_DIR}/}"
-      local enddate_str
-      enddate_str=$(${SUDO} openssl x509 -enddate -noout -in "${cert}" 2>/dev/null | cut -d= -f2 || echo "Unknown")
-      local exp_ts=0
-      local days_left=0
-      local status_label="✓ OK"
-      if [[ "${enddate_str}" != "Unknown" ]]; then
-        exp_ts=$(date -d "${enddate_str}" +%s 2>/dev/null || echo "0")
-        if [[ ${exp_ts} -gt 0 ]]; then
-          days_left=$(( (exp_ts - now_ts) / 86400 ))
-        fi
-      fi
-      if [[ ${days_left} -le ${warn_days} ]]; then
+    local entry rel_name cert enddate_str days_left is_warning status_label
+    for entry in "${entries[@]}"; do
+      IFS="|" read -r rel_name cert enddate_str days_left is_warning <<< "${entry}"
+      status_label="✓ OK"
+      if [[ "${is_warning}" == "true" ]]; then
         status_label="⚠️ EXPIRES SOON"
-        any_warning=true
       fi
       if [[ ${days_left} -le 0 ]]; then
         status_label="❌ EXPIRED"
-        any_warning=true
       fi
-
       printf "%-35s %-25s %-15s %s\n" "${rel_name}" "${enddate_str:0:24}" "${days_left} days" "${status_label}"
     done
     echo "================================================================================"
     if [[ "${any_warning}" == "true" ]]; then
       echo "⚠️ Some certificates require rotation! Run './src/k3s_certs.sh rotate' to renew."
-    else
-      echo "✓ All cluster certificates are healthy and within valid lifetime."
+      return 1
     fi
+    echo "✓ All cluster certificates are healthy and within valid lifetime."
   fi
 }
 
@@ -180,6 +218,25 @@ cmd_rotate() {
   fi
 }
 
+cmd_rotate_service() {
+  local service="${1:-}"
+  if [[ ! "${service}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    echo "Error: rotate-service requires a valid service name (e.g. apiserver, controller-manager, scheduler, etcd, k3s-server, k3s-agent)." >&2
+    return 1
+  fi
+  check_root
+  if ! command -v k3s >/dev/null 2>&1; then
+    echo "Error: k3s binary not found in path; certificate NOT rotated." >&2
+    return 1
+  fi
+  echo "Rotating certificate for service '${service}'..."
+  ${SUDO} k3s certificate rotate --service "${service}"
+  echo "Restarting k3s service to load renewed certificate..."
+  ${SUDO} systemctl restart k3s
+  echo "✓ Certificate for '${service}' rotated and service reloaded."
+  cmd_check
+}
+
 ACTION="${1:-check}"
 shift || true
 
@@ -189,6 +246,9 @@ case "${ACTION}" in
     ;;
   rotate)
     cmd_rotate
+    ;;
+  rotate-service)
+    cmd_rotate_service "$@"
     ;;
   -h|--help)
     usage

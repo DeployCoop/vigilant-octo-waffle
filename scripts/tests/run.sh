@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1390,6 +1390,32 @@ reset_logs
 out=$(p2env THIS_NAMESPACE=prod THIS_NAME=myapp HARBOR_SECRET_KEY=missing-key \
   -- set_harbor_admin_pass.sh 2>&1); rc=$?
 check_rc "harbor shell: missing secret key fails" 1 "${rc}"
+
+echo
+echo "== L3: k3s_certs.sh unknown/warning fail, rotate-service =="
+mkdir -p "${WORK}/tls"
+openssl req -x509 -newkey rsa:2048 -keyout "${WORK}/tls/key.pem" \
+  -out "${WORK}/tls/serving.crt" -days 365 -nodes -subj "/CN=test" >/dev/null 2>&1
+reset_logs
+out=$(p2env VOW_K3S_TLS_DIR="${WORK}/tls" -- k3s_certs.sh check --json 2>&1); rc=$?
+check_rc "certs: healthy cert succeeds" 0 "${rc}"
+check_contains "certs: top-level warning false" '"warning": false' "${out}"
+reset_logs
+out=$(p2env VOW_K3S_TLS_DIR="${WORK}/tls" -- k3s_certs.sh check --json --warn-days 400 2>&1); rc=$?
+check_rc "certs: expiring within warn window exits nonzero" 1 "${rc}"
+check_contains "certs: top-level warning true" '"warning": true' "${out}"
+reset_logs
+out=$(p2env VOW_K3S_TLS_DIR="${WORK}/no-tls" -- k3s_certs.sh check --json 2>&1); rc=$?
+check_rc "certs: missing TLS dir exits nonzero" 1 "${rc}"
+check_contains "certs: missing TLS dir is UNKNOWN" '"status": "UNKNOWN"' "${out}"
+reset_logs
+out=$(p2env VOW_K3S_TLS_DIR="${WORK}/tls" -- k3s_certs.sh rotate-service 'bad;svc' 2>&1); rc=$?
+check_rc "certs: hostile service rejected" 1 "${rc}"
+reset_logs
+out=$(p2env VOW_K3S_TLS_DIR="${WORK}/tls" -- k3s_certs.sh rotate-service apiserver 2>&1); rc=$?
+check_rc "certs: rotate-service succeeds" 0 "${rc}"
+check_contains "certs: rotate-service calls k3s certificate rotate" \
+  "certificate rotate --service apiserver" "$(cat "${WORK}/k3s.log")"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
