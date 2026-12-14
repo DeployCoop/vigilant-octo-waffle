@@ -261,7 +261,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -770,6 +770,43 @@ out=$(p2env "VOW_K3S_SNAPSHOT_DIR=${WORK}/snapshots" -- \
   k3s_backup_sync.sh list --bucket b --json 2>&1); rc=$?
 check_rc "backup list: no storage CLI fails" 1 "${rc}"
 check_contains "backup list: failure is reported in JSON" '"success": false' "${out}"
+
+echo
+echo "== D12/M9: install_k3s.sh anchoring, quoting, empty-token failure =="
+rm -rf "${P2}/.secrets" "${P2}/server_url" "${WORK}/emptycwd/.secrets" "${WORK}/emptycwd/server_url"
+printf '1.1.1.1 dev eth0 src 192.168.1.42 uid 1000\n' > "${WORK}/stubs/ip.out"
+printf 'tok$(touch %s/install-pwn)\n' "${WORK}" > "${WORK}/node-token"
+out=$(cd "${WORK}/emptycwd" && /usr/bin/env -i PATH="${WORK}/stubs:/usr/bin:/bin" \
+  HOME="${WORK}/home" "VOW_K3S_TOKEN_FILE=${WORK}/node-token" \
+  bash "${P2}/src/install_k3s.sh" 2>&1); rc=$?
+check_rc "install_k3s: hostile token still installs" 0 "${rc}"
+check_contains "install_k3s: success banner with real token" \
+  "Initialized Successfully" "${out}"
+if [[ -f "${P2}/.secrets/k3s_join_agent.sh" && ! -e "${WORK}/emptycwd/.secrets" ]]; then
+  PASS=$((PASS + 1)); echo "ok   - install_k3s: writes anchor to project root, not CWD"
+else
+  FAIL=$((FAIL + 1)); echo "FAIL - install_k3s: writes must anchor to project root"
+fi
+qtoken=$(printf '%q' "tok\$(touch ${WORK}/install-pwn)")
+check_contains "install_k3s: hostile token is %q-escaped in join script" \
+  "export K3S_TOKEN=${qtoken}" "$(cat "${P2}/.secrets/k3s_join_agent.sh")"
+check "install_k3s: hostile token never executed" "" \
+  "$(ls "${WORK}/install-pwn" 2>/dev/null || true)"
+check "install_k3s: token file mode is 600" "600" \
+  "$(stat -c %a "${P2}/.secrets/k3s_token" 2>/dev/null || stat -f %Lp "${P2}/.secrets/k3s_token")"
+# Missing token: fail, no banner, no join scripts.
+rm -rf "${P2}/.secrets"
+out=$(p2env "VOW_K3S_TOKEN_FILE=${WORK}/no-such-token" -- install_k3s.sh 2>&1); rc=$?
+check_rc "install_k3s: missing token exits nonzero" 1 "${rc}"
+check_not_contains "install_k3s: missing token prints no success banner" \
+  "Initialized Successfully" "${out}"
+if [[ ! -e "${P2}/.secrets/k3s_join_agent.sh" ]]; then
+  PASS=$((PASS + 1)); echo "ok   - install_k3s: missing token writes no join scripts"
+else
+  FAIL=$((FAIL + 1)); echo "FAIL - install_k3s: join scripts written without token"
+fi
+: > "${WORK}/stubs/ip.out"
+rm -rf "${P2}/.secrets" "${P2}/server_url"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
