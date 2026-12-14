@@ -125,8 +125,9 @@ export async function applyInitializerDirectory(
         });
 
         if (proc.stdin) {
-          proc.stdin.write(item.content);
-          proc.stdin.end();
+          // Guard EPIPE when kubectl is missing/fails fast (see storage.ts).
+          proc.stdin.on('error', () => {});
+          proc.stdin.end(item.content);
         } else {
           reject(new Error('Failed to open stdin for kubectl'));
         }

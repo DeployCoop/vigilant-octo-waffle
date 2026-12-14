@@ -278,8 +278,9 @@ export async function ensureNamespaceWithSecurity(
   };
   await new Promise<void>((resolve, reject) => {
     const proc = exec('kubectl apply -f -', { cwd: projectRoot, env: kubeEnv }, (err) => (err ? reject(err) : resolve()));
-    proc.stdin?.write(manifest);
-    proc.stdin?.end();
+    // Guard EPIPE when kubectl is missing/fails fast (see storage.ts).
+    proc.stdin?.on('error', () => {});
+    proc.stdin?.end(manifest);
   });
 }
 
