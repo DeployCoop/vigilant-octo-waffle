@@ -3,25 +3,34 @@ source src/util.bash
 source src/merge2yaml.bash
 : "${DEBUG:=false}"
 
-fluxRunner () {
+# Subshell body: set -eu/-x, the EXIT trap and cd stay inside the
+# subshell and never leak into the caller's shell; the subshell's exit
+# status is the function's return status.
+fluxRunner () (
+  if [[ $# -ne 1 ]]; then
+    echo "wrong number of args $#" >&2
+    exit 1
+  fi
+  THIS_THING=$1
+  # THIS_THING is interpolated into filesystem paths; reject traversal.
+  if [[ ! "${THIS_THING}" =~ ^[A-Za-z0-9._-]+$ || "${THIS_THING}" == *".."* ]]; then
+    echo "ERROR: invalid THIS_THING '${THIS_THING}'" >&2
+    exit 1
+  fi
   FLUXRUNNER_TMP=$(mktemp -d --suffix .tmp.d)
   FLUXRUNNER_ENVSUBST=${FLUXRUNNER_TMP}/envsubst.sh
   FLUXRUNNR_INSTALL_TMP=${FLUXRUNNER_TMP}/fluxrunnr.yaml
-  trap "rm -rf ${FLUXRUNNER_TMP}" EXIT
+  trap 'rm -rf -- "${FLUXRUNNER_TMP}"' EXIT
   this_cwd=$(pwd)
 
-  if [[ $# -eq 1 ]]; then
-    THIS_THING=$1
-  else
-    echo "wrong number of args $#"
-    exit 1
-  fi
-
   set -eu
+  # Never xtrace while sourcing .env (secret values would be traced).
+  set +x
   if [[ -f ./.env ]]; then
     set -a && source ./.env && set +a
   fi
-  if [[ ${VERBOSITY:-100} -gt 10 ]]; then
+  if [[ "${VERBOSITY:-10}" =~ ^[0-9]+$ && "${THIS_DEBUG_THRESH:-99}" =~ ^[0-9]+$ \
+        && "${VERBOSITY:-10}" -gt "${THIS_DEBUG_THRESH:-99}" ]]; then
     set -x
   fi
 
@@ -200,8 +209,10 @@ EOF
 
   bash "${FLUXRUNNER_ENVSUBST}"
 
-  if [[ "${DEBUG}" == "true" ]]; then
-    cat "${FLUXRUNNR_INSTALL_TMP}"
+  # DEBUG prints resource kinds/names only, never the substituted
+  # manifest (it can contain secret values).
+  if [[ "${DEBUG:-}" == "1" || "${DEBUG:-}" == "true" ]]; then
+    grep -E '^(kind:|  name:)' "${FLUXRUNNR_INSTALL_TMP}" || true
   fi
 
   echo "==> Deploying '${THIS_THING}' via FluxCD runner"
@@ -214,4 +225,4 @@ EOF
   kubectl annotate --overwrite kustomization "${THIS_THING}" -n "${flux_ns}" reconcile.fluxcd.io/requestedAt="${now_ts}" 2>/dev/null || true
 
   cd "${this_cwd}"
-}
+)

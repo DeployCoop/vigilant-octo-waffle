@@ -6,4 +6,6 @@ metadata:
 
 spec:
   serverName: "${THIS_ARGO_HOST}.${THIS_DOMAIN}"
-  insecureSkipVerify: true
+  # L10: verify argocd-server's cert (server.insecure is now false);
+  # the CA must be trusted by Traefik (e.g. rootCAs) or this will fail closed.
+  insecureSkipVerify: false

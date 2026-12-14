@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import { redactSensitiveArgs } from '../redact.js';
 import * as path from 'node:path';
 import { EventEmitter } from 'node:events';
+import { randomBytes } from 'node:crypto';
 import { checkOpenEbsStatus } from '../storage.js';
 import { getChartsDirectory } from '../config.js';
 import { getWaffleExecutionEnv, errMessage } from './shared.js';
@@ -146,7 +147,7 @@ export class WaffleRunner extends EventEmitter {
     this.aborted = false;
     const { sourceId, pipeline, baseDir, dryRun, buildOnly } = options;
 
-    const runId = `run_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const runId = `run_${Date.now()}_${randomBytes(8).toString('hex')}`;
     let totalSteps = 0;
     const stagesProgress: Record<string, WaffleStageProgress> = {};
 

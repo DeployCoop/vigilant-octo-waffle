@@ -386,7 +386,12 @@ export type AuthzStoreLoad =
   | { status: 'invalid'; error: string };
 
 interface StoreCacheEntry {
-  mtimeMs: number | null;
+  /**
+   * Content fingerprint: mtime + size + inode + sha256 of the bytes.
+   * mtime alone could serve stale authz after a same-mtime rewrite
+   * (e.g. a revoked session resurrecting from cache).
+   */
+  fingerprint: string;
   load: AuthzStoreLoad;
 }
 
@@ -402,7 +407,8 @@ export function clearAuthzStoreCache(): void {
  * Authz is enabled when the store file exists or `VOW_AUTHZ=on`; otherwise
  * the result is `disabled` and callers keep today's behavior. A present but
  * unreadable/invalid store yields `invalid`, which `decide()` fails closed.
- * Results are cached per path and invalidated by file mtime.
+ * Results are cached per path and invalidated by a content fingerprint
+ * (mtime + size + inode + sha256), never by mtime alone.
  */
 export function loadAuthzStore(
   projectRoot: string,
@@ -410,42 +416,105 @@ export function loadAuthzStore(
 ): AuthzStoreLoad {
   const file = authzStorePath(projectRoot);
 
-  let mtimeMs: number | null;
+  let fingerprint: string;
+  let text: string | null = null;
+  let readError: string | null = null;
   try {
-    mtimeMs = fs.statSync(file).mtimeMs;
-  } catch {
-    mtimeMs = null;
+    // Open once and fstat the descriptor: stat-then-read by path is a
+    // TOCTOU race (CodeQL js/file-system-race) — the file could be
+    // swapped between the check and the read.
+    const fd = fs.openSync(file, 'r');
+    let stat: fs.Stats;
+    try {
+      stat = fs.fstatSync(fd);
+      text = fs.readFileSync(fd, 'utf-8');
+    } finally {
+      fs.closeSync(fd);
+    }
+    const hash = createHash('sha256').update(text).digest('hex');
+    fingerprint = `${stat.mtimeMs}:${stat.size}:${stat.ino}:${hash}`;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT') {
+      // Missing-file result depends on the env flag, so it is part of
+      // the fingerprint; toggling VOW_AUTHZ must not serve a stale load.
+      fingerprint = `missing:${env[AUTHZ_ENV_FLAG] === 'on' ? 'on' : 'off'}`;
+    } else {
+      // Present but unreadable: fail closed, and do not cache (a
+      // transient error must not pin the store invalid).
+      readError = err instanceof Error ? err.message : String(err);
+      fingerprint = `unreadable:${readError}`;
+    }
   }
 
   const cached = storeCache.get(file);
-  if (cached && cached.mtimeMs === mtimeMs) return cached.load;
+  if (!readError && cached && cached.fingerprint === fingerprint) return cached.load;
 
   let load: AuthzStoreLoad;
-  if (mtimeMs === null) {
+  if (readError) {
+    load = { status: 'invalid', error: readError };
+  } else if (text === null) {
     load =
       env[AUTHZ_ENV_FLAG] === 'on'
         ? { status: 'ready', store: createEmptyStore() }
         : { status: 'disabled' };
   } else {
     try {
-      const store = parseAuthzStore(fs.readFileSync(file, 'utf-8'));
-      load = { status: 'ready', store };
+      load = { status: 'ready', store: parseAuthzStore(text) };
     } catch (err) {
       load = { status: 'invalid', error: err instanceof Error ? err.message : String(err) };
     }
   }
 
-  storeCache.set(file, { mtimeMs, load });
+  if (!readError) storeCache.set(file, { fingerprint, load });
   return load;
 }
 
-/** Writes the store to disk (mode 0600) and refreshes the load cache. */
+/**
+ * Writes the store to disk atomically (temp file in the same directory
+ * + fsync + rename, mode 0600) and refreshes the load cache. A crash
+ * mid-write can no longer leave a truncated/corrupt store behind, and
+ * readers never observe a partially written file.
+ */
 export function saveAuthzStore(projectRoot: string, store: AuthzStore): void {
   const file = authzStorePath(projectRoot);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, serializeAuthzStore(store), { mode: 0o600 });
-  // writeFileSync's mode only applies on creation; enforce on rewrites too.
-  fs.chmodSync(file, 0o600);
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(
+    dir,
+    `.${AUTHZ_STORE_FILENAME}.tmp-${process.pid}-${randomBytes(8).toString('hex')}`
+  );
+  try {
+    const fd = fs.openSync(tmp, 'w', 0o600);
+    try {
+      fs.writeFileSync(fd, serializeAuthzStore(store), 'utf-8');
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.chmodSync(tmp, 0o600);
+    fs.renameSync(tmp, file);
+    fs.chmodSync(file, 0o600);
+    // Best-effort directory fsync so the rename itself is durable.
+    try {
+      const dirFd = fs.openSync(dir, 'r');
+      try {
+        fs.fsyncSync(dirFd);
+      } finally {
+        fs.closeSync(dirFd);
+      }
+    } catch {
+      // Some filesystems/platforms reject directory fsync; the rename
+      // has already happened atomically either way.
+    }
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      // Temp file may not exist if creation itself failed.
+    }
+    throw err;
+  }
   storeCache.delete(file);
 }
 
@@ -705,32 +774,119 @@ export function hashToken(token: string): string {
 
 export const PASSWORD_HASH_PREFIX = 'scrypt:';
 const SCRYPT_KEYLEN = 32;
+// Explicit KDF parameters, stored in every new hash so the cost can be
+// raised later without a format change. These are Node's current
+// scrypt defaults, so new hashes verify at the same cost as before.
+const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1, keylen: SCRYPT_KEYLEN } as const;
 
-/**
- * Hashes a human-chosen password for storage (`scrypt:<saltHex>:<hashHex>`).
- * Passwords are low-entropy, so they get a memory-hard KDF; generated
- * principal tokens are 256-bit random and keep the fast sha256 scheme
- * (see hashToken). verifyTokenHash dispatches on the stored prefix, so
- * existing sha256-stored credentials keep verifying.
- */
-export function hashPassword(password: string): string {
-  const salt = randomBytes(16);
-  const derived = scryptSync(password, salt, SCRYPT_KEYLEN);
-  return PASSWORD_HASH_PREFIX + salt.toString('hex') + ':' + derived.toString('hex');
+interface ScryptParams {
+  N: number;
+  r: number;
+  p: number;
+  keylen: number;
+}
+
+function formatScryptParams(params: ScryptParams): string {
+  return `N=${params.N},r=${params.r},p=${params.p},keylen=${params.keylen}`;
 }
 
 /**
- * Verifies a human-chosen password against an scrypt-stored hash (`scrypt:<salt>:<hash>`).
+ * Parses stored KDF parameters, rejecting anything outside sane bounds
+ * so a hand-edited/corrupt store cannot turn verification into a
+ * memory/CPU denial of service.
+ */
+function parseScryptParams(text: string): ScryptParams | null {
+  const fields = new Map<string, number>();
+  for (const pair of text.split(',')) {
+    const eq = pair.indexOf('=');
+    if (eq <= 0) return null;
+    const value = Number(pair.slice(eq + 1));
+    if (!Number.isSafeInteger(value)) return null;
+    fields.set(pair.slice(0, eq), value);
+  }
+  const N = fields.get('N');
+  const r = fields.get('r');
+  const p = fields.get('p');
+  const keylen = fields.get('keylen');
+  if (N === undefined || r === undefined || p === undefined || keylen === undefined) return null;
+  if (fields.size !== 4) return null;
+  // N must be a power of two within a bounded range; total work and
+  // memory (roughly 128*N*r bytes) are capped.
+  if (N < 1024 || N > 2 ** 20 || (N & (N - 1)) !== 0) return null;
+  if (r < 1 || r > 32 || p < 1 || p > 16) return null;
+  if (keylen < 16 || keylen > 64) return null;
+  if (N * r * p > 2 ** 21) return null;
+  return { N, r, p, keylen };
+}
+
+function scryptOptions(params: ScryptParams): { N: number; r: number; p: number; maxmem: number } {
+  return {
+    N: params.N,
+    r: params.r,
+    p: params.p,
+    // Headroom above the ~128*N*r working set, capped by the bounds in
+    // parseScryptParams.
+    maxmem: 128 * params.N * params.r * params.p + 32 * 1024 * 1024,
+  };
+}
+
+/**
+ * Hashes a human-chosen password for storage
+ * (`scrypt:N=…,r=…,p=…,keylen=…:<saltHex>:<hashHex>`).
+ * Passwords are low-entropy, so they get a memory-hard KDF; generated
+ * principal tokens are 256-bit random and keep the fast sha256 scheme
+ * (see hashToken). verifyTokenHash dispatches on the stored prefix, so
+ * existing sha256-stored credentials keep verifying, and legacy
+ * parameter-less scrypt hashes verify with the old defaults.
+ */
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16);
+  const derived = scryptSync(password, salt, SCRYPT_PARAMS.keylen, scryptOptions(SCRYPT_PARAMS));
+  return (
+    PASSWORD_HASH_PREFIX +
+    formatScryptParams(SCRYPT_PARAMS) +
+    ':' +
+    salt.toString('hex') +
+    ':' +
+    derived.toString('hex')
+  );
+}
+
+/**
+ * Verifies a human-chosen password against an scrypt-stored hash.
+ * Accepts the current parameterised form
+ * (`scrypt:N=…,r=…,p=…,keylen=…:<salt>:<hash>`) and the legacy
+ * parameter-less form (`scrypt:<salt>:<hash>`, Node defaults).
  * Memory-hard (scrypt) constant-time comparison.
  */
 export function verifyPasswordHash(password: string, stored: string): boolean {
   if (!stored.startsWith(PASSWORD_HASH_PREFIX)) return false;
   const parts = stored.slice(PASSWORD_HASH_PREFIX.length).split(':');
-  if (parts.length !== 2) return false;
-  const salt = Buffer.from(parts[0], 'hex');
-  const expected = Buffer.from(parts[1], 'hex');
-  if (salt.length === 0 || expected.length !== SCRYPT_KEYLEN) return false;
-  const actual = scryptSync(password, salt, SCRYPT_KEYLEN);
+  let params: ScryptParams = { ...SCRYPT_PARAMS };
+  let saltHex: string;
+  let hashHex: string;
+  if (parts.length === 3) {
+    const parsed = parseScryptParams(parts[0]);
+    if (!parsed) return false;
+    params = parsed;
+    saltHex = parts[1];
+    hashHex = parts[2];
+  } else if (parts.length === 2) {
+    saltHex = parts[0];
+    hashHex = parts[1];
+  } else {
+    return false;
+  }
+  if (!/^[0-9a-fA-F]+$/.test(saltHex) || !/^[0-9a-fA-F]+$/.test(hashHex)) return false;
+  const salt = Buffer.from(saltHex, 'hex');
+  const expected = Buffer.from(hashHex, 'hex');
+  if (salt.length === 0 || expected.length !== params.keylen) return false;
+  let actual: Buffer;
+  try {
+    actual = scryptSync(password, salt, params.keylen, scryptOptions(params));
+  } catch {
+    return false;
+  }
   return timingSafeEqual(expected, actual);
 }
 

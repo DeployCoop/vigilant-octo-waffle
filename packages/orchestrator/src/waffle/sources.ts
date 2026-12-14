@@ -4,6 +4,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { randomBytes } from 'node:crypto';
 
 import { getChartsDirectory } from '../config.js';
 import { execAsync } from './shared.js';
@@ -13,6 +14,37 @@ import { type WafflePipelineMetadata, type WafflePipeline, loadWafflePipeline, v
 // ============================================================================
 // 3. MULTI-SOURCE MONITORING & REGISTRATION
 // ============================================================================
+
+/** Redacts any `scheme://userinfo@` credential from a URL for display/storage in errors. */
+export function redactGitUrl(url: string): string {
+  // Manual scan (no regex): a credential pattern over uncontrolled
+  // input is a polynomial-backtracking risk (CodeQL js/polynomial-redos).
+  let out = '';
+  let rest = url;
+  for (;;) {
+    const schemeEnd = rest.indexOf('://');
+    if (schemeEnd <= 0) return out + rest;
+    const authorityStart = schemeEnd + 3;
+    const at = rest.indexOf('@', authorityStart);
+    if (at === -1) return out + rest;
+    const slash = rest.indexOf('/', authorityStart);
+    const spaceAt = rest.slice(authorityStart, at).search(/\s/);
+    if ((slash !== -1 && slash < at) || spaceAt !== -1) {
+      // '@' is in the path or after whitespace, not userinfo; emit
+      // through the scheme and keep scanning the remainder.
+      out += rest.slice(0, authorityStart);
+      rest = rest.slice(authorityStart);
+      continue;
+    }
+    out += rest.slice(0, authorityStart) + '***@';
+    rest = rest.slice(at + 1);
+  }
+}
+
+/** Redacts embedded URL credentials anywhere in an error message. */
+function redactCredentialText(text: string): string {
+  return redactGitUrl(text);
+}
 
 /**
  * Git URL / branch validation for source registration (bug-hunt B12).
@@ -30,7 +62,7 @@ import { type WafflePipelineMetadata, type WafflePipeline, loadWafflePipeline, v
 export function validateGitSourceUrl(url: string): void {
   if (url.startsWith('-')) {
     throw new Error(
-      `Git source URL "${url}" must not begin with '-' (it would be parsed as a git option)`
+      `Git source URL "${redactGitUrl(url)}" must not begin with '-' (it would be parsed as a git option)`
     );
   }
   if (url.startsWith('ext::')) {
@@ -55,8 +87,30 @@ export function validateGitSourceUrl(url: string): void {
   const isScpLike = /^[^/:@\s]+@[^/:@\s]+:[^:\s][^\s]*$/.test(url);
   if (!isHttps && !isSsh && !isScpLike) {
     throw new Error(
-      `Git source URL "${url}" is not an allowed shape (expected https://, ssh://, or user@host:path)`
+      `Git source URL "${redactGitUrl(url)}" is not an allowed shape (expected https://, ssh://, or user@host:path)`
     );
+  }
+  // Embedded credentials would be persisted plaintext in
+  // .vow_waffles.json and echoed by git in error output. Reject them:
+  // any password, and any userinfo at all on https URLs (a bare
+  // `https://token@host` is a credential too). An ssh username
+  // (`ssh://git@host`, scp-like `git@host:path`) is not a secret and
+  // stays allowed. Use a credential helper / ssh key instead.
+  if (isHttps || isSsh) {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new Error(`Git source URL "${redactGitUrl(url)}" is not a valid URL`);
+    }
+    if (!parsed.hostname) {
+      throw new Error(`Git source URL "${redactGitUrl(url)}" has no host`);
+    }
+    if (parsed.password || (isHttps && parsed.username)) {
+      throw new Error(
+        'Git source URL must not contain embedded credentials; use a credential helper or ssh key instead'
+      );
+    }
   }
 }
 
@@ -70,20 +124,50 @@ export function validateGitBranch(branch: string): void {
 }
 
 /**
+ * Resolves a path through symlinks as far as it exists on disk: the
+ * deepest existing ancestor is realpath'd and the non-existent suffix
+ * re-appended. Lexical `path.resolve` containment alone lets a symlink
+ * inside the allowed root point outside it.
+ */
+function resolveRealPath(target: string): string {
+  const resolved = path.resolve(target);
+  const suffix: string[] = [];
+  let current = resolved;
+  for (;;) {
+    try {
+      return suffix.length === 0
+        ? fs.realpathSync(current)
+        : path.join(fs.realpathSync(current), ...suffix);
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return resolved;
+      suffix.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+function isPathInside(baseDir: string, target: string, allowEqual: boolean): boolean {
+  const realBase = resolveRealPath(baseDir);
+  const realTarget = resolveRealPath(target);
+  if (realTarget === realBase) return allowEqual;
+  return realTarget.startsWith(realBase + path.sep);
+}
+
+/**
  * Local-directory sources must be absolute paths contained in the project
  * root: a relative or outside-root directory would let a source
  * registration point the pipeline loader (and chart scans) at arbitrary
- * on-disk trees.
+ * on-disk trees. Containment is checked on realpaths, so a symlink
+ * inside the root pointing outside is rejected too.
  */
 export function validateLocalSourcePath(projectRoot: string, dir: string): void {
   if (!path.isAbsolute(dir)) {
     throw new Error(`Local source directory "${dir}" must be an absolute path`);
   }
-  const resolvedRoot = path.resolve(projectRoot);
-  const resolvedDir = path.resolve(dir);
-  if (resolvedDir !== resolvedRoot && !resolvedDir.startsWith(resolvedRoot + path.sep)) {
+  if (!isPathInside(projectRoot, dir, true)) {
     throw new Error(
-      `Local source directory "${dir}" must be inside the project root "${resolvedRoot}"`
+      `Local source directory "${dir}" must be inside the project root "${path.resolve(projectRoot)}"`
     );
   }
 }
@@ -162,23 +246,118 @@ export class WaffleSourceManager {
   }
 
   /**
-   * Retrieves all registered sources
+   * Retrieves all registered sources. A corrupt sources file fails
+   * loudly (after backing the corrupt bytes up beside it) instead of
+   * returning [] — the old behavior let the next addSource overwrite
+   * the file and silently drop every registered source.
    */
   public async getSources(): Promise<WaffleSource[]> {
     await this.init();
+    let raw: string;
     try {
-      const raw = await fs.promises.readFile(this.sourcesFile, 'utf-8');
-      return JSON.parse(raw);
+      raw = await fs.promises.readFile(this.sourcesFile, 'utf-8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return [];
+      throw err;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      const backup = await this.backupCorruptSourcesFile();
+      throw new Error(
+        `Waffle sources file ${this.sourcesFile} is corrupt JSON (${err instanceof Error ? err.message : String(err)}); ` +
+          `backed up to ${backup} and refusing to treat it as empty`,
+        { cause: err }
+      );
+    }
+    if (!Array.isArray(parsed)) {
+      const backup = await this.backupCorruptSourcesFile();
+      throw new Error(
+        `Waffle sources file ${this.sourcesFile} does not contain a JSON array; ` +
+          `backed up to ${backup} and refusing to treat it as empty`
+      );
+    }
+    return parsed as WaffleSource[];
+  }
+
+  private async backupCorruptSourcesFile(): Promise<string> {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backup = `${this.sourcesFile}.corrupt-${stamp}-${randomBytes(4).toString('hex')}`;
+    try {
+      await fs.promises.copyFile(this.sourcesFile, backup);
+      await fs.promises.chmod(backup, 0o600).catch(() => undefined);
+      return backup;
     } catch {
-      return [];
+      return '(backup failed)';
     }
   }
 
   /**
-   * Saves source list to .vow_waffles.json
+   * Saves source list to .vow_waffles.json atomically (temp file in the
+   * same directory + fsync + rename) with mode 0600: a crash mid-write
+   * cannot truncate the registry, and the file may reference private
+   * repository locations.
    */
   public async saveSources(sources: WaffleSource[]): Promise<void> {
-    await fs.promises.writeFile(this.sourcesFile, JSON.stringify(sources, null, 2), 'utf-8');
+    const dir = path.dirname(this.sourcesFile);
+    await fs.promises.mkdir(dir, { recursive: true });
+    const tmp = path.join(
+      dir,
+      `.vow_waffles.json.tmp-${process.pid}-${randomBytes(8).toString('hex')}`
+    );
+    try {
+      const handle = await fs.promises.open(tmp, 'w', 0o600);
+      try {
+        await handle.writeFile(JSON.stringify(sources, null, 2), 'utf-8');
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await fs.promises.chmod(tmp, 0o600);
+      await fs.promises.rename(tmp, this.sourcesFile);
+      await fs.promises.chmod(this.sourcesFile, 0o600);
+    } catch (err) {
+      await fs.promises.unlink(tmp).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  /**
+   * A stored git source's localPath is only ever a clone directory this
+   * manager created under its cache dir. Anything else in a hand-edited
+   * or corrupted .vow_waffles.json must not become a clone/fetch/reset
+   * cwd or a recursive-delete target.
+   */
+  private assertGitLocalPathContained(localPath: string): void {
+    if (typeof localPath !== 'string' || !path.isAbsolute(localPath)) {
+      throw new Error(`Stored waffle source localPath "${String(localPath)}" is not an absolute path`);
+    }
+    if (!isPathInside(this.cacheDir, localPath, false)) {
+      throw new Error(
+        `Stored waffle source localPath "${localPath}" is outside the waffle cache directory "${this.cacheDir}"; refusing to sync or delete it`
+      );
+    }
+    // A symlinked clone dir could redirect fetch/reset/rm elsewhere
+    // even when its realpath happens to land back inside the cache.
+    try {
+      if (fs.lstatSync(localPath).isSymbolicLink()) {
+        throw new Error(
+          `Stored waffle source localPath "${localPath}" is a symlink; refusing to sync or delete through it`
+        );
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+    }
+  }
+
+  /** Containment check for any stored source before trusting localPath. */
+  private assertStoredLocalPathContained(source: WaffleSource): void {
+    if (source.type === 'git') {
+      this.assertGitLocalPathContained(source.localPath);
+    } else {
+      validateLocalSourcePath(this.projectRoot, source.localPath);
+    }
   }
 
   /**
@@ -205,10 +384,10 @@ export class WaffleSourceManager {
     }
     const existing = sources.find((s) => s.pathOrUrl === normalizedPath);
     if (existing) {
-      throw new Error(`Waffle source with path/URL "${normalizedPath}" is already registered (id: ${existing.id})`);
+      throw new Error(`Waffle source with path/URL "${redactGitUrl(normalizedPath)}" is already registered (id: ${existing.id})`);
     }
 
-    const id = `waffle-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
+    const id = `waffle-${Date.now().toString(36)}-${randomBytes(8).toString('hex')}`;
     let localPath = normalizedPath;
     let currentSha: string | undefined;
     let pipelineMetadata: WafflePipelineMetadata | undefined;
@@ -227,8 +406,8 @@ export class WaffleSourceManager {
         // '--' keeps the URL positional even if a future validator change
         // lets a dash-led value through.
         cloneArgs.push('--', normalizedPath, targetDir);
-        await execFileAsync('git', cloneArgs);
-        const { stdout: shaOut } = await execAsync('git rev-parse HEAD', { cwd: targetDir });
+        await execFileAsync('git', cloneArgs, { timeoutMs: 120_000 });
+        const { stdout: shaOut } = await execAsync('git rev-parse HEAD', { cwd: targetDir, timeout: 120_000 });
         currentSha = shaOut.trim();
 
         const { pipeline } = await loadWafflePipeline(targetDir);
@@ -246,7 +425,7 @@ export class WaffleSourceManager {
         }
       } catch (err) {
         status = 'error';
-        errorMessage = `Git clone/parse failed: ${err instanceof Error ? err.message : String(err)}`;
+        errorMessage = redactCredentialText(`Git clone/parse failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     } else {
       // Local directory
@@ -320,6 +499,10 @@ export class WaffleSourceManager {
       validateGitSourceUrl(source.pathOrUrl);
       if (source.branch) validateGitBranch(source.branch);
     }
+    // The stored localPath is the clone/fetch/reset target: it must be
+    // contained (git: under the cache dir; local: under the project
+    // root, realpath-checked) before anything runs against it.
+    this.assertStoredLocalPathContained(source);
     source.status = 'syncing';
     await this.saveSources(sources);
 
@@ -330,12 +513,12 @@ export class WaffleSourceManager {
           const cloneArgs = ['clone', '--depth', '1'];
           if (source.branch) cloneArgs.push('-b', source.branch);
           cloneArgs.push('--', source.pathOrUrl, targetDir);
-          await execFileAsync('git', cloneArgs);
+          await execFileAsync('git', cloneArgs, { timeoutMs: 120_000 });
         } else {
-          await execAsync('git fetch --depth 1', { cwd: targetDir });
-          await execAsync('git reset --hard FETCH_HEAD', { cwd: targetDir });
+          await execAsync('git fetch --depth 1', { cwd: targetDir, timeout: 120_000 });
+          await execAsync('git reset --hard FETCH_HEAD', { cwd: targetDir, timeout: 120_000 });
         }
-        const { stdout: shaOut } = await execAsync('git rev-parse HEAD', { cwd: targetDir });
+        const { stdout: shaOut } = await execAsync('git rev-parse HEAD', { cwd: targetDir, timeout: 120_000 });
         source.currentSha = shaOut.trim();
       }
 
@@ -357,7 +540,7 @@ export class WaffleSourceManager {
       source.lastSynced = new Date().toISOString();
     } catch (err) {
       source.status = 'error';
-      source.errorMessage = `Sync failed: ${err instanceof Error ? err.message : String(err)}`;
+      source.errorMessage = redactCredentialText(`Sync failed: ${err instanceof Error ? err.message : String(err)}`);
       source.lastSynced = new Date().toISOString();
     }
 
@@ -376,6 +559,10 @@ export class WaffleSourceManager {
     if (!source) return false;
 
     if (source.type === 'git' && fs.existsSync(source.localPath)) {
+      // Recursive delete only ever targets a contained clone dir. A
+      // stored path outside the cache (or a symlink) throws and the
+      // source stays registered, rather than deleting arbitrary trees.
+      this.assertGitLocalPathContained(source.localPath);
       try {
         await fs.promises.rm(source.localPath, { recursive: true, force: true });
       } catch {
@@ -398,6 +585,7 @@ export class WaffleSourceManager {
       throw new Error(`Waffle source with ID "${id}" not found`);
     }
 
+    this.assertStoredLocalPathContained(source);
     const { pipeline } = await loadWafflePipeline(source.localPath);
     return { pipeline, source };
   }

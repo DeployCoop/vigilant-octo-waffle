@@ -5,15 +5,11 @@ import { useAbilityContext } from '@/lib/ability';
 import { postArgoWebhook } from '@/lib/webhook';
 import {
   Smartphone,
-  QrCode,
   Copy,
   Check,
   RefreshCw,
-  Power,
   RotateCw,
   Zap,
-  Activity,
-  Shield,
   Wifi,
   Radio,
   CheckCircle2,
@@ -27,7 +23,8 @@ interface PairingSession {
   lanIp: string;
   port: number;
   pairingUrl: string;
-  qrSvg: string;
+  // No qrSvg: the orchestrator no longer fabricates a QR-looking SVG
+  // that encodes nothing (H2). Pairing is by link/code, shown as text.
 }
 
 export default function RemotePairingPage() {
@@ -35,7 +32,7 @@ export default function RemotePairingPage() {
   const canPair = can('remote:exec');
   const [session, setSession] = useState<PairingSession | null>(null);
   const [loading, setLoading] = useState(true);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'url' | 'code' | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [isMobileMode, setIsMobileMode] = useState(false);
 
@@ -62,11 +59,11 @@ export default function RemotePairingPage() {
     loadSession();
   }, []);
 
-  const handleCopy = async () => {
+  const handleCopy = async (kind: 'url' | 'code') => {
     if (!session) return;
-    await copyToClipboard(session.pairingUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    await copyToClipboard(kind === 'url' ? session.pairingUrl : session.token);
+    setCopied(kind);
+    setTimeout(() => setCopied(null), 2000);
   };
 
   const triggerHaptic = () => {
@@ -87,13 +84,13 @@ export default function RemotePairingPage() {
         const data = await res.json();
         setActionNotice(data.message || 'Hard refresh initiated via mobile!');
       } else if (action === 'battery') {
-        const res = await fetch('/api/finops?batterySaver=true');
+        await fetch('/api/finops?batterySaver=true');
         setActionNotice('Battery Saver profile applied: Scaled idle dev workloads.');
       } else {
         setActionNotice('Dispatched pod reconciliation request.');
       }
-    } catch (err: any) {
-      setActionNotice(`Action failed: ${err.message}`);
+    } catch (err) {
+      setActionNotice(`Action failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -107,7 +104,7 @@ export default function RemotePairingPage() {
             <span>Mobile & PWA Remote Control Pairing</span>
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Secure QR bridge to control and monitor your local Kubernetes cluster from any smartphone or tablet on the same LAN or Tailscale.
+            Pair a smartphone or tablet on the same LAN or Tailscale to control and monitor your local Kubernetes cluster, using the pairing link or code below.
           </p>
         </div>
 
@@ -115,7 +112,7 @@ export default function RemotePairingPage() {
           onClick={() => setIsMobileMode(!isMobileMode)}
           className="text-xs px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 rounded-lg transition"
         >
-          {isMobileMode ? 'Switch to Desktop QR Setup' : 'Preview Mobile Touch UI'}
+          {isMobileMode ? 'Switch to Desktop Pairing Setup' : 'Preview Mobile Touch UI'}
         </button>
       </div>
 
@@ -188,11 +185,14 @@ export default function RemotePairingPage() {
           </div>
         </div>
       ) : (
-        /* Desktop QR Pairing Setup View */
+        /* Desktop Pairing Setup View */
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-          {/* QR Code Presentation Box */}
+          {/* Pairing link / code presentation box. There is no QR code:
+              the previous SVG was a decorative pattern that encoded
+              nothing and could not be scanned (H2), so the pairing URL
+              and code are presented honestly as text. */}
           <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-8 flex flex-col items-center justify-center text-center space-y-4 shadow-xl">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Scan with Phone Camera</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Open on Your Phone</span>
 
             {!canPair && abilityStatus !== 'loading' ? (
               <div className="w-[220px] h-[220px] bg-slate-950 rounded-xl border border-slate-800 flex items-center justify-center p-4">
@@ -205,14 +205,32 @@ export default function RemotePairingPage() {
                 <RefreshCw className="w-6 h-6 animate-spin text-sky-400" />
               </div>
             ) : (
-              <div
-                dangerouslySetInnerHTML={{ __html: session.qrSvg }}
-                className="transition-transform hover:scale-105 duration-200 cursor-pointer shadow-lg"
-              />
+              <div className="w-full space-y-3 text-left">
+                <div>
+                  <span className="text-[11px] uppercase tracking-wider text-slate-500 block mb-1">Pairing link</span>
+                  <a
+                    href={session.pairingUrl}
+                    className="block break-all rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-sky-400 hover:text-sky-300"
+                  >
+                    {session.pairingUrl}
+                  </a>
+                </div>
+                <div>
+                  <span className="text-[11px] uppercase tracking-wider text-slate-500 block mb-1">Pairing code</span>
+                  <code className="block break-all rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-purple-400">
+                    {session.token}
+                  </code>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Expires {new Date(session.expiresAt).toLocaleTimeString()}. Treat the
+                  link and code like a password until then.
+                </p>
+              </div>
             )}
 
             <p className="text-xs text-slate-500 max-w-xs">
-              Open your camera app or barcode scanner on any mobile device connected to the same Wi-Fi network.
+              No QR code is generated — open the pairing link on a mobile device
+              connected to the same Wi-Fi network, or copy it across.
             </p>
           </div>
 
@@ -244,11 +262,18 @@ export default function RemotePairingPage() {
               {session && canPair && (
                 <div className="pt-2">
                   <button
-                    onClick={handleCopy}
+                    onClick={() => handleCopy('url')}
                     className="w-full flex items-center justify-center space-x-2 p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium transition cursor-pointer"
                   >
-                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copied ? 'Pairing URL Copied!' : 'Copy Mobile Pairing Link'}</span>
+                    {copied === 'url' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copied === 'url' ? 'Pairing URL Copied!' : 'Copy Mobile Pairing Link'}</span>
+                  </button>
+                  <button
+                    onClick={() => handleCopy('code')}
+                    className="mt-2 w-full flex items-center justify-center space-x-2 p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium transition cursor-pointer"
+                  >
+                    {copied === 'code' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copied === 'code' ? 'Pairing Code Copied!' : 'Copy Pairing Code'}</span>
                   </button>
                 </div>
               )}

@@ -8,7 +8,7 @@ services:
       - kind
     hostname: docker-registry-proxy
     ports:
-      - 0.0.0.0:3128:3128
+      - 127.0.0.1:3128:3128
     environment:
       - ENABLE_MANIFEST_CACHE=true
     volumes:

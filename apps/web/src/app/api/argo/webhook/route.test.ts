@@ -47,10 +47,12 @@ function webhookRequest(headers: Record<string, string> = {}, body: unknown = { 
 
 describe('POST /api/argo/webhook service token', () => {
   const originalEnv = process.env.VOW_WEBHOOK_TOKEN;
+  const originalAllow = process.env.VOW_WEBHOOK_ALLOW_UNCONFIGURED;
 
   beforeEach(() => {
     mockedSync.mockClear();
     delete process.env.VOW_WEBHOOK_TOKEN;
+    delete process.env.VOW_WEBHOOK_ALLOW_UNCONFIGURED;
     hoisted.load = { status: 'disabled' };
     // Audit entries from webhook auth decisions land in a throwaway root.
     hoisted.root = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-webhook-route-'));
@@ -58,11 +60,20 @@ describe('POST /api/argo/webhook service token', () => {
 
   afterEach(() => {
     fs.rmSync(hoisted.root, { recursive: true, force: true });
+    if (originalAllow === undefined) delete process.env.VOW_WEBHOOK_ALLOW_UNCONFIGURED;
+    else process.env.VOW_WEBHOOK_ALLOW_UNCONFIGURED = originalAllow;
     if (originalEnv === undefined) delete process.env.VOW_WEBHOOK_TOKEN;
     else process.env.VOW_WEBHOOK_TOKEN = originalEnv;
   });
 
-  it('keeps legacy behavior when VOW_WEBHOOK_TOKEN is not set', async () => {
+  it('fails closed when VOW_WEBHOOK_TOKEN is not set (M1)', async () => {
+    const res = await POST(webhookRequest());
+    expect(res.status).toBe(503);
+    expect(mockedSync).not.toHaveBeenCalled();
+  });
+
+  it('allows the unauthenticated path only with explicit opt-in', async () => {
+    process.env.VOW_WEBHOOK_ALLOW_UNCONFIGURED = '1';
     const res = await POST(webhookRequest());
     expect(res.status).toBe(200);
     expect(mockedSync).toHaveBeenCalledTimes(1);
@@ -71,6 +82,7 @@ describe('POST /api/argo/webhook service token', () => {
   });
 
   it('passes appName and domain through to the sync accelerator', async () => {
+    process.env.VOW_WEBHOOK_ALLOW_UNCONFIGURED = '1';
     await POST(webhookRequest({}, { appName: 'nextcloud', domain: 'example.com' }));
     expect(mockedSync).toHaveBeenCalledWith('nextcloud', 'example.com');
   });
@@ -108,7 +120,7 @@ describe('POST /api/argo/webhook service token', () => {
 
 // BUG FIX (bug hunt B7): when an authz store is active and no webhook
 // token is configured, unauthenticated calls must be denied — the
-// legacy open path only applies while no store is active.
+// the open path now requires explicit VOW_WEBHOOK_ALLOW_UNCONFIGURED opt-in (M1).
 describe('POST /api/argo/webhook with an active authz store', () => {
   const argoToken = generatePrincipalToken();
   const argo: Principal = {

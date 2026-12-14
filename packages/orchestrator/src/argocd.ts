@@ -208,13 +208,20 @@ export class ArgoManager {
     fs.writeFileSync(tmpFile, templatedYaml, { encoding: 'utf-8', mode: 0o600 });
     fs.chmodSync(tmpFile, 0o600);
 
-    // Argument parity with src/argoRunner.bash: the runner appends
-    // $ARGOCD_CREATE_APP_EXTRA_ARGS (default --insecure) and
-    // --loglevel $THIS_ARGO_LOG_LEVEL to the create invocation.
+    // $ARGOCD_CREATE_APP_EXTRA_ARGS is appended verbatim when the
+    // operator sets it; TLS verification stays ON by default.
+    // `--insecure` is therefore opt-in only (set it explicitly in
+    // ARGOCD_CREATE_APP_EXTRA_ARGS for a self-signed local ArgoCD).
     const extraArgsRaw = config.raw['ARGOCD_CREATE_APP_EXTRA_ARGS']?.trim();
-    const extraArgs = (extraArgsRaw ? extraArgsRaw : '--insecure')
+    const extraArgs = (extraArgsRaw ? extraArgsRaw : '')
       .split(/\s+/)
       .filter(Boolean);
+    // Parity with src/argoRunner.bash: THIS_ARGOCD_INSECURE=1/true is
+    // the explicit opt-in for a self-signed local ArgoCD.
+    const insecureOptIn = config.raw['THIS_ARGOCD_INSECURE'];
+    if ((insecureOptIn === '1' || insecureOptIn === 'true') && !extraArgs.includes('--insecure')) {
+      extraArgs.push('--insecure');
+    }
     const logLevel = config.raw['THIS_ARGO_LOG_LEVEL'] || 'info';
 
     return processManager.runCommand(

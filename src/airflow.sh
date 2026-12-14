@@ -12,7 +12,7 @@ test_secret () {
     kubectl delete secret -n "${THIS_NAMESPACE}" "${THIS_TEST_SECRET}"
   fi
   set -e
-  src/mksecret.sh "${THIS_TEST_SECRET}" "${THIS_TEST_KEY}" "${THIS_TEST_PASS}"
+  printf '%s' "${THIS_TEST_PASS}" | src/mksecret.sh "${THIS_TEST_SECRET}" "${THIS_TEST_KEY}"
 }
 
 main () {
@@ -21,7 +21,7 @@ main () {
   #
   # initializer "${this_cwd}/init/pre-${THIS_THING}"
   # ARGOCD_CREATE_APP_EXTRA_ARGS='--helm-skip-crds'
-  #src/mksecret.sh "${THIS_AIRFLOW_ROOT_SECRET}" "${THIS_AIRFLOW_ROOT_KEY}" "${THIS_AIRFLOW_ROOT_PASSWORD}"
+  #printf '%s' "${THIS_AIRFLOW_ROOT_PASSWORD}" | src/mksecret.sh "${THIS_AIRFLOW_ROOT_SECRET}" "${THIS_AIRFLOW_ROOT_KEY}"
   test_secret "${THIS_AIRFLOW_FERNET_SECRET}" "${THIS_AIRFLOW_FERNET_KEY}" "${THIS_AIRFLOW_FERNET_PASSWORD}"
   test_secret "${THIS_AIRFLOW_BROKER_URL_SECRET}" "${THIS_AIRFLOW_BROKER_URL_KEY}" "${THIS_AIRFLOW_BROKER_URL_DATA}"
   test_secret "${THIS_AIRFLOW_REDIS_SECRET}" "${THIS_AIRFLOW_REDIS_KEY}" "${THIS_AIRFLOW_REDIS_PASSWORD}"

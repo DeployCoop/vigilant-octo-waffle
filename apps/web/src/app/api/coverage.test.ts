@@ -29,6 +29,12 @@ import { PERMISSIONS } from '@vow/orchestrator';
  *    which permission governs a route fails until the snapshot is
  *    deliberately updated — so a permission change is a reviewed diff,
  *    not a silent edit.
+ * 4. Per-handler guard coverage (M9): every exported handler
+ *    (GET/POST/PUT/PATCH/DELETE) must itself reach an auth guard call,
+ *    directly or through a same-file helper, or sit on the explicit
+ *    UNGUARDED_HANDLERS allowlist with a reason. The per-file matrix
+ *    alone passed a file with one guarded and one open handler — the
+ *    exact shape api/remote/route.ts had (guarded GET, open POST).
  *
  * What this does NOT assert: whether a given permission is the *right*
  * policy choice for its route (e.g. a GET guarded by a `…:manage` key —
@@ -77,6 +83,182 @@ function routePermissions(source: string): string[] {
     found.add(match[1]);
   }
   return [...found].sort();
+}
+
+const HANDLER_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+type HandlerMethod = (typeof HANDLER_METHODS)[number];
+
+/**
+ * Authentication/authorization entry points (M9). A handler counts as
+ * guarded when its own body calls one of these, or calls a same-file
+ * helper that (transitively) does — e.g. the session route's DELETE
+ * delegating to its guarded targetedRevoke helper. A permission literal
+ * alone does not count: it must reach an actual check.
+ */
+const GUARD_CALL_RE =
+  /\b(authorizeRequest|withAuthz|requirePermission|checkPermission|requireAuthentication|callerCan|resolveAuthzContext|authorizeWebhookRequest|decide|findPrincipalByToken|verifyPasswordHash|webhookTokensEqual)\s*\(/;
+
+/**
+ * Handlers that deliberately carry no guard, keyed `route.ts METHOD`.
+ * Each entry needs a reason; if the handler gains a guard it must leave
+ * this list (asserted below), so the allowlist cannot silently grow to
+ * cover a handler that was guarded when it was added.
+ */
+const UNGUARDED_HANDLERS = new Map<string, string>([
+  [
+    'remote/route.ts POST',
+    'Pairing-token redemption endpoint: unauthenticated by design, the ' +
+      'pairing token minted by the guarded GET is itself the credential. ' +
+      'It only answers whether a presented token is valid.',
+  ],
+]);
+
+/**
+ * Index of the bracket matching the one at `openIndex`, skipping string
+ * and template literals. Returns the last index when unbalanced (the
+ * handler-body slice then runs to EOF, which can only over-count guard
+ * calls in malformed source that would not compile anyway).
+ */
+function scanMatching(source: string, openIndex: number, open: string, close: string): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = openIndex; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') quote = ch;
+    else if (ch === open) depth++;
+    else if (ch === close) {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return source.length - 1;
+}
+
+/**
+ * Body of the function whose parameter list opens at `parenIndex`
+ * (the first `{…}` after the closing paren, skipping a return-type
+ * object literal such as `: Promise<{ ok: boolean }>`).
+ */
+function functionBody(source: string, parenIndex: number): string {
+  let pos = scanMatching(source, parenIndex, '(', ')') + 1;
+  for (;;) {
+    const brace = source.indexOf('{', pos);
+    if (brace === -1) return '';
+    const between = source.slice(pos, brace).trim();
+    if (/^:\s*(Promise\s*<\s*)?$/.test(between)) {
+      // Return-type object literal, not the body — skip past it.
+      pos = scanMatching(source, brace, '{', '}') + 1;
+      continue;
+    }
+    return source.slice(brace, scanMatching(source, brace, '{', '}') + 1);
+  }
+}
+
+/** Every top-level function/arrow-helper in a route file: name → body. */
+function parseFunctions(source: string): Map<string, string> {
+  const functions = new Map<string, string>();
+  const declRe =
+    /(?:^|\n)\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g;
+  for (const match of source.matchAll(declRe)) {
+    const paren = source.indexOf('(', match.index);
+    functions.set(match[1], functionBody(source, paren));
+  }
+  const arrowRe =
+    /(?:^|\n)\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:async\s*)?\(/g;
+  for (const match of source.matchAll(arrowRe)) {
+    const paren = source.indexOf('(', (match.index ?? 0) + match[0].indexOf('='));
+    const afterParams = scanMatching(source, paren, '(', ')') + 1;
+    const arrow = source.indexOf('=>', afterParams);
+    if (arrow === -1) continue;
+    const brace = source.indexOf('{', arrow);
+    const semicolon = source.indexOf(';', arrow);
+    if (brace !== -1 && (semicolon === -1 || brace < semicolon)) {
+      functions.set(match[1], source.slice(brace, scanMatching(source, brace, '{', '}') + 1));
+    } else if (semicolon !== -1) {
+      functions.set(match[1], source.slice(arrow, semicolon));
+    }
+  }
+  return functions;
+}
+
+/**
+ * Exported route handlers in a route file: method → handler body (or
+ * the defining expression for `export const GET = withAuthz(…)`).
+ * Re-exported handlers (`export { GET }`) get an empty body: their
+ * guard lives elsewhere, so they must be allowlisted explicitly
+ * rather than passing on a sibling handler's guard.
+ */
+function parseHandlers(source: string): Map<HandlerMethod, string> {
+  const handlers = new Map<HandlerMethod, string>();
+  const code = stripImports(stripComments(source));
+
+  const declRe = new RegExp(
+    `\\bexport\\s+(?:async\\s+)?function\\s+(${HANDLER_METHODS.join('|')})\\s*\\(`,
+    'g'
+  );
+  for (const match of code.matchAll(declRe)) {
+    const paren = code.indexOf('(', match.index);
+    handlers.set(match[1] as HandlerMethod, functionBody(code, paren));
+  }
+
+  const constRe = new RegExp(
+    `\\bexport\\s+const\\s+(${HANDLER_METHODS.join('|')})\\s*(?::[^=\\n]+)?=`,
+    'g'
+  );
+  for (const match of code.matchAll(constRe)) {
+    const start = (match.index ?? 0) + match[0].length;
+    const nextExport = code.indexOf('\nexport ', start);
+    handlers.set(
+      match[1] as HandlerMethod,
+      code.slice(start, nextExport === -1 ? undefined : nextExport)
+    );
+  }
+
+  for (const match of code.matchAll(/\bexport\s*\{([^}]*)\}/g)) {
+    for (const name of match[1].split(',').map((part) => part.trim().split(/\s+as\s+/).pop())) {
+      if ((HANDLER_METHODS as readonly string[]).includes(name ?? '')) {
+        const method = name as HandlerMethod;
+        if (!handlers.has(method)) handlers.set(method, '');
+      }
+    }
+  }
+  return handlers;
+}
+
+/** Names of same-file helpers whose body reaches a guard call. */
+function guardedHelpers(source: string): Set<string> {
+  const functions = parseFunctions(stripImports(stripComments(source)));
+  for (const method of HANDLER_METHODS) functions.delete(method);
+  const guarded = new Set<string>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [name, body] of functions) {
+      if (guarded.has(name)) continue;
+      if (GUARD_CALL_RE.test(body) || callsAny(body, guarded)) {
+        guarded.add(name);
+        grew = true;
+      }
+    }
+  }
+  return guarded;
+}
+
+function callsAny(body: string, names: Set<string>): boolean {
+  for (const name of names) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`\\b${escaped}\\s*\\(`).test(body)) return true;
+  }
+  return false;
+}
+
+function handlerIsGuarded(body: string, helpers: Set<string>): boolean {
+  return GUARD_CALL_RE.test(body) || callsAny(body, helpers);
 }
 
 function collectRouteFiles(dir: string, prefix = ''): string[] {
@@ -129,6 +311,48 @@ describe('API route authorization coverage', () => {
       // belongs here — remove it from the list instead of letting the
       // allowlist silently cover a governed route.
       expect(matrix[rel], rel).toEqual([]);
+    }
+  });
+
+  // Per-handler coverage (M9). Computed once for the three tests below.
+  const handlersByRoute = new Map<string, Map<HandlerMethod, string>>();
+  const helpersByRoute = new Map<string, Set<string>>();
+  for (const rel of routes) {
+    const source = fs.readFileSync(path.join(API_DIR, rel), 'utf-8');
+    handlersByRoute.set(rel, parseHandlers(source));
+    helpersByRoute.set(rel, guardedHelpers(source));
+  }
+
+  it('every route file exports at least one handler', () => {
+    const handlerless = routes.filter((rel) => handlersByRoute.get(rel)?.size === 0);
+    expect(handlerless).toEqual([]);
+  });
+
+  it('every exported handler is guarded (or is allowlisted)', () => {
+    const unguarded: string[] = [];
+    for (const rel of routes) {
+      const helpers = helpersByRoute.get(rel) ?? new Set<string>();
+      for (const [method, body] of handlersByRoute.get(rel) ?? []) {
+        if (!handlerIsGuarded(body, helpers) && !UNGUARDED_HANDLERS.has(`${rel} ${method}`)) {
+          unguarded.push(`${rel} ${method}`);
+        }
+      }
+    }
+    expect(unguarded).toEqual([]);
+  });
+
+  it('the unguarded-handler allowlist stays accurate', () => {
+    for (const [key, reason] of UNGUARDED_HANDLERS) {
+      expect(reason.length, key).toBeGreaterThan(0);
+      const [rel, method] = key.split(' ') as [string, HandlerMethod];
+      const body = handlersByRoute.get(rel)?.get(method);
+      // The allowlisted handler must still exist…
+      expect(body, key).toBeDefined();
+      // …and must still be unguarded. If it gains a guard, it no longer
+      // belongs here — remove it instead of letting the allowlist
+      // silently cover a guarded handler.
+      const helpers = helpersByRoute.get(rel) ?? new Set<string>();
+      expect(handlerIsGuarded(body ?? '', helpers), key).toBe(false);
     }
   });
 
