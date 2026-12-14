@@ -19,6 +19,7 @@ import {
   scrubUrlCredentials,
   ExecArgvError,
 } from '../exec-argv.js';
+import { ALLOWED_EXECUTABLES, spawnableCommand } from '../validate.js';
 
 describe('execFileAsync (argv execution)', () => {
   // Batch A: execFileAsync validates under the internal policy, so
@@ -79,6 +80,19 @@ describe('execFileAsync (argv execution)', () => {
       /allowlist/
     );
     await assert.rejects(execFileAsync('sh', ['-c', 'id']), /allowlist/);
+  });
+});
+
+describe('spawnableCommand (constant command table)', () => {
+  it('covers every allowlisted binary plus bash and sudo, nothing else', () => {
+    for (const binary of ALLOWED_EXECUTABLES) {
+      assert.equal(spawnableCommand(binary), binary);
+    }
+    assert.equal(spawnableCommand('bash'), 'bash');
+    assert.equal(spawnableCommand('sudo'), 'sudo');
+    assert.equal(spawnableCommand('sh'), undefined);
+    assert.equal(spawnableCommand('/bin/bash'), undefined);
+    assert.equal(spawnableCommand(undefined), undefined);
   });
 });
 

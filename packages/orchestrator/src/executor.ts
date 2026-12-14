@@ -12,6 +12,7 @@ import {
 import { findProjectRoot } from './config.js';
 import { redactText } from './redact.js';
 import {
+  spawnableCommand,
   validateCommand,
   scrubGenericEnv,
   type CommandPolicy,
@@ -328,12 +329,17 @@ export class ProcessManager {
     options: RunCommandOptions
   ): TaskRun {
     const validation = validateCommand(command, args, options.cwd, options.policy ?? 'internal', options.exemption);
-    if (!validation.allowed) {
-      throw new Error(`Command execution rejected by orchestrator allowlist: ${validation.reason}`);
+    // Spawn exactly what the validator normalized: command drawn
+    // from the constant spawnable table, normalized argv. No
+    // fallback to the caller's raw command/args — a validation
+    // result without a spawnable normalization fails closed.
+    const effectiveCmd = spawnableCommand(validation.normalizedCommand);
+    const effectiveArgs = validation.normalizedArgs;
+    if (!validation.allowed || effectiveCmd === undefined || effectiveArgs === undefined) {
+      throw new Error(
+        `Command execution rejected by orchestrator allowlist: ${validation.reason ?? 'no spawnable normalization'}`
+      );
     }
-
-    const effectiveCmd = validation.normalizedCommand || command;
-    const effectiveArgs = validation.normalizedArgs || args;
 
     const task = this.createTask(effectiveCmd, effectiveArgs, options.cwd, {
       principalId: options.principalId ?? null,

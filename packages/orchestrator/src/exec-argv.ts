@@ -15,7 +15,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { redactSensitiveArgs, scrubUrlCredentials } from './redact.js';
-import { validateCommand, type ValidateExemption } from './validate.js';
+import { spawnableCommand, validateCommand, type ValidateExemption } from './validate.js';
 
 export { scrubUrlCredentials } from './redact.js';
 
@@ -198,15 +198,23 @@ export function execFileAsync(
   // the internal policy (denylist + identity/endpoint bans). This
   // path used to bypass validateCommand entirely (68 call sites).
   const validation = validateCommand(file, args, opts.cwd ?? process.cwd(), 'internal', opts.exemption);
-  if (!validation.allowed) {
+  // Spawn exactly what the validator normalized: the command name is
+  // drawn from the constant spawnable table by lookup, and the argv
+  // is the validator's normalized argv. There is deliberately no
+  // fallback to the caller's raw file/args — a validation result
+  // without a spawnable normalization fails closed (CodeQL
+  // js/command-line-injection family #292/#313/#320 tracked the raw
+  // fallback into this spawn).
+  const command = spawnableCommand(validation.normalizedCommand);
+  if (!validation.allowed || command === undefined || validation.normalizedArgs === undefined) {
     return Promise.reject(
       new ExecArgvError(
-        `Command execution rejected by orchestrator allowlist: ${validation.reason}`,
+        `Command execution rejected by orchestrator allowlist: ${validation.reason ?? 'no spawnable normalization'}`,
         { stdout: '', stderr: '', code: null }
       )
     );
   }
-  const child = spawn(validation.normalizedCommand ?? file, validation.normalizedArgs ?? args, {
+  const child = spawn(command, validation.normalizedArgs, {
     cwd: opts.cwd,
     env: opts.env,
     shell: false,
@@ -229,6 +237,11 @@ export function pipeExecs(
     consumerExemption?: ValidateExemption;
   } = {}
 ): Promise<ExecArgvResult> {
+  // Validate both sides, then spawn exactly the normalized shapes
+  // (command from the constant spawnable table, normalized argv) —
+  // never the caller's raw file/args. Same choke point as
+  // execFileAsync; this path used to validate and then spawn raw.
+  const sides: { command: string; args: string[] }[] = [];
   for (const [side, exemption] of [
     [producer, opts.producerExemption],
     [consumer, opts.consumerExemption],
@@ -240,23 +253,25 @@ export function pipeExecs(
       'internal',
       exemption
     );
-    if (!validation.allowed) {
+    const command = spawnableCommand(validation.normalizedCommand);
+    if (!validation.allowed || command === undefined || validation.normalizedArgs === undefined) {
       return Promise.reject(
         new ExecArgvError(
-          `Command execution rejected by orchestrator allowlist: ${validation.reason}`,
+          `Command execution rejected by orchestrator allowlist: ${validation.reason ?? 'no spawnable normalization'}`,
           { stdout: '', stderr: '', code: null }
         )
       );
     }
+    sides.push({ command, args: validation.normalizedArgs });
   }
   const label = `${producer.file} ${redactLabelArgs(producer.args).join(' ')} | ${consumer.file} ${redactLabelArgs(consumer.args).join(' ')}`;
-  const a = spawn(producer.file, producer.args, {
+  const a = spawn(sides[0].command, sides[0].args, {
     cwd: opts.cwd,
     env: opts.env,
     shell: false,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const b = spawn(consumer.file, consumer.args, {
+  const b = spawn(sides[1].command, sides[1].args, {
     cwd: opts.cwd,
     env: opts.env,
     shell: false,
