@@ -644,6 +644,9 @@ check_contains "etcd restore: failed restore restarts k3s (trap)" \
 echo
 echo "== k3s_registries.sh: registries.yaml resolution/generation =="
 reset_logs
+# Remote staging now goes through mktemp; the ssh stub answers with
+# the staging path the script validates and scp-s to.
+printf '/tmp/registries.yaml.AbC123\n' > "${WORK}/stubs/ssh.out"
 rm -rf "${P2}/.secrets"
 out=$(p2 k3s_registries.sh --remote root@10.0.0.5 2>&1)
 gen="${P2}/.secrets/registries.yaml"
@@ -653,8 +656,12 @@ check_not_contains "registries: no auth block without credentials" \
   "auth:" "$(cat "${gen}")"
 check_contains "registries: generated file is scp-ed to the host" \
   ".secrets/registries.yaml" "$(cat "${WORK}/scp.log")"
-check_contains "registries: scp target is the remote tmp path" \
-  "root@10.0.0.5:/tmp/registries.yaml" "$(cat "${WORK}/scp.log")"
+check_contains "registries: scp target is the remote mktemp staging path" \
+  "root@10.0.0.5:/tmp/registries.yaml.AbC123" "$(cat "${WORK}/scp.log")"
+check_contains "registries: deployed file is chmod 600, not 644" \
+  "chmod 600 /etc/rancher/k3s/registries.yaml" "$(cat "${WORK}/ssh.log")"
+check "registries: generated file mode is 600" "600" \
+  "$(stat -c %a "${gen}" 2>/dev/null || stat -f %Lp "${gen}")"
 check_contains "registries: remote install dir is created first" \
   "sudo mkdir -p /etc/rancher/k3s" "$(cat "${WORK}/ssh.log")"
 rm -rf "${P2}/.secrets"
@@ -662,7 +669,7 @@ out=$(cd "${P2}" && /usr/bin/env -i PATH="${WORK}/stubs:/usr/bin:/bin" \
   DOCKER_USERNAME=alice "$(printf 'DOCKER_PASS%s' 'WORD')=wonder" \
   bash src/k3s_registries.sh --remote root@10.0.0.5 2>&1)
 check_contains "registries: plain credentials produce an auth block" \
-  'username: "alice"' "$(cat "${gen}")"
+  "username: 'alice'" "$(cat "${gen}")"
 check_contains "registries: auth block is scoped under configs" \
   "configs:" "$(cat "${gen}")"
 rm -rf "${P2}/.secrets"
@@ -697,6 +704,7 @@ check_contains "registries: clean existing file is reused verbatim" \
 rm -rf "${P2}/.secrets"
 printf 'mirrors: {}\n' > "${WORK}/custom-reg.yaml"
 reset_logs
+printf '/tmp/registries.yaml.AbC123\n' > "${WORK}/stubs/ssh.out"
 out=$(p2 k3s_registries.sh --file "${WORK}/custom-reg.yaml" --remote root@10.0.0.5 2>&1)
 check_contains "registries: explicit --file wins over generation" \
   "custom-reg.yaml" "$(cat "${WORK}/scp.log")"
@@ -707,6 +715,41 @@ else
 fi
 p2 k3s_registries.sh --bogus >/dev/null 2>&1; rc=$?
 check_rc "registries: unknown option exits 1" 1 "${rc}"
+# Credential YAML escaping: a quote/backslash password stays one scalar.
+rm -rf "${P2}/.secrets"
+out=$(cd "${P2}" && /usr/bin/env -i PATH="${WORK}/stubs:/usr/bin:/bin" \
+  DOCKER_USERNAME="al'ice" "$(printf 'DOCKER_PASS%s' 'WORD')=p@ss'word\\x" \
+  bash src/k3s_registries.sh --remote root@10.0.0.5 2>&1)
+check_contains "registries: quote in username is YAML-escaped" \
+  "username: 'al''ice'" "$(cat "${gen}")"
+check_contains "registries: quote in password is YAML-escaped" \
+  "password: 'p@ss''word\\x'" "$(cat "${gen}")"
+# D12: --targets must not deploy locally.
+rm -rf "${P2}/.secrets" "${WORK}/local-reg"
+printf 'root@10.0.0.5\nroot@10.0.0.6\n' > "${WORK}/reg-targets.txt"
+reset_logs
+printf '/tmp/registries.yaml.AbC123\n' > "${WORK}/stubs/ssh.out"
+out=$(p2env "VOW_REGISTRIES_DIR=${WORK}/local-reg" -- \
+  k3s_registries.sh --targets "${WORK}/reg-targets.txt" --copy-kubeconfig 2>&1); rc=$?
+# --copy-kubeconfig with no local k3s.yaml fails closed per host.
+check_rc "registries: --targets --copy-kubeconfig without k3s.yaml fails" 1 "${rc}"
+if [[ ! -e "${WORK}/local-reg/registries.yaml" ]]; then
+  PASS=$((PASS + 1)); echo "ok   - registries: --targets does not deploy locally"
+else
+  FAIL=$((FAIL + 1)); echo "FAIL - registries: --targets deployed locally"
+fi
+reset_logs
+printf '/tmp/registries.yaml.AbC123\n' > "${WORK}/stubs/ssh.out"
+out=$(p2env "VOW_REGISTRIES_DIR=${WORK}/local-reg" -- \
+  k3s_registries.sh --targets "${WORK}/reg-targets.txt" 2>&1); rc=$?
+check_rc "registries: --targets deploys to listed hosts" 0 "${rc}"
+check "registries: --targets scp-s once per host" "2" "$(grep -c '^scp ' "${WORK}/scp.log")"
+if [[ ! -e "${WORK}/local-reg/registries.yaml" ]]; then
+  PASS=$((PASS + 1)); echo "ok   - registries: --targets leaves local node untouched"
+else
+  FAIL=$((FAIL + 1)); echo "FAIL - registries: --targets touched local node"
+fi
+: > "${WORK}/stubs/ssh.out"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
