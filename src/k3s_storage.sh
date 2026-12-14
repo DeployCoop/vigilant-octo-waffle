@@ -8,30 +8,58 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
-
-if [[ -f "${SCRIPT_DIR}/default.env" ]]; then
-  set +eu +o pipefail
-  # shellcheck source=/dev/null
-  source "${SCRIPT_DIR}/default.env"
-  set -euo pipefail
+if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
+  export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
 fi
 
+json_escape() {
+  local v="$1"
+  v=${v//\\/\\\\}
+  v=${v//\"/\\\"}
+  v=${v//$'\n'/\\n}
+  v=${v//$'\r'/\\r}
+  v=${v//$'\t'/\\t}
+  printf '%s' "${v}"
+}
+valid_dns1123_label() { [[ "$1" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]; }
+valid_dns1123_subdomain() { [[ "$1" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]]; }
+
+# .env files are parsed, never sourced: sourcing executes $(...) in
+# values. Only THIS_* / STORAGE_* KEY=VALUE lines are read, with
+# surrounding quotes stripped and no expansion of any kind.
+load_env_file_safe() {
+  local file="$1" line key val
+  [[ -f "${file}" ]] || return 0
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line#export }"
+    [[ "${line}" =~ ^(THIS_[A-Z0-9_]+|STORAGE_[A-Z0-9_]+|LONGHORN_VERSION)=(.*)$ ]] || continue
+    key="${BASH_REMATCH[1]}"
+    val="${BASH_REMATCH[2]}"
+    val="${val%\"}"
+    val="${val#\"}"
+    val="${val%\'}"
+    val="${val#\'}"
+    # Real environment wins over files.
+    if [[ -z "${!key:-}" ]]; then
+      printf -v "${key}" '%s' "${val}"
+      export "${key}"
+    fi
+  done < "${file}"
+}
+load_env_file_safe "${SCRIPT_DIR}/default.env"
 if [[ -f "${SCRIPT_DIR}/../.env" ]]; then
-  set +eu +o pipefail
-  # shellcheck source=/dev/null
-  source "${SCRIPT_DIR}/../.env"
-  set -euo pipefail
+  load_env_file_safe "${SCRIPT_DIR}/../.env"
 elif [[ -f "${SCRIPT_DIR}/.env" ]]; then
-  set +eu +o pipefail
-  # shellcheck source=/dev/null
-  source "${SCRIPT_DIR}/.env"
-  set -euo pipefail
+  load_env_file_safe "${SCRIPT_DIR}/.env"
 fi
 
 persist_env_var() {
   local key="$1"
   local val="$2"
+  if [[ ! "${key}" =~ ^[A-Z][A-Z0-9_]*$ || "${val}" == *$'\n'* || "${val}" == *'"'* ]]; then
+    echo "Warning: refusing to persist unsafe env var ${key}." >&2
+    return 1
+  fi
   local env_file="${SCRIPT_DIR}/../.env"
   if [[ ! -f "${env_file}" && -f "${SCRIPT_DIR}/.env" ]]; then
     env_file="${SCRIPT_DIR}/.env"
@@ -233,7 +261,8 @@ EOF
       exit 0
       ;;
     *)
-      shift
+      echo "Unknown option: $1" >&2
+      exit 1
       ;;
   esac
 done
@@ -570,6 +599,14 @@ EOF
 }
 
 cmd_install_longhorn() {
+  if [[ ! "${LONGHORN_VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Error: LONGHORN_VERSION '${LONGHORN_VERSION}' is not a pinned release tag." >&2
+    return 1
+  fi
+  if [[ ! "${DEFAULT_REPLICAS}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Error: --replicas '${DEFAULT_REPLICAS}' is not a positive integer." >&2
+    return 1
+  fi
   echo "--> Preparing Longhorn distributed block storage deployment..."
   cmd_check_prereqs
 
@@ -578,8 +615,8 @@ cmd_install_longhorn() {
     kubectl apply -f "https://raw.githubusercontent.com/longhorn/longhorn/${LONGHORN_VERSION}/deploy/longhorn.yaml"
   else
     echo "--> Adding Longhorn repository to Helm..."
-    helm repo add longhorn https://charts.longhorn.io >/dev/null 2>&1 || true
-    helm repo update longhorn >/dev/null 2>&1 || true
+    helm repo add longhorn https://charts.longhorn.io --force-update
+    helm repo update longhorn
 
     echo "--> Installing Longhorn chart into longhorn-system..."
     # Longhorn chart versions drop the leading v (app v1.13.0 = chart 1.13.0)
@@ -609,11 +646,19 @@ EOF
 
 cmd_snapshot() {
   if [[ -z "${PVC_NAME}" ]]; then
-    echo "Error: --pvc <pvc-name> is required to create a snapshot."
-    exit 1
+    echo "Error: --pvc <pvc-name> is required to create a snapshot." >&2
+    return 1
   fi
 
+  if ! valid_dns1123_subdomain "${PVC_NAME}"; then
+    echo "Error: PVC name '${PVC_NAME}' is not a valid DNS-1123 subdomain." >&2
+    return 1
+  fi
   local snap_name="${SNAPSHOT_NAME:-${PVC_NAME}-snap-$(date +%s)}"
+  if ! valid_dns1123_subdomain "${snap_name}"; then
+    echo "Error: snapshot name '${snap_name}' is not a valid DNS-1123 subdomain." >&2
+    return 1
+  fi
   echo "--> Creating VolumeSnapshot '${snap_name}' for PVC '${PVC_NAME}'..."
 
   cat << EOF | kubectl apply -f -
@@ -631,11 +676,15 @@ EOF
 }
 
 cmd_list_snapshots() {
-  if [[ "${JSON_OUTPUT}" == "true" ]]; then
-    kubectl get volumesnapshot -A -o json 2>/dev/null || echo '{"items":[]}'
-    return 0
+  if ! command -v kubectl >/dev/null 2>&1; then
+    echo "Error: kubectl unavailable; snapshot list unknown." >&2
+    return 1
   fi
-  kubectl get volumesnapshot -A 2>/dev/null || echo "No VolumeSnapshots found."
+  if [[ "${JSON_OUTPUT}" == "true" ]]; then
+    kubectl get volumesnapshot -A -o json
+    return $?
+  fi
+  kubectl get volumesnapshot -A
 }
 
 cmd_benchmark() {
@@ -647,9 +696,23 @@ cmd_benchmark() {
     fi
   fi
 
+  if ! command -v kubectl >/dev/null 2>&1; then
+    echo "Error: kubectl unavailable; benchmark did NOT run." >&2
+    return 1
+  fi
+  if ! valid_dns1123_subdomain "${sc}"; then
+    echo "Error: storage class '${sc}' is not a valid DNS-1123 subdomain." >&2
+    return 1
+  fi
   local target_ns="default"
-  if [[ -n "${THIS_NAMESPACE:-}" ]] && kubectl get namespace "${THIS_NAMESPACE}" >/dev/null 2>&1; then
-    target_ns="${THIS_NAMESPACE}"
+  if [[ -n "${THIS_NAMESPACE:-}" ]]; then
+    if ! valid_dns1123_label "${THIS_NAMESPACE}"; then
+      echo "Error: namespace '${THIS_NAMESPACE}' is not a valid DNS-1123 label." >&2
+      return 1
+    fi
+    if kubectl get namespace "${THIS_NAMESPACE}" >/dev/null 2>&1; then
+      target_ns="${THIS_NAMESPACE}"
+    fi
   fi
 
   local run_id="bench-$(date +%s)"
@@ -660,10 +723,10 @@ cmd_benchmark() {
 
   cleanup() {
     if [[ -n "${pod_bench:-}" ]]; then
-      kubectl delete pod "${pod_bench}" -n "${target_ns:-default}" --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+      kubectl delete pod "${pod_bench}" -n "${target_ns:-default}" --ignore-not-found >/dev/null 2>&1 || true
     fi
     if [[ -n "${pvc_bench:-}" ]]; then
-      kubectl delete pvc "${pvc_bench}" -n "${target_ns:-default}" --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+      kubectl delete pvc "${pvc_bench}" -n "${target_ns:-default}" --ignore-not-found >/dev/null 2>&1 || true
     fi
   }
   trap cleanup EXIT
@@ -708,7 +771,7 @@ spec:
           if [ "\$ELAPSED_MS" -gt 0 ]; then
             THROUGHPUT_MB=\$(( 100 * 1000 / ELAPSED_MS ))
           else
-            THROUGHPUT_MB=100
+            THROUGHPUT_MB=0
           fi
 
           # Random 4k write latency test
@@ -725,32 +788,49 @@ spec:
 EOF
 
   echo "--> Waiting for benchmark pod '${pod_bench}' to complete..."
-  kubectl wait --for=condition=Ready pod/"${pod_bench}" -n "${target_ns}" --timeout=60s >/dev/null 2>&1 || true
-  kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/"${pod_bench}" -n "${target_ns}" --timeout=90s >/dev/null 2>&1 || true
+  local bench_failed=""
+  if ! kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/"${pod_bench}" -n "${target_ns}" --timeout=180s; then
+    bench_failed="benchmark pod did not succeed"
+    kubectl logs "${pod_bench}" -n "${target_ns}" >&2 || true
+  fi
 
-  local raw_output
-  raw_output=$(kubectl logs "${pod_bench}" -n "${target_ns}" 2>/dev/null || echo "")
+  local raw_output=""
+  if [[ -z "${bench_failed}" ]]; then
+    raw_output=$(kubectl logs "${pod_bench}" -n "${target_ns}" 2>/dev/null || true)
+  fi
 
-  local throughput_mb_s="N/A"
-  local seq_write_ms="N/A"
-  local lat_4k_ms="N/A"
-
+  local throughput_mb_s="" seq_write_ms="" lat_4k_ms=""
   if [[ "${raw_output}" =~ RESULT:sc=([^:]+):throughput_mb_s=([0-9]+):seq_write_ms=([0-9]+):lat_4k_ms=([0-9]+) ]]; then
     throughput_mb_s="${BASH_REMATCH[2]}"
     seq_write_ms="${BASH_REMATCH[3]}"
     lat_4k_ms="${BASH_REMATCH[4]}"
+    if [[ "${throughput_mb_s}" -eq 0 ]]; then
+      bench_failed="benchmark elapsed time was 0ms; throughput unknown"
+    fi
+  elif [[ -z "${bench_failed}" ]]; then
+    bench_failed="benchmark RESULT line missing from pod logs"
+  fi
+
+  if [[ -n "${bench_failed}" ]]; then
+    if [[ "${JSON_OUTPUT}" == "true" ]]; then
+      printf '{"storageClass":"%s","namespace":"%s","status":"failed","error":"%s","metrics":null}\n' \
+        "$(json_escape "${sc}")" "$(json_escape "${target_ns}")" "$(json_escape "${bench_failed}")"
+    else
+      echo "Error: ${bench_failed}; no metrics reported." >&2
+    fi
+    return 1
   fi
 
   if [[ "${JSON_OUTPUT}" == "true" ]]; then
     cat <<EOF
 {
-  "storageClass": "${sc}",
-  "namespace": "${target_ns}",
+  "storageClass": "$(json_escape "${sc}")",
+  "namespace": "$(json_escape "${target_ns}")",
   "status": "completed",
   "metrics": {
-    "sequentialWriteSpeedMBs": ${throughput_mb_s:-0},
-    "sequentialWriteTimeMs": ${seq_write_ms:-0},
-    "random4kWriteTimeMs": ${lat_4k_ms:-0}
+    "sequentialWriteSpeedMBs": ${throughput_mb_s},
+    "sequentialWriteTimeMs": ${seq_write_ms},
+    "random4kWriteTimeMs": ${lat_4k_ms}
   }
 }
 EOF
@@ -794,7 +874,12 @@ case "${ACTION}" in
   benchmark|bench)
     cmd_benchmark
     ;;
+  uninstall)
+    echo "Error: uninstall is not implemented; remove the storage engine manually after migrating volumes." >&2
+    exit 1
+    ;;
   *)
-    cmd_status
+    echo "Unknown action: ${ACTION} (expected status|check-prereqs|install|snapshot|list-snapshots|benchmark)" >&2
+    exit 1
     ;;
 esac

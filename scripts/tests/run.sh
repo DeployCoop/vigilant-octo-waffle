@@ -87,6 +87,7 @@ case "\$*" in
   *"get nodes"*) [[ -f "${WORK}/stubs/kubectl.nodes.out" ]] && cat "${WORK}/stubs/kubectl.nodes.out" ;;
   *"get deployment "*) [[ -f "${WORK}/stubs/kubectl.deployment.out" ]] && cat "${WORK}/stubs/kubectl.deployment.out" ;;
   *"get deployments"*) [[ -f "${WORK}/stubs/kubectl.deployments.out" ]] && cat "${WORK}/stubs/kubectl.deployments.out" ;;
+  *"logs "*) [[ -f "${WORK}/stubs/kubectl.logs.out" ]] && cat "${WORK}/stubs/kubectl.logs.out" ;;
 esac
 # stdin-consuming applies: drain stdin so heredoc writers never block.
 case "\$*" in
@@ -97,7 +98,7 @@ EOF
 chmod +x "${WORK}/stubs/kubectl"
 rm -f "${WORK}/stubs/kubectl.fail" "${WORK}/stubs/kubectl.pods.out" \
   "${WORK}/stubs/kubectl.nodes.out" "${WORK}/stubs/kubectl.deployments.out" \
-    "${WORK}/stubs/kubectl.deployment.out"
+    "${WORK}/stubs/kubectl.deployment.out" "${WORK}/stubs/kubectl.logs.out"
 : > "${WORK}/kubectl.stdin.log"
 
 # sudo/systemctl stubs: sudo execs its argv; systemctl logs and can be
@@ -254,7 +255,7 @@ reset_logs() {
     "${WORK}/stubs/systemctl.rc" "${WORK}/stubs/systemctl.fail" \
     "${WORK}/stubs/curl.rc" "${WORK}/stubs/kubectl.pods.out" \
     "${WORK}/stubs/kubectl.nodes.out" "${WORK}/stubs/kubectl.deployments.out" \
-    "${WORK}/stubs/kubectl.deployment.out"
+    "${WORK}/stubs/kubectl.deployment.out" "${WORK}/stubs/kubectl.logs.out"
   : > "${WORK}/stubs/ssh.out"
   : > "${WORK}/stubs/curl.out"
 }
@@ -264,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1192,6 +1193,42 @@ out=$(run_cis)
 check_contains "cis: aescbc config with key PASSes" \
   '"id": "CIS-1.2.1", "description": "Kubernetes secrets encryption at rest", "status": "PASS"' "${out}"
 rm -f "${WORK}/cis-config/secrets-encryption.yaml"
+
+echo
+echo "== M6: k3s_storage.sh benchmark/snapshot fail closed =="
+reset_logs
+echo "get volumesnapshot" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env -- k3s_storage.sh list-snapshots --json 2>&1); rc=$?
+check_rc "storage list-snapshots: kubectl failure propagates" 1 "${rc}"
+check_not_contains "storage list-snapshots: no fabricated empty list" \
+  '"items":[]' "${out}"
+reset_logs
+out=$(p2env -- k3s_storage.sh snapshot --pvc 'bad;name' --name snap-1 2>&1); rc=$?
+check_rc "storage snapshot: hostile PVC name rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_storage.sh benchmark --sc 'bad;sc' --json 2>&1); rc=$?
+check_rc "storage benchmark: hostile SC rejected" 1 "${rc}"
+reset_logs
+echo "wait --for=jsonpath" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env -- k3s_storage.sh benchmark --sc local-path --json 2>/dev/null); rc=$?
+check_rc "storage benchmark: pod failure exits nonzero" 1 "${rc}"
+check_contains "storage benchmark: failure status with null metrics" \
+  '"status":"failed"' "${out}"
+check_not_contains "storage benchmark: no completed lie" '"completed"' "${out}"
+reset_logs
+printf 'RESULT:sc=local-path:throughput_mb_s=250:seq_write_ms=400:lat_4k_ms=120\n' \
+  > "${WORK}/stubs/kubectl.logs.out"
+out=$(p2env -- k3s_storage.sh benchmark --sc local-path --json 2>/dev/null); rc=$?
+check_rc "storage benchmark: real RESULT succeeds" 0 "${rc}"
+check_contains "storage benchmark: throughput from RESULT" \
+  '"sequentialWriteSpeedMBs": 250' "${out}"
+reset_logs
+printf 'no result here\n' > "${WORK}/stubs/kubectl.logs.out"
+out=$(p2env -- k3s_storage.sh benchmark --sc local-path --json 2>/dev/null); rc=$?
+check_rc "storage benchmark: missing RESULT fails" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_storage.sh bogus-action 2>&1); rc=$?
+check_rc "storage: unknown action exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
