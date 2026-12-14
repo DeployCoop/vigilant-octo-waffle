@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh alert_dispatcher.sh dockerCreds.sh mksecret.sh secrets_sync.sh host2bind.sh host2cloudflare.sh hosts \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh alert_dispatcher.sh dockerCreds.sh mksecret.sh secrets_sync.sh host2bind.sh host2cloudflare.sh hosts mkdb.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1583,6 +1583,26 @@ check_rc "host2cloudflare: missing THIS_DOMAIN fails" 1 "${rc}"
 reset_logs
 out=$(p2env THIS_DOMAIN=example.test -- host2cloudflare.sh 10.0.0.5 2>&1); rc=$?
 check_contains "host2cloudflare: cf tag emitted" "cf-proxied:false" "${out}"
+
+echo
+echo "== L12: mkdb.sh validated identifiers, passwords via stdin =="
+reset_logs
+out=$(p2env THIS_NAMESPACE=prod THIS_NAME=myapp THIS_SECRETS=vow-secrets \
+  MKDB_ADMIN_SECRET_KEY=password -- mkdb.sh 'bad;db' appuser canary-db-pw 2>&1); rc=$?
+check_rc "mkdb: hostile database name rejected" 1 "${rc}"
+reset_logs
+out=$(p2env THIS_NAMESPACE=prod THIS_NAME=myapp THIS_SECRETS=vow-secrets \
+  MKDB_ADMIN_SECRET_KEY=password -- mkdb.sh appdb appuser canary-db-pw 2>&1); rc=$?
+check_rc "mkdb: valid creation succeeds" 0 "${rc}"
+check_contains "mkdb: SQL uses psql variable quoting" \
+  'CREATE DATABASE :"dbname";' "$(cat "${WORK}/kubectl.stdin.log")"
+check_not_contains "mkdb: user password never in argv" \
+  "canary-db-pw" "$(cat "${WORK}/kubectl.log")"
+check_not_contains "mkdb: admin password never in argv" \
+  "s3cr3t-pw" "$(cat "${WORK}/kubectl.log")"
+reset_logs
+out=$(p2env -- mkdb.sh only-one-arg 2>&1); rc=$?
+check_rc "mkdb: wrong arg count exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
