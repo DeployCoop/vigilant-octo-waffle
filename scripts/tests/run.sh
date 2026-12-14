@@ -27,12 +27,16 @@ cp "${REPO_ROOT}/src/k3s_add_node.sh" "${WORK}/proj/src/k3s_add_node.sh"
 for tool in curl ip hostname; do
   cat > "${WORK}/stubs/${tool}" <<EOF
 #!/bin/bash
+echo "${tool} \$*" >> "${WORK}/${tool}.log"
 f="${WORK}/stubs/${tool}.out"
 if [[ -f "\${f}" ]]; then cat "\${f}"; fi
+if [[ -f "${WORK}/stubs/${tool}.rc" ]]; then exit "\$(cat "${WORK}/stubs/${tool}.rc")"; fi
 exit 0
 EOF
   chmod +x "${WORK}/stubs/${tool}"
   : > "${WORK}/stubs/${tool}.out"
+  rm -f "${WORK}/stubs/${tool}.rc"
+  : > "${WORK}/${tool}.log"
 done
 
 # --- Plan III §5.6: recording stubs for the wider script families.
@@ -65,15 +69,58 @@ chmod +x "${WORK}/stubs/scp"
 cat > "${WORK}/stubs/kubectl" <<EOF
 #!/bin/bash
 echo "kubectl \$*" >> "${WORK}/kubectl.log"
+# Failure injection: kubectl.fail holds a fixed substring; any
+# invocation whose argv contains it exits 1.
+if [[ -f "${WORK}/stubs/kubectl.fail" ]]; then
+  pat="\$(cat "${WORK}/stubs/kubectl.fail")"
+  if [[ -n "\${pat}" && "\$*" == *"\${pat}"* ]]; then
+    echo "stub kubectl: injected failure for: \$*" >&2
+    exit 1
+  fi
+fi
 case "\$*" in
   *"get secret"*) cat "${WORK}/stubs/kubectl.secret.json" ;;
   *applications.argoproj.io*) cat "${WORK}/stubs/kubectl.argo.json" ;;
   *helmreleases*) cat "${WORK}/stubs/kubectl.fluxhr.json" ;;
   *kustomizations*) cat "${WORK}/stubs/kubectl.fluxks.json" ;;
+  *"get pods"*) [[ -f "${WORK}/stubs/kubectl.pods.out" ]] && cat "${WORK}/stubs/kubectl.pods.out" ;;
+  *"get nodes"*) [[ -f "${WORK}/stubs/kubectl.nodes.out" ]] && cat "${WORK}/stubs/kubectl.nodes.out" ;;
+  *"get deployments"*) [[ -f "${WORK}/stubs/kubectl.deployments.out" ]] && cat "${WORK}/stubs/kubectl.deployments.out" ;;
+esac
+# stdin-consuming applies: drain stdin so heredoc writers never block.
+case "\$*" in
+  *"apply -f -"*|*"replace -f -"*|*"exec -i"*) cat > "${WORK}/kubectl.stdin.log" ;;
 esac
 exit 0
 EOF
 chmod +x "${WORK}/stubs/kubectl"
+rm -f "${WORK}/stubs/kubectl.fail" "${WORK}/stubs/kubectl.pods.out" \
+  "${WORK}/stubs/kubectl.nodes.out" "${WORK}/stubs/kubectl.deployments.out"
+: > "${WORK}/kubectl.stdin.log"
+
+# sudo/systemctl stubs: sudo execs its argv; systemctl logs and can be
+# made to fail via systemctl.rc (or fail only matching argv via
+# systemctl.fail substring).
+cat > "${WORK}/stubs/sudo" <<'EOF'
+#!/bin/bash
+exec "$@"
+EOF
+chmod +x "${WORK}/stubs/sudo"
+cat > "${WORK}/stubs/systemctl" <<EOF
+#!/bin/bash
+echo "systemctl \$*" >> "${WORK}/systemctl.log"
+if [[ -f "${WORK}/stubs/systemctl.fail" ]]; then
+  pat="\$(cat "${WORK}/stubs/systemctl.fail")"
+  if [[ -n "\${pat}" && "\$*" == *"\${pat}"* ]]; then exit 1; fi
+fi
+if [[ -f "${WORK}/stubs/systemctl.rc" ]]; then exit "\$(cat "${WORK}/stubs/systemctl.rc")"; fi
+# is-active succeeds by default (rc 0); tests flip systemctl.rc to model
+# a stopped service.
+exit 0
+EOF
+chmod +x "${WORK}/stubs/systemctl"
+rm -f "${WORK}/stubs/systemctl.rc" "${WORK}/stubs/systemctl.fail"
+: > "${WORK}/systemctl.log"
 
 cat > "${WORK}/stubs/uptime" <<EOF
 #!/bin/bash
@@ -185,8 +232,15 @@ reset_logs() {
   : > "${WORK}/ssh.log"
   : > "${WORK}/scp.log"
   : > "${WORK}/kubectl.log"
-  rm -f "${WORK}/stubs/ssh.failhosts"
+  : > "${WORK}/kubectl.stdin.log"
+  : > "${WORK}/systemctl.log"
+  : > "${WORK}/curl.log"
+  rm -f "${WORK}/stubs/ssh.failhosts" "${WORK}/stubs/kubectl.fail" \
+    "${WORK}/stubs/systemctl.rc" "${WORK}/stubs/systemctl.fail" \
+    "${WORK}/stubs/curl.rc" "${WORK}/stubs/kubectl.pods.out" \
+    "${WORK}/stubs/kubectl.nodes.out" "${WORK}/stubs/kubectl.deployments.out"
   : > "${WORK}/stubs/ssh.out"
+  : > "${WORK}/stubs/curl.out"
 }
 
 # --- Plan III §5.6: a second scratch project holding the wider script
@@ -194,7 +248,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -257,15 +311,43 @@ p2cwd() {
 p2ssh() {
   local script="$1"; shift
   SSH_LOG="${WORK}/ssh.log"
-  ssh() { echo "ssh $*" >> "${SSH_LOG}"; }
+  SSH_FAILHOSTS="${WORK}/stubs/ssh.failhosts"
+  ssh() {
+    echo "ssh $*" >> "${SSH_LOG}"
+    local host=""
+    local a
+    for a in "$@"; do case "$a" in *@*) host="$a" ;; esac; done
+    if [[ -f "${SSH_FAILHOSTS}" ]] && grep -qx "${host}" "${SSH_FAILHOSTS}"; then
+      return 255
+    fi
+    return 0
+  }
   export -f ssh
-  export SSH_LOG
-  (cd "${P2}" && https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9 \
+  export SSH_LOG SSH_FAILHOSTS
+  printf 'cp1\n' > "${WORK}/stubs/hostname.out"
+  (cd "${P2}" && VOW_NO_PATH_PREFIX=1 \
     PATH="${WORK}/stubs:/usr/bin:/bin" \
     bash "src/${script}" "$@")
+  local rc=$?
   unset -f ssh
-  unset SSH_LOG
+  unset SSH_LOG SSH_FAILHOSTS
+  : > "${WORK}/stubs/hostname.out"
+  return ${rc}
 }
+
+# p2env <VAR=val>... -- <script> [args...] — p2 with extra environment
+# (test seams such as VOW_*_DIR overrides) and VOW_NO_PATH_PREFIX=1 so
+# PATH stubs win over any real binaries in system dirs.
+p2env() {
+  local envs=()
+  while [[ "$1" != "--" ]]; do envs+=("$1"); shift; done
+  shift
+  local script="$1"; shift
+  (cd "${P2}" && /usr/bin/env -i PATH="${WORK}/stubs:/usr/bin:/bin" \
+    HOME="${WORK}/home" VOW_NO_PATH_PREFIX=1 "${envs[@]}" \
+    bash "src/${script}" "$@")
+}
+mkdir -p "${WORK}/home"
 
 # 1. server_url file: bare IP gets scheme + default port
 reset_state
@@ -467,6 +549,52 @@ p2ssh k3s_upgrade.sh v1.31.1+k3s1 --targets "${WORK}/upgrade-targets.txt" \
   --skip-snapshot < /dev/null >/dev/null 2>&1
 check_contains "upgrade: benign version passes through the ssh env" \
   "INSTALL_K3S_VERSION=v1.31.1+k3s1" "$(cat "${WORK}/ssh.log")"
+
+echo
+echo "== D1: k3s_upgrade.sh fail-closed =="
+reset_logs
+out=$(p2ssh k3s_upgrade.sh v1.31.1+k3s1 --targets "${WORK}/upgrade-targets.txt" \
+  --skip-snapshot < /dev/null 2>&1); rc=$?
+check_rc "upgrade: all phases succeed exits 0" 0 "${rc}"
+check_contains "upgrade: success banner only on real success" \
+  "Rolling Upgrade Completed Successfully!" "${out}"
+# Snapshot failure aborts before any node is touched.
+cat > "${P2}/src/k3s_etcd.sh" <<'EOF'
+#!/bin/bash
+echo "stub etcd: snapshot failed" >&2
+exit 1
+EOF
+reset_logs
+out=$(p2ssh k3s_upgrade.sh v1.31.1+k3s1 --targets "${WORK}/upgrade-targets.txt" \
+  < /dev/null 2>&1); rc=$?
+check_rc "upgrade: snapshot failure aborts nonzero" 1 "${rc}"
+check_not_contains "upgrade: snapshot failure prints no success banner" \
+  "Completed Successfully" "${out}"
+check "upgrade: snapshot failure dispatches no ssh" "" "$(cat "${WORK}/ssh.log")"
+cp "${REPO_ROOT}/src/k3s_etcd.sh" "${P2}/src/k3s_etcd.sh"
+# Installer (curl) failure: abort, no worker dispatch, no uncordon of cp.
+reset_logs
+printf '22\n' > "${WORK}/stubs/curl.rc"
+out=$(p2ssh k3s_upgrade.sh v1.31.1+k3s1 --targets "${WORK}/upgrade-targets.txt" \
+  --skip-snapshot < /dev/null 2>&1); rc=$?
+check_rc "upgrade: installer failure exits nonzero" 1 "${rc}"
+check_not_contains "upgrade: installer failure prints no success banner" \
+  "Completed Successfully" "${out}"
+check "upgrade: installer failure dispatches no worker ssh" "" "$(cat "${WORK}/ssh.log")"
+check_not_contains "upgrade: failed control plane is not uncordoned" \
+  "uncordon cp1" "$(cat "${WORK}/kubectl.log")"
+# Worker ssh failure: nonzero, failure summary, worker not uncordoned.
+reset_logs
+printf 'root@192.0.2.5\n' > "${WORK}/stubs/ssh.failhosts"
+out=$(p2ssh k3s_upgrade.sh v1.31.1+k3s1 --targets "${WORK}/upgrade-targets.txt" \
+  --skip-snapshot < /dev/null 2>&1); rc=$?
+check_rc "upgrade: worker failure exits nonzero" 1 "${rc}"
+check_contains "upgrade: worker failure is summarized" \
+  "remote upgrade failed on worker" "${out}"
+check_not_contains "upgrade: failed worker is not uncordoned" \
+  "uncordon 192.0.2.5" "$(cat "${WORK}/kubectl.log")"
+check_not_contains "upgrade: worker failure prints no success banner" \
+  "Completed Successfully" "${out}"
 
 echo
 echo "== k3s_registries.sh: registries.yaml resolution/generation =="
