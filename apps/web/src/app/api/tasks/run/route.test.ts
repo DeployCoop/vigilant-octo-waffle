@@ -79,7 +79,7 @@ afterEach(() => {
 describe('POST /api/tasks/run — gate', () => {
   it('requires tasks:run once a store exists', async () => {
     hoisted.load = { status: 'ready', store: { version: 1, principals: [operator, viewer] } };
-    const body = { command: 'bash', args: ['src/k3s_add_node.sh'] };
+    const body = { command: 'kubectl', args: ['get', 'pods'] };
     const anon = await POST(postJson(body));
     expect(anon.status).toBe(401);
     const asViewer = await POST(postJson(body, viewerToken));
@@ -117,26 +117,25 @@ describe('POST /api/tasks/run — validation (real allowlist)', () => {
     expect(hoisted.runCommand).not.toHaveBeenCalled();
   });
 
-  it('rejects bash shell-evaluation flags', async () => {
-    const res = await POST(postJson({ command: 'bash', args: ['-c', 'echo hi'] }));
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.message).toContain('strictly forbidden');
+  it('rejects project scripts under the generic read-only policy (Batch A)', async () => {
+    for (const args of [['-c', 'echo hi'], ['src/k3s_add_node.sh'], ['../outside.sh']]) {
+      const res = await POST(postJson({ command: 'bash', args }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toContain('read-only diagnostics');
+    }
     expect(hoisted.runCommand).not.toHaveBeenCalled();
   });
 
-  it('rejects script paths that escape the project root', async () => {
-    const res = await POST(postJson({ command: 'bash', args: ['../outside.sh'] }));
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.message).toContain(
-      'Script path must remain within the repository root'
-    );
-    expect(hoisted.runCommand).not.toHaveBeenCalled();
-  });
-
-  it('rejects scripts that do not exist on disk', async () => {
-    const res = await POST(postJson({ command: 'bash', args: ['src/nope.sh'] }));
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.message).toContain('does not exist on disk');
+  it('rejects mutating kubectl and identity flags under the generic policy', async () => {
+    for (const args of [
+      ['apply', '-f', '-'],
+      ['get', 'secrets'],
+      ['--kubeconfig', '/tmp/k', 'get', 'pods'],
+      ['-s', 'https://evil.example', 'get', 'pods'],
+    ]) {
+      const res = await POST(postJson({ command: 'kubectl', args }));
+      expect(res.status).toBe(400);
+    }
     expect(hoisted.runCommand).not.toHaveBeenCalled();
   });
 });
@@ -144,29 +143,30 @@ describe('POST /api/tasks/run — validation (real allowlist)', () => {
 describe('POST /api/tasks/run — dispatch contract', () => {
   it('hands the original command and stringified args to the process manager', async () => {
     const res = await POST(postJson({
-      command: 'bash', args: ['src/k3s_add_node.sh', '--get-url'],
+      command: 'kubectl', args: ['get', 'pods', '-A'],
     }));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.success).toBe(true);
     expect(body.taskId).toBe('task-7');
-    expect(body.command).toBe('bash src/k3s_add_node.sh --get-url');
+    expect(body.command).toBe('kubectl get pods -A');
     // Authz is disabled in this test, so the task is a system task
-    // (principalId null) — the scoping field must still be passed.
+    // (principalId null) — the scoping field must still be passed,
+    // along with the generic read-only policy (Batch A).
     expect(hoisted.runCommand).toHaveBeenCalledWith(
-      'bash',
-      ['src/k3s_add_node.sh', '--get-url'],
-      { cwd: hoisted.root, env: { THIS_FOO: 'bar' }, principalId: null }
+      'kubectl',
+      ['get', 'pods', '-A'],
+      { cwd: hoisted.root, env: { THIS_FOO: 'bar' }, principalId: null, policy: 'generic' }
     );
   });
 
   it('coerces non-string args with String() and defaults args to []', async () => {
     const coerced = await POST(postJson({
-      command: 'bash', args: ['src/k3s_add_node.sh', 42, true],
+      command: 'echo', args: ['hello', 42, true],
     }));
     expect(coerced.status).toBe(200);
     expect(hoisted.runCommand).toHaveBeenCalledWith(
-      'bash', ['src/k3s_add_node.sh', '42', 'true'], expect.anything()
+      'echo', ['hello', '42', 'true'], expect.anything()
     );
 
     hoisted.runCommand.mockClear();
@@ -181,7 +181,7 @@ describe('POST /api/tasks/run — dispatch contract', () => {
     hoisted.runCommand.mockImplementation(() => {
       throw new Error('spawn failed in /internal/dir');
     });
-    const res = await POST(postJson({ command: 'bash', args: ['src/k3s_add_node.sh'] }));
+    const res = await POST(postJson({ command: 'kubectl', args: ['get', 'pods'] }));
     expect(res.status).toBe(500);
     expect((await res.json()).error.message).toBe('Internal error');
   });

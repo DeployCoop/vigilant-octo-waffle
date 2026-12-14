@@ -1,49 +1,73 @@
-#!/usr/bin/env python
-# Python program to demonstrate
-# command line arguments
-import sys
+#!/usr/bin/env python3
+"""Emit SQL to set the Harbor admin password hash.
+
+Password source, in order:
+  1. HARBOR_ADMIN_PASSWORD environment variable (no arguments)
+  2. argv[1] (salt generated)
+  3. argv[1] + argv[2] salt (explicit, for reproducibility/tests)
+
+Fails if no password is available. There is no hardcoded fallback
+password. Output is a single SQL statement on stdout; the salt is
+validated alphanumeric and the hash is hex, so the statement needs
+no further escaping. Pipe it to psql on stdin, never through a
+shell command string.
+"""
+
+import os
+import re
 import secrets
-argumentList = sys.argv[1:]
-if len(argumentList) == 1:
-    #print(argumentList)
-    #salt = "z7x9U6Zk7o9DiF2MQzD3nRdDhgDo4F4c"
-    ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    chars=[]
-    for i in range(31):
-        chars.append(secrets.choice(ALPHABET))
-    salt="".join(chars)
-    plain_text_password = argumentList[0]
-    #print(plain_text_password)
-elif len(argumentList) == 2:
-    plain_text_password = argumentList[0]
-    salt = argumentList[1]
-    #print(plain_text_password)
-    #print(salt)
-else:
-    print("useage: ", sys.argv[0], " password")
-    exit(1)
-
-
-
+import string
+import sys
 from hashlib import pbkdf2_hmac
 
+ALPHABET = string.ascii_letters + string.digits
+SALT_RE = re.compile(r"^[A-Za-z0-9]{1,64}$")
 
-# plain_text_password "plain text password"
-# salt "salt field in database"
-# password "password field in database"
-# hash_name "password_version field in database"
-# iterations "fixed value 4096 in code"
-# dklen "fixed value 16 in code"
-# https://github.com/goharbor/harbor/blob/release-2.11.0/src/common/utils/encrypt.go#L49
-hash = pbkdf2_hmac(
-    hash_name="sha256",
-    password=plain_text_password.encode("utf-8"),
-    salt=salt.encode("utf-8"),
-    iterations=4096,
-    dklen=16,
-)
-print(
-    #f"/usr/bin/psql -d \\'registry\\' -c \\\"update harbor_user set salt=\\'{salt}\\', password=\\'{hash.hex()}\\' where user_id = 1;\\\""
-    f"/usr/bin/psql -d 'registry' -c \"update harbor_user set salt='{salt}', password='{hash.hex()}' where user_id = 1;\""
-    #f"echo \"update harbor_user set salt='{salt}', password='{hash.hex()}' where user_id = 1;\""
-)
+
+def generate_salt(length=31):
+    return "".join(secrets.choice(ALPHABET) for _ in range(length))
+
+
+def main(argv):
+    if len(argv) == 1:
+        password = os.environ.get("HARBOR_ADMIN_PASSWORD", "")
+        if not password:
+            print(
+                "Error: HARBOR_ADMIN_PASSWORD is not set and no password "
+                "argument was given; refusing to use any fallback.",
+                file=sys.stderr,
+            )
+            return 1
+        salt = generate_salt()
+    elif len(argv) == 2:
+        password = argv[1]
+        salt = generate_salt()
+    elif len(argv) == 3:
+        password = argv[1]
+        salt = argv[2]
+    else:
+        print(f"Usage: {argv[0]} [password [salt]]", file=sys.stderr)
+        return 1
+
+    if not password:
+        print("Error: password is empty.", file=sys.stderr)
+        return 1
+    if not SALT_RE.match(salt):
+        print("Error: salt must be 1-64 alphanumeric characters.", file=sys.stderr)
+        return 1
+
+    # Harbor stores pbkdf2_hmac(sha256, password, salt, 4096, dklen=16)
+    # hex-encoded, with password_version 'sha256'.
+    digest = pbkdf2_hmac(
+        "sha256", password.encode(), salt.encode(), 4096, dklen=16
+    ).hex()
+    print(
+        "update harbor_user set "
+        f"salt='{salt}', password='{digest}', password_version='sha256' "
+        "where username='admin';"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

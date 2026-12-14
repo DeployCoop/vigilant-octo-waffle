@@ -61,7 +61,7 @@ import {
   executeCopilotTool,
 } from '@vow/orchestrator';
 import { getProjectRoot } from '@/lib/project';
-import { authorizeRequest } from '@/lib/authz';
+import { authorizeRequest, resolveAuthzContext } from '@/lib/authz';
 import { apiError, routeError } from '@/lib/route-error';
 
 export const dynamic = 'force-dynamic';
@@ -273,6 +273,144 @@ function k3sPostPermission(
   return 'cluster:nodes:join';
 }
 
+
+/**
+ * The four token-bearing join actions, dispatched through a constant
+ * table and re-authorized inside the handler.
+ *
+ * POST's first authorizeRequest derives the permission from the
+ * body's action (k3sPostPermission), so the check that guards these
+ * branches is itself selected by user input — CodeQL
+ * js/user-controlled-bypass (#314-#319) flags every
+ * `if (action === ...)` and validation condition in front of the
+ * join-token surfaces (join info, generated script, ssh/batch
+ * provisioning). Dispatching by table lookup removes the
+ * user-controlled conditions, and each handler re-authorizes the
+ * constant 'cluster:nodes:join' permission at the point of use, so
+ * a permission-derivation mismatch (auth clone vs handler body)
+ * cannot reach a token surface. Validation failures throw
+ * K3sValidationError, mapped to the same 400s in POST's catch.
+ */
+type K3sPostBody = Awaited<ReturnType<Request['json']>>;
+
+class K3sValidationError extends Error {}
+
+function requireTargetHost(body: K3sPostBody): string {
+  if (!body.targetHost) {
+    throw new K3sValidationError('Target host (user@ip) is required for SSH provisioning');
+  }
+  return body.targetHost;
+}
+
+function assertBatchJoinTargets(body: K3sPostBody): void {
+  // S1-H1: target-less batch-join printed the join token into a
+  // persisted system task readable by any tasks:read viewer.
+  const hasTargets =
+    (typeof body.targetsFile === 'string' && body.targetsFile.trim() !== '') ||
+    (Array.isArray(body.targets) &&
+      body.targets.some((target: unknown) => typeof target === 'string' && target.trim() !== ''));
+  if (!hasTargets) {
+    throw new K3sValidationError('batch-join requires targets or targetsFile');
+  }
+}
+
+type K3sJoinActionHandler = (
+  req: Request,
+  root: string,
+  body: K3sPostBody
+) => Promise<NextResponse>;
+
+const K3S_JOIN_ACTION_HANDLERS: Record<string, K3sJoinActionHandler> = {
+  'join-info': async (req, root, body) => {
+    const denied = await authorizeRequest(req, 'cluster:nodes:join');
+    if (denied) return denied;
+    const joinInfo = getK3sJoinInfo(root, {
+      role: body.role,
+      serverUrl: body.serverUrl,
+      serverIp: body.serverIp,
+      token: body.token,
+      nodeName: body.nodeName,
+      nodeIp: body.nodeIp,
+      labels: body.labels,
+      taints: body.taints,
+    });
+    return NextResponse.json({ success: true, ...joinInfo });
+  },
+  'generate-script': async (req, root, body) => {
+    const denied = await authorizeRequest(req, 'cluster:nodes:join');
+    if (denied) return denied;
+    const saved = saveK3sJoinScript(
+      root,
+      {
+        role: body.role || 'agent',
+        serverUrl: body.serverUrl,
+        serverIp: body.serverIp,
+        token: body.token,
+        nodeName: body.nodeName,
+        nodeIp: body.nodeIp,
+        labels: body.labels,
+        taints: body.taints,
+      },
+      body.fileName
+    );
+    return NextResponse.json({ success: true, ...saved });
+  },
+  'ssh-join': async (req, root, body) => {
+    const denied = await authorizeRequest(req, 'cluster:nodes:join');
+    if (denied) return denied;
+    const targetHost = requireTargetHost(body);
+    const { principal } = await resolveAuthzContext(req);
+    const task = provisionK3sNodeViaSsh(root, {
+      principalId: principal?.id ?? null,
+      targetHost,
+      role: body.role || 'agent',
+      port: body.port ? Number(body.port) : 22,
+      sshKey: body.sshKey,
+      serverUrl: body.serverUrl,
+      token: body.token,
+      nodeName: body.nodeName,
+      nodeIp: body.nodeIp,
+      labels: body.labels,
+      taints: body.taints,
+      tune: body.tune === true,
+      copyRegistries: body.copyRegistries === true,
+      registriesFile: body.registriesFile,
+      copyKubeconfig: body.copyKubeconfig === true,
+    });
+    return NextResponse.json({
+      success: true,
+      taskId: task.id,
+      message: `SSH node provisioning started (Task: ${task.id})`,
+    });
+  },
+  'batch-join': async (req, root, body) => {
+    const denied = await authorizeRequest(req, 'cluster:nodes:join');
+    if (denied) return denied;
+    assertBatchJoinTargets(body);
+    const { principal } = await resolveAuthzContext(req);
+    const task = provisionK3sBatchNodes(root, {
+      principalId: principal?.id ?? null,
+      targetsFile: body.targetsFile,
+      targets: body.targets,
+      role: body.role || 'agent',
+      parallel: body.parallel ? Number(body.parallel) : 10,
+      tune: body.tune !== false,
+      copyRegistries: body.copyRegistries !== false,
+      registriesFile: body.registriesFile,
+      copyKubeconfig: body.copyKubeconfig === true,
+      port: body.port ? Number(body.port) : 22,
+      sshKey: body.sshKey,
+      serverUrl: body.serverUrl,
+      token: body.token,
+    });
+    return NextResponse.json({
+      success: true,
+      taskId: task.id,
+      message: `Batch node provisioning started (Task: ${task.id})`,
+    });
+  },
+};
+
 export async function POST(req: Request) {
   // F5: the permission depends on body.action / body.operation (see
   // k3sPostPermission above) — so derive it from a clone (a malformed
@@ -296,82 +434,8 @@ export async function POST(req: Request) {
 
     const { action = 'join-info' } = body;
 
-    if (action === 'join-info') {
-      const joinInfo = getK3sJoinInfo(root, {
-        role: body.role,
-        serverUrl: body.serverUrl,
-        serverIp: body.serverIp,
-        token: body.token,
-        nodeName: body.nodeName,
-        nodeIp: body.nodeIp,
-        labels: body.labels,
-        taints: body.taints,
-      });
-      return NextResponse.json({ success: true, ...joinInfo });
-    }
-
-    if (action === 'generate-script') {
-      const saved = saveK3sJoinScript(root, {
-        role: body.role || 'agent',
-        serverUrl: body.serverUrl,
-        serverIp: body.serverIp,
-        token: body.token,
-        nodeName: body.nodeName,
-        nodeIp: body.nodeIp,
-        labels: body.labels,
-        taints: body.taints,
-      }, body.fileName);
-      return NextResponse.json({ success: true, ...saved });
-    }
-
-    if (action === 'ssh-join') {
-      if (!body.targetHost) {
-        return apiError(400, 'Target host (user@ip) is required for SSH provisioning');
-      }
-      const task = provisionK3sNodeViaSsh(root, {
-        targetHost: body.targetHost,
-        role: body.role || 'agent',
-        port: body.port ? Number(body.port) : 22,
-        sshKey: body.sshKey,
-        serverUrl: body.serverUrl,
-        token: body.token,
-        nodeName: body.nodeName,
-        nodeIp: body.nodeIp,
-        labels: body.labels,
-        taints: body.taints,
-        tune: body.tune === true,
-        copyRegistries: body.copyRegistries === true,
-        registriesFile: body.registriesFile,
-        copyKubeconfig: body.copyKubeconfig === true,
-      });
-      return NextResponse.json({
-        success: true,
-        taskId: task.id,
-        message: `SSH node provisioning started (Task: ${task.id})`,
-      });
-    }
-
-    if (action === 'batch-join') {
-      const task = provisionK3sBatchNodes(root, {
-        targetsFile: body.targetsFile,
-        targets: body.targets,
-        role: body.role || 'agent',
-        parallel: body.parallel ? Number(body.parallel) : 10,
-        tune: body.tune !== false,
-        copyRegistries: body.copyRegistries !== false,
-        registriesFile: body.registriesFile,
-        copyKubeconfig: body.copyKubeconfig === true,
-        port: body.port ? Number(body.port) : 22,
-        sshKey: body.sshKey,
-        serverUrl: body.serverUrl,
-        token: body.token,
-      });
-      return NextResponse.json({
-        success: true,
-        taskId: task.id,
-        message: `Batch node provisioning started (Task: ${task.id})`,
-      });
-    }
+    const joinHandler = K3S_JOIN_ACTION_HANDLERS[action];
+    if (joinHandler) return await joinHandler(req, root, body);
 
     if (action === 'tune') {
       const task = tuneK3sNode(root, {
@@ -804,6 +868,9 @@ export async function POST(req: Request) {
 
     return apiError(400, `Unknown action: ${action}`);
   } catch (err) {
+    if (err instanceof K3sValidationError) {
+      return apiError(400, err.message);
+    }
     return routeError(err, {
       route: 'POST /api/cluster/k3s',
       fallbackMessage: 'K3s operation failed',

@@ -18,12 +18,12 @@ interface CliResult {
   stderr: string;
 }
 
-function runCli(args: string[], root: string): Promise<CliResult> {
+function runCli(args: string[], root: string, env: Record<string, string> = {}): Promise<CliResult> {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
       [cliPath, ...args],
-      { env: { ...process.env, VOW_PROJECT_ROOT: root } },
+      { env: { ...process.env, VOW_PROJECT_ROOT: root, ...env } },
       (error, stdout, stderr) => {
         resolve({
           // ExecFileException.code is string | number; CliResult.code is the
@@ -69,7 +69,7 @@ describe('vow authz CLI', () => {
   });
 
   it('add creates an operator and check enforces its bundle', async () => {
-    const add = await runCli(['add', 'Teammate', '--role', 'operator'], root);
+    const add = await runCli(['add', 'Teammate', '--role', 'operator'], root, { VOW_OWNER_TOKEN: ownerToken });
     assert.equal(add.code, 0, add.stderr);
     const operatorToken = extractToken(add.stdout);
 
@@ -85,7 +85,8 @@ describe('vow authz CLI', () => {
   it('add supports scoped grants and OIDC principals', async () => {
     const scoped = await runCli(
       ['add', 'HarborBot', '--role', 'webhook', '--kind', 'service', '--grant', 'apps:deploy', '--scope-app', 'harbor'],
-      root
+      root,
+      { VOW_OWNER_TOKEN: ownerToken }
     );
     assert.equal(scoped.code, 0, scoped.stderr);
     const botToken = extractToken(scoped.stdout);
@@ -96,7 +97,7 @@ describe('vow authz CLI', () => {
     assert.equal(outOfScope.code, 1);
     assert.match(outOfScope.stdout, /deny_scope/);
 
-    const oidc = await runCli(['add', 'SSO User', '--role', 'viewer', '--oidc-subject', 'kc-42'], root);
+    const oidc = await runCli(['add', 'SSO User', '--role', 'viewer', '--oidc-subject', 'kc-42'], root, { VOW_OWNER_TOKEN: ownerToken });
     assert.equal(oidc.code, 0, oidc.stderr);
     assert.ok(!/vow_[A-Za-z0-9_-]{20,}/.test(oidc.stdout), 'OIDC principals get no token');
   });
@@ -118,23 +119,39 @@ describe('vow authz CLI', () => {
       ?.split(/\s+/)[0];
     assert.ok(operatorId);
 
-    const rotated = await runCli(['rotate', operatorId], root);
+    const rotated = await runCli(['rotate', operatorId], root, { VOW_OWNER_TOKEN: ownerToken });
     assert.equal(rotated.code, 0, rotated.stderr);
     const newToken = extractToken(rotated.stdout);
 
     const checkNew = await runCli(['check', newToken, 'apps:deploy'], root);
     assert.equal(checkNew.code, 0, checkNew.stdout);
 
-    const revoked = await runCli(['revoke', operatorId], root);
+    const revoked = await runCli(['revoke', operatorId], root, { VOW_OWNER_TOKEN: ownerToken });
     assert.equal(revoked.code, 0, revoked.stderr);
     const checkRevoked = await runCli(['check', newToken, 'apps:deploy'], root);
     assert.equal(checkRevoked.code, 1);
   });
 
   it('revoke protects the last owner', async () => {
-    const res = await runCli(['revoke', 'p_josh'], root);
+    const res = await runCli(['revoke', 'p_josh'], root, { VOW_OWNER_TOKEN: ownerToken });
     assert.equal(res.code, 1);
     assert.match(res.stderr, /at least one active owner/);
+  });
+
+  it('mutating commands require an owner token (D11)', async () => {
+    const noToken = await runCli(['add', 'Sneaky', '--role', 'owner'], root);
+    assert.equal(noToken.code, 1);
+    assert.match(noToken.stderr, /requires an owner token/);
+
+    const badToken = await runCli(['add', 'Sneaky', '--role', 'owner'], root, {
+      VOW_OWNER_TOKEN: 'vow_not-a-real-token',
+    });
+    assert.equal(badToken.code, 1);
+    assert.match(badToken.stderr, /Owner token rejected/);
+
+    const rotateNoToken = await runCli(['rotate', 'p_josh'], root);
+    assert.equal(rotateNoToken.code, 1);
+    assert.match(rotateNoToken.stderr, /requires an owner token/);
   });
 
   it('check with the owner token allows everything', async () => {
@@ -169,6 +186,7 @@ describe('vow authz CLI', () => {
 
 describe('vow authz CLI — WS5 grant context', () => {
   let root: string;
+  let ownerToken: string;
 
   before(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-authz-cli-ws5-'));
@@ -177,6 +195,7 @@ describe('vow authz CLI — WS5 grant context', () => {
   it('add --context lands in the store, list renders it, check honors the window', async () => {
     const init = await runCli(['init', '--name', 'Owner'], root);
     assert.equal(init.code, 0, init.stderr);
+    ownerToken = extractToken(init.stdout);
 
     const add = await runCli(
       [
@@ -185,7 +204,8 @@ describe('vow authz CLI — WS5 grant context', () => {
         '--grant', 'apps:deploy',
         '--context', '{"notAfter":"2020-01-01T00:00:00.000Z","source":"loopback"}',
       ],
-      root
+      root,
+      { VOW_OWNER_TOKEN: ownerToken }
     );
     assert.equal(add.code, 0, add.stderr);
     const token = extractToken(add.stdout);
@@ -218,12 +238,14 @@ describe('vow authz CLI — WS5 grant context', () => {
   it('rejects malformed --context values', async () => {
     const badJson = await runCli(
       ['add', 'Bad', '--grant', 'apps:deploy', '--context', '{nope'],
-      root
+      root,
+      { VOW_OWNER_TOKEN: ownerToken }
     );
     assert.equal(badJson.code, 1);
     const badShape = await runCli(
       ['add', 'Bad2', '--grant', 'apps:deploy', '--context', '{"source":"moon"}'],
-      root
+      root,
+      { VOW_OWNER_TOKEN: ownerToken }
     );
     assert.equal(badShape.code, 1);
     assert.match(badShape.stderr, /source must be/);
@@ -245,28 +267,32 @@ describe('vow authz CLI — grant-context validation parity (single-sourced)', (
   it('keeps the established --context error messages and accepts a valid context', async () => {
     const badMethod = await runCli(
       ['add', 'M', '--grant', 'apps:deploy', '--context', '{"authMethod":"smoke-signals"}'],
-      root
+      root,
+      { VOW_OWNER_TOKEN: ownerToken }
     );
     assert.equal(badMethod.code, 1);
     assert.match(badMethod.stderr, /authMethod must be "session", "token", "oidc", or "any"/);
 
     const unknownField = await runCli(
       ['add', 'U', '--grant', 'apps:deploy', '--context', '{"planet":"earth"}'],
-      root
+      root,
+      { VOW_OWNER_TOKEN: ownerToken }
     );
     assert.equal(unknownField.code, 1);
     assert.match(unknownField.stderr, /unknown field: planet/);
 
     const notObject = await runCli(
       ['add', 'N', '--grant', 'apps:deploy', '--context', '["loopback"]'],
-      root
+      root,
+      { VOW_OWNER_TOKEN: ownerToken }
     );
     assert.equal(notObject.code, 1);
     assert.match(notObject.stderr, /must be a JSON object/);
 
     const badTime = await runCli(
       ['add', 'T', '--grant', 'apps:deploy', '--context', '{"notAfter":"next tuesday"}'],
-      root
+      root,
+      { VOW_OWNER_TOKEN: ownerToken }
     );
     assert.equal(badTime.code, 1);
     assert.match(badTime.stderr, /notAfter must be an ISO timestamp/);
@@ -276,7 +302,8 @@ describe('vow authz CLI — grant-context validation parity (single-sourced)', (
         'add', 'G', '--grant', 'apps:deploy',
         '--context', '{"authMethod":"oidc","notBefore":"2020-01-01T00:00:00.000Z"}',
       ],
-      root
+      root,
+      { VOW_OWNER_TOKEN: ownerToken }
     );
     assert.equal(good.code, 0, good.stderr);
   });
@@ -309,12 +336,14 @@ describe('vow authz CLI — grant-context validation parity (single-sourced)', (
 describe('vow authz CLI — sessions', () => {
   let root: string;
   let ownerId: string;
+  let ownerToken: string;
   let liveIdHash: string;
 
   before(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-authz-cli-sessions-'));
     const init = await runCli(['init', '--name', 'Boss'], root);
     assert.equal(init.code, 0, init.stderr);
+    ownerToken = extractToken(init.stdout);
 
     const list = await runCli(['list'], root);
     ownerId = list.stdout.split('\n').find((line) => line.includes('owner'))?.split(/\s+/)[0] ?? '';
@@ -366,7 +395,7 @@ describe('vow authz CLI — sessions', () => {
   });
 
   it('revoke-sessions removes every stored session for the principal and reports the count', async () => {
-    const res = await runCli(['revoke-sessions', ownerId], root);
+    const res = await runCli(['revoke-sessions', ownerId], root, { VOW_OWNER_TOKEN: ownerToken });
     assert.equal(res.code, 0, res.stderr);
     // Both the live session and the expired record are removed.
     assert.match(res.stdout, /Revoked 2 sessions for /);
@@ -381,7 +410,7 @@ describe('vow authz CLI — sessions', () => {
   });
 
   it('revoke-sessions rejects an unknown principal', async () => {
-    const res = await runCli(['revoke-sessions', 'p_nobody'], root);
+    const res = await runCli(['revoke-sessions', 'p_nobody'], root, { VOW_OWNER_TOKEN: ownerToken });
     assert.equal(res.code, 1);
     assert.match(res.stderr, /Unknown principal: p_nobody/);
   });

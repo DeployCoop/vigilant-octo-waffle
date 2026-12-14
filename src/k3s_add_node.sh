@@ -108,6 +108,15 @@ shell_quote() {
   printf '%q' "$1"
 }
 
+# Masked copy of the join one-liner for the default summary: the token
+# is a cluster credential and the summary is routinely captured into
+# persistent task logs (bug-hunt S1-H1). The real one-liner is printed
+# only behind --print-command, where printing it is the point.
+masked_one_liner() {
+  printf 'curl -sfL https://get.k3s.io | K3S_URL=%s K3S_TOKEN=[redacted] sh -s - %s %s' \
+    "$(shell_quote "${RESOLVED_SERVER_URL}")" "${ROLE}" "${ARGS_STRING}"
+}
+
 # Validate one k=v label pair (value may be empty). Returns 1 on failure.
 valid_label() {
   local pair="$1"
@@ -471,7 +480,7 @@ SCRIPT_EOF
 if [[ -n "${OUTPUT_FILE}" ]]; then
   if [[ "${DRY_RUN}" == "true" ]]; then
     echo "[DRY RUN] Would write ${ROLE} join script to: ${OUTPUT_FILE}"
-    generate_script
+    generate_script | sed -E 's/(K3S_TOKEN=).*/\1[redacted]/'
   else
     mkdir -p "$(dirname "${OUTPUT_FILE}")"
     generate_script > "${OUTPUT_FILE}"
@@ -514,7 +523,7 @@ provision_single_node() {
 
   if [[ "${DRY_RUN}" == "true" ]]; then
     echo "[DRY RUN] Would tune, copy registries, and join ${target_host} via SSH:"
-    generate_script
+    generate_script | sed -E 's/(K3S_TOKEN=).*/\1[redacted]/'
     return 0
   fi
 
@@ -609,14 +618,14 @@ echo "K3s Multi-Node Join Information"
 echo "============================================================"
 echo "Role        : ${ROLE} ($(if [[ "${ROLE}" == "agent" ]]; then echo "worker workload node"; else echo "HA control-plane server"; fi))"
 echo "Server URL  : ${RESOLVED_SERVER_URL}"
-echo "Join Token  : ${RESOLVED_TOKEN}"
+echo "Join Token  : [redacted] (use --get-token to print it)"
 echo ""
 echo "--- Single-Line Curl Join Command ---"
-echo "${ONE_LINER}"
+echo "$(masked_one_liner)"
 echo ""
 echo "--- How to Add Nodes ---"
 echo "1. Manual Execution on Target Node:"
-echo "   Copy and run the curl command above as root on the joining machine."
+echo "   Run ./src/k3s_add_node.sh --role ${ROLE} --print-command to print the real (token-bearing) command, then run it as root on the joining machine."
 echo ""
 echo "2. Save to Standalone Script:"
 echo "   ./src/k3s_add_node.sh --role ${ROLE} -o ./.secrets/k3s_join_${ROLE}.sh"

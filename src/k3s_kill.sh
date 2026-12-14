@@ -67,9 +67,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --all)
       LOCAL_KILL=true
-      if [[ -z "${TARGETS_FILE}" && -f "targets" ]]; then
-        TARGETS_FILE="targets"
-      elif [[ -z "${TARGETS_FILE}" && -f "${PROJECT_ROOT}/targets" ]]; then
+      # D12: targets discovery is anchored to the project root. A
+      # stray ./targets in the caller's CWD must never become an
+      # uninstall list (the orchestrator always passes -y).
+      if [[ -z "${TARGETS_FILE}" && -f "${PROJECT_ROOT}/targets" ]]; then
         TARGETS_FILE="${PROJECT_ROOT}/targets"
       fi
       shift
@@ -131,14 +132,15 @@ if [[ -n "${TARGETS_FILE}" ]]; then
   done < "${TARGETS_FILE}"
 fi
 
-# If no target specified and 'targets' file exists, default targets to it
-if [[ "${LOCAL_KILL}" == "false" && ${#TARGETS_LIST[@]} -eq 0 && -f "targets" ]]; then
-  echo "==> Found local 'targets' file; including targets..."
+# If no target specified and the project-root targets file exists,
+# default to it (never a CWD-relative ./targets; see --all above).
+if [[ "${LOCAL_KILL}" == "false" && ${#TARGETS_LIST[@]} -eq 0 && -f "${PROJECT_ROOT}/targets" ]]; then
+  echo "==> Found project 'targets' file; including targets..."
   while IFS= read -r line || [[ -n "$line" ]]; do
     t=$(echo "${line}" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
     [[ -z "${t}" || "${t}" =~ ^# ]] && continue
     TARGETS_LIST+=("${t}")
-  done < "targets"
+  done < "${PROJECT_ROOT}/targets"
 fi
 
 if [[ "${LOCAL_KILL}" == "false" && ${#TARGETS_LIST[@]} -eq 0 ]]; then

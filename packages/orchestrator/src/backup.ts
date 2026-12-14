@@ -80,6 +80,6 @@ export function restoreVeleroBackup(backupName: string, cwd?: string): TaskRun {
 
 export async function createDockerNodeSnapshot(containerName: string, snapshotName: string): Promise<string> {
   const tag = `vow-snapshot-${snapshotName.toLowerCase().replace(/[^a-z0-9-]/g, '-')}:${Date.now()}`;
-  await execFileAsync('docker', ['commit', containerName, tag]);
+  await execFileAsync('docker', ['commit', containerName, tag], { exemption: 'docker-commit' });
   return tag;
 }

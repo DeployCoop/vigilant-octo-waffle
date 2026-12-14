@@ -299,7 +299,7 @@ describe('POST /api/cluster/k3s — dispatch', () => {
     [{ action: 'join-info' }, 'getK3sJoinInfo'],
     [{ action: 'generate-script' }, 'saveK3sJoinScript'],
     [{ action: 'ssh-join', targetHost: 'root@10.0.0.5' }, 'provisionK3sNodeViaSsh'],
-    [{ action: 'batch-join' }, 'provisionK3sBatchNodes'],
+    [{ action: 'batch-join', targets: ['root@10.0.0.6'] }, 'provisionK3sBatchNodes'],
     [{ action: 'tune' }, 'tuneK3sNode'],
     [{ action: 'kmod' }, 'kmodK3sNode'],
     [{ action: 'ping' }, 'pingK3sNodes'],
@@ -371,6 +371,13 @@ describe('POST /api/cluster/k3s — dispatch', () => {
     expect(hoisted.getK3sJoinInfo).toHaveBeenCalledWith(hoisted.root, expect.objectContaining({
       role: 'server', nodeName: 'n2',
     }));
+  });
+
+  it('rejects target-less batch-join with 400 before spawning (S1-H1)', async () => {
+    readyStore();
+    const res = await POST(postReq({ action: 'batch-join' }, joinerToken));
+    expect(res.status).toBe(400);
+    expect(hoisted.provisionK3sBatchNodes).not.toHaveBeenCalled();
   });
 
   it('validates ssh-join input before dispatching', async () => {

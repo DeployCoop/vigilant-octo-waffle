@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getProjectRoot } from '@/lib/project';
-import { processManager, loadProjectConfig, validateCommand } from '@vow/orchestrator';
+import { processManager, loadProjectConfig, validateCommand, redactSensitiveArgs } from '@vow/orchestrator';
 import { authorizeRequest, resolveAuthzContext } from '@/lib/authz';
 import { apiError, routeError } from '@/lib/route-error';
 
@@ -34,12 +34,14 @@ export async function POST(req: Request) {
       cwd: root,
       env: config.raw,
       principalId: principal?.id ?? null,
+      // Caller-supplied command: generic read-only diagnostics policy.
+      policy: 'generic',
     });
 
     return NextResponse.json({
       success: true,
       taskId: task.id,
-      command: `${task.command} ${(task.args || []).join(' ')}`,
+      command: `${task.command} ${redactSensitiveArgs(task.args || []).join(' ')}`,
     });
   } catch (err) {
     return routeError(err, { route: 'POST /api/tasks/run' });

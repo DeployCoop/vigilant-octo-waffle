@@ -11,6 +11,7 @@ import {
 } from './executor.js';
 import { loadProjectConfig } from './config.js';
 import { assertK8sObjectName } from './exec-argv.js';
+import { resolveArgoDir } from './app-aliases.js';
 
 export interface ArgoAppManifestResult {
   appName: string;
@@ -160,8 +161,8 @@ export class ArgoManager {
    */
   public prepareAppManifest(appName: string): ArgoAppManifestResult {
     const config = loadProjectConfig(this.projectRoot);
-    const baseArgoPath = path.join(this.projectRoot, 'argo', appName, 'argocd.yaml');
-    const overrideArgoPath = path.join(this.projectRoot, '.argo_overrides', appName, 'argocd.yaml');
+    const baseArgoPath = path.join(this.projectRoot, 'argo', resolveArgoDir(appName), 'argocd.yaml');
+    const overrideArgoPath = path.join(this.projectRoot, '.argo_overrides', resolveArgoDir(appName), 'argocd.yaml');
 
     if (!fs.existsSync(baseArgoPath)) {
       throw new Error(`Base Argo manifest not found at ${baseArgoPath}`);
@@ -197,11 +198,15 @@ export class ArgoManager {
     // Save templated manifest to a temporary location
     const tmpDir = path.join(this.projectRoot, '.vow-cache', 'argo');
     if (!fs.existsSync(tmpDir)) {
-      fs.mkdirSync(tmpDir, { recursive: true });
+      fs.mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
     }
 
     const tmpFile = path.join(tmpDir, `${appName}.yaml`);
-    fs.writeFileSync(tmpFile, templatedYaml, 'utf-8');
+    // Templated manifests carry substituted secrets: private file
+    // mode, enforced with chmod because writeFileSync's mode only
+    // applies when the file is first created (S2-H1).
+    fs.writeFileSync(tmpFile, templatedYaml, { encoding: 'utf-8', mode: 0o600 });
+    fs.chmodSync(tmpFile, 0o600);
 
     // Argument parity with src/argoRunner.bash: the runner appends
     // $ARGOCD_CREATE_APP_EXTRA_ARGS (default --insecure) and

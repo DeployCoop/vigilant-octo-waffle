@@ -32,7 +32,7 @@ describe('Kasm Workspaces catalog app', () => {
     const apps = listCatalogApps(projectRoot);
     const kasm = apps.find((a) => a.appId === 'kasm');
     assert.ok(kasm, 'Should find kasm in catalog');
-    assert.strictEqual(kasm.category, 'Application');
+    assert.strictEqual(kasm.category, 'Collaboration & Business');
     assert.strictEqual(kasm.hasArgoManifest, true);
     assert.strictEqual(kasm.hasInit, false);
     assert.strictEqual(kasm.defaultNamespace, 'kasm');
@@ -43,7 +43,7 @@ describe('Kasm Workspaces catalog app', () => {
     const kasm = APP_CATALOG.find((a) => a.id === 'kasm');
     assert.ok(kasm, 'Kasm must be in APP_CATALOG');
     assert.strictEqual(kasm.category, 'Collaboration & Business');
-    assert.strictEqual(kasm.enablerVar, 'KASM_ENABLED');
+    assert.strictEqual(kasm.enablerVar, 'THIS_KASM_ENABLED');
     assert.strictEqual(kasm.argoPath, 'argo/kasm');
     assert.strictEqual(kasm.subdomain, 'kasm');
     assert.strictEqual(kasm.port, 443);
@@ -79,7 +79,7 @@ describe('Kasm Workspaces catalog app', () => {
     assert.ok(example.includes('THIS_KASM_ADMIN_PASSWORD="$('));
     // Compose rejects the braced form in example.env (PR #166).
     assert.ok(!example.includes(': "${THIS_KASM'), 'example.env must use bare assignments');
-    assert.ok(enabler.includes('KASM_ENABLED=true'));
+    assert.ok(enabler.includes('THIS_KASM_ENABLED=true'));
   });
 
   it('renders the manifest with substituted host, ingress, and secrets', () => {

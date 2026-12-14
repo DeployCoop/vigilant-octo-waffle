@@ -42,7 +42,7 @@ describe('KEDA catalog app', () => {
     assert.ok(keda, 'KEDA must be in APP_CATALOG');
     assert.strictEqual(keda.category, 'Observability & Monitoring');
     assert.strictEqual(keda.argoPath, 'argo/keda');
-    assert.strictEqual(keda.enablerVar, 'KEDA_ENABLED');
+    assert.strictEqual(keda.enablerVar, 'THIS_KEDA_ENABLED');
     assert.strictEqual(keda.docsUrl, 'https://keda.sh/');
     // KEDA has no UI: no subdomain or port, like tempo.
     assert.strictEqual(keda.subdomain, undefined);

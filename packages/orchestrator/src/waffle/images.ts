@@ -235,43 +235,27 @@ export async function buildSingleTarget(
           ['-C', cloneDir, 'fetch', '--tags'],
           { cwd: baseDir }
         );
-        if (fetchTags.code !== 0) {
-          debug(
-            `buildSingleTarget "${target.name}": git fetch --tags failed: ${fetchTags.stderr.trim() || `exit code ${fetchTags.code}`}`
-          );
-        }
+        assertCommandSuccess(fetchTags, 'git fetch --tags');
         if (gitConfig.branch) {
           const checkoutBranch = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'checkout', gitConfig.branch],
             { cwd: baseDir }
           );
-          if (checkoutBranch.code !== 0) {
-            debug(
-              `buildSingleTarget "${target.name}": git checkout ${gitConfig.branch} failed: ${checkoutBranch.stderr.trim() || `exit code ${checkoutBranch.code}`}`
-            );
-          }
+          assertCommandSuccess(checkoutBranch, 'git checkout (branch)');
           const pull = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'pull', 'origin', gitConfig.branch],
             { cwd: baseDir }
           );
-          if (pull.code !== 0) {
-            debug(
-              `buildSingleTarget "${target.name}": git pull origin ${gitConfig.branch} failed: ${pull.stderr.trim() || `exit code ${pull.code}`}`
-            );
-          }
+          assertCommandSuccess(pull, 'git pull');
         } else if (gitConfig.commit) {
           const checkoutCommit = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'checkout', gitConfig.commit],
             { cwd: baseDir }
           );
-          if (checkoutCommit.code !== 0) {
-            debug(
-              `buildSingleTarget "${target.name}": git checkout ${gitConfig.commit} failed: ${checkoutCommit.stderr.trim() || `exit code ${checkoutCommit.code}`}`
-            );
-          }
+          assertCommandSuccess(checkoutCommit, 'git checkout (commit)');
         } else if (gitConfig.tag) {
           const checkoutTag = await processManager.runCommandAndWait(
             'git',
@@ -280,9 +264,18 @@ export async function buildSingleTarget(
           );
           assertCommandSuccess(checkoutTag, 'git checkout');
         }
+      } else {
+        // Non-empty directory without .git: building whatever happens
+        // to be there would silently ship a stale/unknown revision.
+        throw new Error(
+          `Build target "${target.name}": clone directory ${cloneDir} exists, is not empty, and is not a git checkout; refusing to build an unverified revision. Remove it or fix target.git.dir.`
+        );
       }
     } catch (gitErr) {
-      log(`[BUILDS] Warning: Git operation for target "${target.name}" failed: ${errMessage(gitErr)}`);
+      // D3 fail-closed: a failed clone/fetch/checkout/pull must not
+      // fall through to building a stale revision.
+      log(`[BUILDS] ERROR: Git operation for target "${target.name}" failed: ${errMessage(gitErr)}`);
+      throw gitErr;
     }
   }
 
@@ -316,20 +309,15 @@ export async function buildSingleTarget(
     // Push to the in-cluster/local registry when it is reachable (best effort; the
     // containerd import below is what guarantees the cluster can run the image).
     log(`[BUILDS] Pushing image ${fullTag}...`);
-    const pushResult = await processManager.runCommandAndWait(
-      'docker',
-      ['push', '--tls-verify=false', fullTag],
-      { cwd: baseDir }
-    );
+    // --tls-verify is a podman/buildah flag, not docker's (S1-L1):
+    // the old first push always failed on it, then retried plain.
+    const pushResult = await processManager.runCommandAndWait('docker', ['push', fullTag], {
+      cwd: baseDir,
+    });
     if (pushResult.code !== 0) {
-      const retryResult = await processManager.runCommandAndWait('docker', ['push', fullTag], {
-        cwd: baseDir,
-      });
-      if (retryResult.code !== 0) {
-        log(
-          `[BUILDS] Notice: Registry push to "${registry}" skipped or unavailable: ${(retryResult.stderr.trim() || `exit code ${retryResult.code}`).split('\n')[0]}`
-        );
-      }
+      log(
+        `[BUILDS] Notice: Registry push to "${registry}" skipped or unavailable: ${(pushResult.stderr.trim() || `exit code ${pushResult.code}`).split('\n')[0]}`
+      );
     }
 
     // MANDATORY: make the image available to every cluster node's containerd.
@@ -486,7 +474,7 @@ export async function importImageToCluster(
   await pipeExecs(
     { file: 'docker', args: ['save', ...names] },
     { file: 'sudo', args: ['k3s', 'ctr', '-n', 'k8s.io', 'images', 'import', '-'] },
-    { env }
+    { env, consumerExemption: 'pipe-sudo-k3s-ctr' }
   );
   log(`[BUILDS] Imported ${fullTag} into local containerd.`);
 
@@ -521,7 +509,7 @@ export async function importImageToCluster(
           file: 'ssh',
           args: ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ip, 'sudo k3s ctr -n k8s.io images import -'],
         },
-        { env }
+        { env, consumerExemption: 'pipe-ssh-k3s-ctr' }
       );
       log(`[BUILDS] Imported ${fullTag} into node ${ip}.`);
     } catch (e) {

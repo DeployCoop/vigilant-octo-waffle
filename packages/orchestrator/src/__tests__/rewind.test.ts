@@ -569,7 +569,7 @@ describe('rewind command shapes pass the executor validator', () => {
       ['kubectl', ['get', 'deployment', 'nextcloud', '-n', 'nextcloud', '-o', 'json']],
       ['kubectl', ['get', 'all', '-n', 'nextcloud', '-o', 'json']],
     ] as const) {
-      const validation = validateCommand(command, [...args], fixtureRoot);
+      const validation = validateCommand(command, [...args], fixtureRoot, 'internal');
       assert.equal(validation.allowed, true, `${command} ${args.join(' ')}: ${validation.reason}`);
     }
   });

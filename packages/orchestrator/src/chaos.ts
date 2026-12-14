@@ -112,11 +112,15 @@ export async function injectCpuStress(namespace: string, podName: string, durati
     if (!Number.isInteger(durationSec) || durationSec <= 0) {
       throw new Error(`Invalid durationSec: ${durationSec}`);
     }
-    await execFileAsync('kubectl', [
-      'exec', '-n', namespace, podName, '--', '/bin/sh', '-c',
-      '(timeout "$0" sha256sum /dev/urandom || sleep "$0") >/dev/null 2>&1 &',
-      String(durationSec),
-    ]).catch(() => {});
+    await execFileAsync(
+      'kubectl',
+      [
+        'exec', '-n', namespace, podName, '--', '/bin/sh', '-c',
+        '(timeout "$0" sha256sum /dev/urandom || sleep "$0") >/dev/null 2>&1 &',
+        String(durationSec),
+      ],
+      { exemption: 'kubectl-exec-chaos' }
+    ).catch(() => {});
     exp.status = 'completed';
     exp.details = `Injected ${durationSec}s CPU workload into ${podName}. Metrics server and HPA notified.`;
   } catch (err) {

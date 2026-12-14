@@ -25,7 +25,6 @@ spec:
           annotations:
             nginx.ingress.kubernetes.io/rewrite-target: /
             cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-            spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
           host: "${THIS_OPENPROJECT_HOST}.${THIS_DOMAIN}"
           path: /
           pathType: "Prefix"

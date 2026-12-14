@@ -7,7 +7,19 @@
 # ==============================================================================
 set -euo pipefail
 
-export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
+  export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+fi
+
+json_escape() {
+  local v="$1"
+  v=${v//\\/\\\\}
+  v=${v//\"/\\\"}
+  v=${v//$'\n'/\\n}
+  v=${v//$'\r'/\\r}
+  v=${v//$'\t'/\\t}
+  printf '%s' "${v}"
+}
 
 AS_JSON=false
 
@@ -30,7 +42,8 @@ EOF
       exit 0
       ;;
     *)
-      shift
+      echo "Unknown option: $1" >&2
+      exit 1
       ;;
   esac
 done
@@ -51,13 +64,9 @@ if kubectl get --raw /livez >/dev/null 2>&1; then
   API_ALIVE=true
 fi
 END_TIME=$(date +%s%N 2>/dev/null || date +%s)
-LATENCY_MS=0
-if [[ ${API_ALIVE} == "true" ]]; then
-  if [[ ${#START_TIME} -gt 10 ]]; then
-    LATENCY_MS=$(( (END_TIME - START_TIME) / 1000000 ))
-  else
-    LATENCY_MS=10
-  fi
+LATENCY_MS="null"
+if [[ ${API_ALIVE} == "true" && ${#START_TIME} -gt 10 && "${START_TIME}" =~ ^[0-9]+$ && "${END_TIME}" =~ ^[0-9]+$ ]]; then
+  LATENCY_MS=$(( (END_TIME - START_TIME) / 1000000 ))
 fi
 
 if [[ "${API_ALIVE}" == "false" ]]; then
@@ -75,12 +84,17 @@ fi
 TOTAL_NODES=0
 READY_NODES=0
 NOT_READY_NODES=0
-PRESSURE_NODES=0
 declare -a NODE_ISSUES=()
 
-NODE_OUTPUT=$(kubectl get nodes -o json 2>/dev/null || echo '{"items":[]}')
+if ! NODES_OUT=$(kubectl get nodes --no-headers 2>/dev/null); then
+  if [[ "${AS_JSON}" == "true" ]]; then
+    echo '{"score": 0, "status": "UNKNOWN", "issues": ["kubectl get nodes failed; node health unknown"]}'
+  else
+    echo "Error: kubectl get nodes failed; node health unknown." >&2
+  fi
+  exit 1
+fi
 
-# Process node JSON or fall back to custom-columns
 while IFS= read -r line; do
   if [[ -n "${line}" ]]; then
     TOTAL_NODES=$((TOTAL_NODES + 1))
@@ -93,24 +107,39 @@ while IFS= read -r line; do
       NODE_ISSUES+=("Node '${node_name}' is NotReady (${status})")
     fi
   fi
-done < <(kubectl get nodes --no-headers 2>/dev/null || true)
+done <<< "${NODES_OUT}"
 
 # 3. Pod Health in core namespaces
 TOTAL_PODS=0
 FAILED_PODS=0
-CRASHING_PODS=0
+if ! PODS_OUT=$(kubectl get pods -A --no-headers 2>/dev/null); then
+  if [[ "${AS_JSON}" == "true" ]]; then
+    echo '{"score": 0, "status": "UNKNOWN", "issues": ["kubectl get pods failed; pod health unknown"]}'
+  else
+    echo "Error: kubectl get pods failed; pod health unknown." >&2
+  fi
+  exit 1
+fi
 while IFS= read -r line; do
   if [[ -n "${line}" ]]; then
     TOTAL_PODS=$((TOTAL_PODS + 1))
     pod_name=$(echo "${line}" | awk '{print $2}')
-    pod_status=$(echo "${line}" | awk '{print $3}')
-    restarts=$(echo "${line}" | awk '{print $4}')
+    pod_status=$(echo "${line}" | awk '{print $4}')
     if [[ "${pod_status}" =~ "CrashLoop" || "${pod_status}" =~ "Error" || "${pod_status}" =~ "ImagePull" ]]; then
       FAILED_PODS=$((FAILED_PODS + 1))
       NODE_ISSUES+=("Pod '${pod_name}' in failing state: ${pod_status}")
     fi
   fi
-done < <(kubectl get pods -A --no-headers 2>/dev/null || true)
+done <<< "${PODS_OUT}"
+
+if [[ ${TOTAL_NODES} -eq 0 ]]; then
+  if [[ "${AS_JSON}" == "true" ]]; then
+    echo '{"score": 0, "status": "UNKNOWN", "issues": ["no nodes reported; cluster health unknown"]}'
+  else
+    echo "Error: no nodes reported; cluster health unknown." >&2
+  fi
+  exit 1
+fi
 
 # 4. Score Calculation (0 - 100)
 SCORE=100
@@ -120,9 +149,9 @@ fi
 if [[ ${FAILED_PODS} -gt 0 ]]; then
   SCORE=$((SCORE - (FAILED_PODS * 5) ))
 fi
-if [[ ${LATENCY_MS} -gt 500 ]]; then
+if [[ "${LATENCY_MS}" != "null" && ${LATENCY_MS} -gt 500 ]]; then
   SCORE=$((SCORE - 15))
-elif [[ ${LATENCY_MS} -gt 200 ]]; then
+elif [[ "${LATENCY_MS}" != "null" && ${LATENCY_MS} -gt 200 ]]; then
   SCORE=$((SCORE - 5))
 fi
 if [[ ${SCORE} -lt 0 ]]; then
@@ -130,10 +159,10 @@ if [[ ${SCORE} -lt 0 ]]; then
 fi
 
 HEALTH_STATUS="HEALTHY"
-if [[ ${SCORE} -lt 60 ]]; then
-  HEALTH_STATUS="DEGRADED"
-elif [[ ${SCORE} -lt 40 ]]; then
+if [[ ${SCORE} -lt 40 ]]; then
   HEALTH_STATUS="CRITICAL"
+elif [[ ${SCORE} -lt 60 ]]; then
+  HEALTH_STATUS="DEGRADED"
 fi
 
 if [[ "${AS_JSON}" == "true" ]]; then
@@ -155,7 +184,7 @@ if [[ "${AS_JSON}" == "true" ]]; then
   echo "  },"
   echo '  "issues": ['
   for i in "${!NODE_ISSUES[@]}"; do
-    printf '    "%s"' "${NODE_ISSUES[$i]}"
+    printf '    "%s"' "$(json_escape "${NODE_ISSUES[$i]}")"
     if [[ $i -lt $(( ${#NODE_ISSUES[@]} - 1 )) ]]; then
       echo ","
     else
@@ -169,7 +198,7 @@ else
   echo "K3s Production Cluster Health Watchdog"
   echo "============================================================"
   echo "Health Score       : ${SCORE}% [${HEALTH_STATUS}]"
-  echo "API Latency        : ${LATENCY_MS} ms"
+  echo "API Latency        : ${LATENCY_MS} ms (null = unmeasured)"
   echo "Cluster Nodes      : ${READY_NODES}/${TOTAL_NODES} Ready"
   echo "Workload Pods      : ${TOTAL_PODS} Total (${FAILED_PODS} Failing)"
   echo "------------------------------------------------------------"
