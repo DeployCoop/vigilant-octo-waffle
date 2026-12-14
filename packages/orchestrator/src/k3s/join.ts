@@ -496,16 +496,6 @@ export interface K3sBatchProvisionOptions {
  * Batch provisions multiple worker or control-plane nodes across targets
  */
 export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchProvisionOptions): TaskRun {
-  // S1-H1: a target-less batch-join ran the script's default summary
-  // path, which printed the join token into a persisted system task.
-  // Batch provisioning without targets is meaningless — refuse before
-  // spawning anything.
-  const hasTargets =
-    (options.targetsFile && options.targetsFile.trim() !== '') ||
-    (options.targets && options.targets.some((target) => target && target.trim() !== ''));
-  if (!hasTargets) {
-    throw new Error('batch-join requires targets or targetsFile: refusing to run a target-less join');
-  }
   const scriptPath = path.join(projectRoot, 'src', 'k3s_add_node.sh');
   const role = options.role || 'agent';
   const args: string[] = [scriptPath, '--role', role];
@@ -544,6 +534,18 @@ export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchPro
     for (const t of options.targets) {
       if (t && t.trim()) args.push(assertNotFlag(t, 'target'));
     }
+  }
+
+  // S1-H1: a target-less batch-join ran the script's default summary
+  // path, which printed the join token into a persisted system task.
+  // Batch provisioning without targets is meaningless — refuse before
+  // spawning anything. (After the assertNotFlag validation above, so
+  // dash-led option values keep their specific rejection.)
+  const hasTargets =
+    (options.targetsFile && options.targetsFile.trim() !== '') ||
+    (options.targets && options.targets.some((target) => target && target.trim() !== ''));
+  if (!hasTargets) {
+    throw new Error('batch-join requires targets or targetsFile: refusing to run a target-less join');
   }
 
   // Precedence: an explicitly configured SERVER_URL in the process env
