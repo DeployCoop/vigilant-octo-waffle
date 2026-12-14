@@ -264,7 +264,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -964,6 +964,32 @@ check_contains "drill history: lists certificates" "certificateId" "${out}"
 reset_logs
 out=$(p2env -- k3s_dr_drill.sh bogus-action 2>&1); rc=$?
 check_rc "drill: unknown action exits 1" 1 "${rc}"
+
+echo
+echo "== M1: k3s_gpu.sh setup/test fail closed =="
+reset_logs
+out=$(p2env VOW_CONTAINERD_TMPL="${WORK}/gpu/containerd/config.toml.tmpl" -- k3s_gpu.sh setup 2>&1); rc=$?
+check_rc "gpu setup: verified daemonset succeeds" 0 "${rc}"
+check_contains "gpu setup: success banner after verification" \
+  "configured successfully" "${out}"
+reset_logs
+echo "get daemonset" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env VOW_CONTAINERD_TMPL="${WORK}/gpu/containerd/config.toml.tmpl" -- k3s_gpu.sh setup 2>&1); rc=$?
+check_rc "gpu setup: missing daemonset fails" 1 "${rc}"
+check_not_contains "gpu setup: no success banner on failure" \
+  "configured successfully" "${out}"
+reset_logs
+echo "apply -f https://raw.githubusercontent.com/NVIDIA" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env VOW_CONTAINERD_TMPL="${WORK}/gpu/containerd/config.toml.tmpl" -- k3s_gpu.sh setup 2>&1); rc=$?
+check_rc "gpu setup: apply failure propagates" 1 "${rc}"
+reset_logs
+echo "wait --for=condition=complete" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env -- k3s_gpu.sh test 2>&1); rc=$?
+check_rc "gpu test: incomplete job fails" 1 "${rc}"
+check_not_contains "gpu test: no pass banner on failure" "smoke test passed" "${out}"
+reset_logs
+out=$(p2env -- k3s_gpu.sh bogus-action 2>&1); rc=$?
+check_rc "gpu: unknown action exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="

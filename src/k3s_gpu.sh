@@ -8,16 +8,12 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
-
-if [[ -f "${SCRIPT_DIR}/default.env" ]]; then
-  set +u
-  # shellcheck source=/dev/null
-  source "${SCRIPT_DIR}/default.env"
-  set -u
+if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
+  export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
 fi
 
-CONTAINERD_TMPL="/var/lib/rancher/k3s/agent/etc/containerd/config.toml.tmpl"
+# default.env is never sourced: sourcing executes $(...) in values.
+CONTAINERD_TMPL="${VOW_CONTAINERD_TMPL:-/var/lib/rancher/k3s/agent/etc/containerd/config.toml.tmpl}"
 NVIDIA_PLUGIN_VERSION="${NVIDIA_PLUGIN_VERSION:-v0.16.2}"
 JSON_OUTPUT=false
 DRY_RUN=false
@@ -60,10 +56,21 @@ EOF
       exit 0
       ;;
     *)
-      shift
+      echo "Unknown option: $1" >&2
+      exit 1
       ;;
   esac
 done
+
+json_escape() {
+  local v="$1"
+  v=${v//\\/\\\\}
+  v=${v//\"/\\\"}
+  v=${v//$'\n'/\\n}
+  v=${v//$'\r'/\\r}
+  v=${v//$'\t'/\\t}
+  printf '%s' "${v}"
+}
 
 check_root() {
   if [[ $(id -u) -ne 0 ]]; then
@@ -85,7 +92,8 @@ cmd_detect() {
     has_nvidia=true
     gpu_model=$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -n 1 || echo "NVIDIA GPU")
     driver_ver=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n 1 || echo "unknown")
-    vram_mb=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -n 1 || echo 0)
+    vram_mb=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -n 1 | awk '{print int($1)}' || true)
+    [[ "${vram_mb}" =~ ^[0-9]+$ ]] || vram_mb=0
     cuda_ver=$(nvidia-smi 2>/dev/null | grep -i "CUDA Version" | awk '{print $9}' || echo "unknown")
   elif lspci 2>/dev/null | grep -Ei "3d|vga|display" | grep -qi "nvidia"; then
     has_nvidia=true
@@ -101,9 +109,9 @@ cmd_detect() {
 {
   "nvidiaDetected": ${has_nvidia},
   "amdDetected": ${has_amd},
-  "gpuModel": "${gpu_model}",
-  "driverVersion": "${driver_ver}",
-  "cudaVersion": "${cuda_ver}",
+  "gpuModel": "$(json_escape "${gpu_model}")",
+  "driverVersion": "$(json_escape "${driver_ver}")",
+  "cudaVersion": "$(json_escape "${cuda_ver}")",
   "vramMegabytes": ${vram_mb}
 }
 EOF
@@ -134,7 +142,8 @@ cmd_status() {
   if command -v nvidia-smi >/dev/null 2>&1; then
     has_nvidia=true
     gpu_model=$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -n 1 || echo "NVIDIA GPU")
-    vram_mb=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -n 1 || echo 0)
+    vram_mb=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -n 1 | awk '{print int($1)}' || true)
+    [[ "${vram_mb}" =~ ^[0-9]+$ ]] || vram_mb=0
   fi
 
   if command -v nvidia-container-runtime >/dev/null 2>&1 || command -v nvidia-ctk >/dev/null 2>&1; then
@@ -152,7 +161,7 @@ cmd_status() {
     local alloc
     alloc=$(kubectl get nodes -o jsonpath='{.items[*].status.allocatable.nvidia\.com/gpu}' 2>/dev/null || true)
     if [[ -n "${alloc}" ]]; then
-      allocatable_gpus=$(echo "${alloc}" | tr ' ' '+' | bc 2>/dev/null || echo 1)
+      allocatable_gpus=$(printf '%s' "${alloc}" | awk '{sum=0; for(i=1;i<=NF;i++) if($i ~ /^[0-9]+$/) sum+=$i; print sum}')
     fi
   fi
 
@@ -160,7 +169,7 @@ cmd_status() {
     cat << EOF
 {
   "nvidiaGpuPresent": ${has_nvidia},
-  "gpuModel": "${gpu_model}",
+  "gpuModel": "$(json_escape "${gpu_model}")",
   "vramMegabytes": ${vram_mb},
   "containerToolkitInstalled": ${toolkit_installed},
   "containerdConfigured": ${containerd_configured},
@@ -191,7 +200,7 @@ cmd_setup() {
     return 0
   fi
 
-  local containerd_dir="/var/lib/rancher/k3s/agent/etc/containerd"
+  local containerd_dir="$(dirname "${CONTAINERD_TMPL}")"
   ${SUDO} mkdir -p "${containerd_dir}"
 
   if [[ ! -f "${CONTAINERD_TMPL}" ]]; then
@@ -213,17 +222,35 @@ EOF
     echo "Containerd template already exists at ${CONTAINERD_TMPL}."
   fi
 
-  if command -v kubectl >/dev/null 2>&1; then
-    echo "--> Deploying NVIDIA Kubernetes Device Plugin DaemonSet..."
-    kubectl apply -f "https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/${NVIDIA_PLUGIN_VERSION}/deployments/static/gpu-feature-discovery-daemonset.yaml" || true
-    kubectl apply -f "https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/${NVIDIA_PLUGIN_VERSION}/deployments/static/nvidia-device-plugin.yml" || true
-    echo "Device Plugin manifest applied."
+  if ! command -v kubectl >/dev/null 2>&1; then
+    echo "Error: kubectl unavailable; device plugin was NOT deployed." >&2
+    return 1
   fi
+  if [[ ! "${NVIDIA_PLUGIN_VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Error: NVIDIA_PLUGIN_VERSION '${NVIDIA_PLUGIN_VERSION}' is not a pinned release tag." >&2
+    return 1
+  fi
+  echo "--> Deploying NVIDIA Kubernetes Device Plugin DaemonSet..."
+  kubectl apply -f "https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/${NVIDIA_PLUGIN_VERSION}/deployments/static/gpu-feature-discovery-daemonset.yaml"
+  kubectl apply -f "https://raw.githubusercontent.com/NVIDIA/k8s-device-plugin/${NVIDIA_PLUGIN_VERSION}/deployments/static/nvidia-device-plugin.yml"
+  if ! kubectl get daemonset -n kube-system nvidia-device-plugin-daemonset >/dev/null 2>&1; then
+    echo "Error: device plugin DaemonSet not found after apply; setup did NOT succeed." >&2
+    return 1
+  fi
+  echo "Device Plugin DaemonSet verified."
 
   echo "K3s GPU acceleration configured successfully."
 }
 
 cmd_test() {
+  if [[ "${DRY_RUN}" == "true" ]]; then
+    echo "[DRY-RUN] Would submit gpu-smoketest job and wait for completion."
+    return 0
+  fi
+  if ! command -v kubectl >/dev/null 2>&1; then
+    echo "Error: kubectl unavailable; GPU smoke test was NOT run." >&2
+    return 1
+  fi
   echo "--> Running CUDA GPU smoke test in Kubernetes..."
   cat << 'EOF' | kubectl apply -f -
 apiVersion: batch/v1
@@ -244,9 +271,33 @@ spec:
             limits:
               nvidia.com/gpu: 1
 EOF
-  echo "GPU smoke test job submitted. Verifying pod output..."
-  sleep 3
-  kubectl get job gpu-smoketest || true
+  echo "GPU smoke test job submitted. Waiting for completion..."
+  if ! kubectl wait --for=condition=complete job/gpu-smoketest -n default --timeout=180s; then
+    echo "Error: GPU smoke test job did not complete; pod logs follow." >&2
+    kubectl logs job/gpu-smoketest -n default >&2 || true
+    return 1
+  fi
+  kubectl logs job/gpu-smoketest -n default
+  echo "GPU smoke test passed."
+}
+
+cmd_uninstall() {
+  check_root
+  if [[ "${DRY_RUN}" == "true" ]]; then
+    echo "[DRY-RUN] Would delete device plugin DaemonSets and remove ${CONTAINERD_TMPL}."
+    return 0
+  fi
+  if ! command -v kubectl >/dev/null 2>&1; then
+    echo "Error: kubectl unavailable; device plugin was NOT removed." >&2
+    return 1
+  fi
+  kubectl delete daemonset -n kube-system nvidia-device-plugin-daemonset --ignore-not-found
+  kubectl delete daemonset -n kube-system gpu-feature-discovery --ignore-not-found
+  if [[ -f "${CONTAINERD_TMPL}" ]]; then
+    ${SUDO} rm -f "${CONTAINERD_TMPL}"
+    echo "Removed containerd template ${CONTAINERD_TMPL} (restart k3s to regenerate defaults)."
+  fi
+  echo "GPU device plugin removed."
 }
 
 case "${ACTION}" in
@@ -262,7 +313,11 @@ case "${ACTION}" in
   test)
     cmd_test
     ;;
+  uninstall)
+    cmd_uninstall
+    ;;
   *)
-    cmd_status
+    echo "Unknown action: ${ACTION} (expected status|detect|setup|test|uninstall)" >&2
+    exit 1
     ;;
 esac
