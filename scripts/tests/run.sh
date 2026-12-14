@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1229,6 +1229,34 @@ check_rc "storage benchmark: missing RESULT fails" 1 "${rc}"
 reset_logs
 out=$(p2env -- k3s_storage.sh bogus-action 2>&1); rc=$?
 check_rc "storage: unknown action exits 1" 1 "${rc}"
+
+echo
+echo "== M7: k3s_vip.sh input validation =="
+reset_logs
+out=$(p2env -- k3s_vip.sh setup --dry-run --vip '999.1.1.1' --interface eth0 2>&1); rc=$?
+check_rc "vip: octet above 255 rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_vip.sh setup --dry-run --vip '10.0.0.5;evil' --interface eth0 2>&1); rc=$?
+check_rc "vip: hostile VIP rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_vip.sh setup --dry-run --vip 10.0.0.5 --interface 'eth0;id' 2>&1); rc=$?
+check_rc "vip: hostile interface rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_vip.sh setup --dry-run --vip 10.0.0.5 --interface eth0 --mode bogus 2>&1); rc=$?
+check_rc "vip: bogus mode rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_vip.sh setup --dry-run --vip 10.0.0.5 --interface eth0 --version latest 2>&1); rc=$?
+check_rc "vip: unpinned version rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_vip.sh setup --dry-run --vip 10.0.0.5 --interface eth0 2>&1); rc=$?
+check_rc "vip: valid dry-run succeeds" 0 "${rc}"
+check_contains "vip: manifest carries VIP" "10.0.0.5" "${out}"
+reset_logs
+echo "delete daemonset" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env VOW_K3S_MANIFEST_DIR="${WORK}/vip-manifests" -- k3s_vip.sh teardown 2>&1); rc=$?
+check_rc "vip teardown: delete failure propagates" 1 "${rc}"
+check_not_contains "vip teardown: no success banner on failure" \
+  "successfully decommissioned" "${out}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
