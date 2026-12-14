@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getProjectRoot } from '@/lib/project';
-import { ArgoManager } from '@vow/orchestrator';
+import { ArgoManager, loadProjectConfig, redactManifestText } from '@vow/orchestrator';
 import { authorizeRequest } from '@/lib/authz';
 import { apiError, routeError } from '@/lib/route-error';
 
@@ -51,12 +51,15 @@ export async function GET(req: Request) {
       prepared = { templatedYaml: baseYaml };
     }
 
+    // S2-H1: scrub substituted secrets from the templated manifest
+    // (and any literal secrets in the override) for everyone.
+    const config = loadProjectConfig(root);
     return NextResponse.json({
       app,
       hasOverride,
       baseYaml,
-      overrideYaml,
-      templatedYaml: prepared.templatedYaml,
+      overrideYaml: redactManifestText(overrideYaml, config.raw),
+      templatedYaml: redactManifestText(prepared.templatedYaml, config.raw),
     });
   } catch (err) {
     return routeError(err, { route: 'GET /api/argo/diff' });

@@ -255,11 +255,15 @@ export class FluxManager {
 
     const tmpDir = path.join(this.projectRoot, '.vow-cache', 'flux');
     if (!fs.existsSync(tmpDir)) {
-      fs.mkdirSync(tmpDir, { recursive: true });
+      fs.mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
     }
 
     const tmpFile = path.join(tmpDir, `${appName}.yaml`);
-    fs.writeFileSync(tmpFile, templatedYaml, 'utf-8');
+    // Templated manifests carry substituted secrets: private file
+    // mode, enforced with chmod because writeFileSync's mode only
+    // applies when the file is first created (S2-H1).
+    fs.writeFileSync(tmpFile, templatedYaml, { encoding: 'utf-8', mode: 0o600 });
+    fs.chmodSync(tmpFile, 0o600);
 
     return processManager.runCommand(
       'kubectl',
