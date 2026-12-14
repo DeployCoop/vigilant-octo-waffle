@@ -27,6 +27,7 @@ interface DrDrillPayload {
   rtoSeconds?: number;
   slaGrade?: string;
   certificates?: string[];
+  totalDrillsExecuted?: number;
 }
 
 interface GatewayPayload {
@@ -173,21 +174,14 @@ export async function getK3sDrDrillStatus(projectRoot: string): Promise<K3sDrDri
   const scriptPath = path.join(projectRoot, 'src', 'k3s_dr_drill.sh');
   const p = await runSilentJsonQuery<DrDrillPayload | null>('bash', [scriptPath, 'status', '--json'], projectRoot, null);
   if (p) {
+    // H3: no fabricated certificate, grade, RTO, or checksum when the
+    // drill has not actually produced one.
     return {
-      latestDrill: p.latestDrill || {
-        drill_id: `drill_${p.lastDrillDate || 'latest'}`,
-        timestamp: p.lastDrillDate || new Date().toISOString(),
-        snapshot_tested: 'latest',
-        rto_seconds: p.rtoSeconds ?? 3,
-        rpo_hours: 1,
-        data_integrity_sha256: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-        sla_compliance: p.slaGrade ?? 'PASS_GRADE_A',
-        signed_by: 'vow-dr-engine',
-      },
-      totalDrillsExecuted: p.rtoSeconds ? 1 : 0,
+      latestDrill: p.latestDrill || null,
+      totalDrillsExecuted: p.totalDrillsExecuted ?? p.certificates?.length ?? 0,
       lastRtoSeconds: p.rtoSeconds ?? 0,
-      lastSlaCompliance: p.slaGrade ?? 'PASS_GRADE_A',
-      certificates: p.certificates || (p.lastDrillDate ? [`dr_cert_${p.lastDrillDate}.json`] : []),
+      lastSlaCompliance: p.slaGrade ?? 'UNKNOWN',
+      certificates: p.certificates || [],
     };
   }
   return {

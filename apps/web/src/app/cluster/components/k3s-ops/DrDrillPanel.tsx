@@ -26,19 +26,19 @@ export default function DrDrillPanel({ state }: { state: ClusterPageState }) {
                       <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg">
                         <span className="text-slate-500 block text-[10px] uppercase font-bold">Latest Drill SLA</span>
                         <span className="text-emerald-400 font-semibold font-mono">
-                          {k3sDrDrill?.lastSlaCompliance || 'PASS_GRADE_A'}
+                          {k3sDrDrill?.lastSlaCompliance || 'UNTESTED'}
                         </span>
                       </div>
                       <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg">
                         <span className="text-slate-500 block text-[10px] uppercase font-bold">Recovery Time (RTO)</span>
                         <span className="text-white font-mono font-semibold">
-                          {k3sDrDrill?.lastRtoSeconds ? `${k3sDrDrill.lastRtoSeconds}s` : '3s'} (SLA: &lt;120s)
+                          {k3sDrDrill?.lastRtoSeconds ? `${k3sDrDrill.lastRtoSeconds}s` : 'not measured'} (SLA: &lt;120s)
                         </span>
                       </div>
                       <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg">
                         <span className="text-slate-500 block text-[10px] uppercase font-bold">Drill Test Snapshot</span>
                         <span className="text-slate-300 font-mono truncate block">
-                          {k3sDrDrill?.latestDrill?.snapshot_tested || 'latest_snapshot.tar.gz'}
+                          {k3sDrDrill?.latestDrill?.snapshot_tested || 'none tested'}
                         </span>
                       </div>
                       <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg">

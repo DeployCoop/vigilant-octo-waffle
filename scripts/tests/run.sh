@@ -264,7 +264,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -922,6 +922,48 @@ check_rc "finops apply: hostile deployment name rejected" 1 "${rc}"
 reset_logs
 out=$(p2env -- k3s_finops.sh bogus-action 2>&1); rc=$?
 check_rc "finops: unknown action exits 1" 1 "${rc}"
+
+echo
+echo "== H3: k3s_dr_drill.sh never certifies without real checks =="
+mkdir -p "${WORK}/drill-snaps" "${WORK}/drill-logs"
+reset_logs
+out=$(p2env VOW_K3S_SNAPSHOT_DIR="${WORK}/drill-snaps" VOW_DRILL_LOG_DIR="${WORK}/drill-logs" \
+  -- k3s_dr_drill.sh run --json 2>&1); rc=$?
+check_rc "drill: no snapshot exits nonzero" 1 "${rc}"
+check_contains "drill: no snapshot grades FAIL" '"slaGrade": "FAIL"' "${out}"
+check_not_contains "drill: no PASS_GRADE_A without snapshot" "PASS_GRADE_A" "${out}"
+check_not_contains "drill: no synthetic snapshot created" \
+  "synthetic" "$(ls "${WORK}/drill-snaps")"
+reset_logs
+printf 'real-etcd-snapshot-bytes' > "${WORK}/drill-snaps/snap-1.db"
+out=$(p2env VOW_K3S_SNAPSHOT_DIR="${WORK}/drill-snaps" VOW_DRILL_LOG_DIR="${WORK}/drill-logs" \
+  -- k3s_dr_drill.sh run --json 2>&1); rc=$?
+check_rc "drill: real snapshot integrity run succeeds" 0 "${rc}"
+check_contains "drill: integrity-only grade without etcdutl" \
+  '"slaGrade": "PASS_INTEGRITY_ONLY"' "${out}"
+check_contains "drill: rto null without real restore" '"rtoSeconds": null' "${out}"
+check_not_contains "drill: no fabricated latency" "7.4" "${out}"
+reset_logs
+cert_count_before=$(ls "${WORK}/drill-logs"/dr_cert_*.json | wc -l)
+out=$(p2env VOW_K3S_SNAPSHOT_DIR="${WORK}/drill-snaps" VOW_DRILL_LOG_DIR="${WORK}/drill-logs" \
+  -- k3s_dr_drill.sh run --dry-run --json 2>&1); rc=$?
+check_rc "drill: dry-run succeeds on real snapshot" 0 "${rc}"
+check_contains "drill: dry-run grade does not certify" "DRY_RUN_INTEGRITY_ONLY" "${out}"
+cert_count_after=$(ls "${WORK}/drill-logs"/dr_cert_*.json | wc -l)
+check "drill: dry-run writes no certificate" "${cert_count_before}" "${cert_count_after}"
+reset_logs
+out=$(p2env VOW_K3S_SNAPSHOT_DIR="${WORK}/drill-snaps" VOW_DRILL_LOG_DIR="${WORK}/drill-logs" \
+  -- k3s_dr_drill.sh status --json 2>&1); rc=$?
+check_rc "drill status: succeeds" 0 "${rc}"
+check_contains "drill status: reports real grade" "PASS_INTEGRITY_ONLY" "${out}"
+reset_logs
+out=$(p2env VOW_K3S_SNAPSHOT_DIR="${WORK}/drill-snaps" VOW_DRILL_LOG_DIR="${WORK}/drill-logs" \
+  -- k3s_dr_drill.sh history --json 2>&1); rc=$?
+check_rc "drill history: succeeds" 0 "${rc}"
+check_contains "drill history: lists certificates" "certificateId" "${out}"
+reset_logs
+out=$(p2env -- k3s_dr_drill.sh bogus-action 2>&1); rc=$?
+check_rc "drill: unknown action exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
