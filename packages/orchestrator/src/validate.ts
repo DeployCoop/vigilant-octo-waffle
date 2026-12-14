@@ -64,6 +64,41 @@ export const ALLOWED_EXECUTABLES = new Set([
 ]);
 
 /**
+ * The only command names a spawn site may execute, as a constant
+ * table: the value handed to spawn() is drawn from this table by
+ * lookup on the validator's normalized command, never the caller's
+ * string itself. Covers ALLOWED_EXECUTABLES plus the two internal
+ * shapes validateCommand normalizes to ('bash' for authorized
+ * project scripts, 'sudo' for the named pipe exemption). A
+ * normalized command missing from the table fails closed at the
+ * spawn site instead of falling back to the raw caller input.
+ */
+const SPAWNABLE_COMMANDS: Readonly<Record<string, string>> = {
+  kubectl: 'kubectl',
+  helm: 'helm',
+  kind: 'kind',
+  k3d: 'k3d',
+  k3s: 'k3s',
+  argocd: 'argocd',
+  flux: 'flux',
+  velero: 'velero',
+  docker: 'docker',
+  mkcert: 'mkcert',
+  echo: 'echo',
+  ssh: 'ssh',
+  scp: 'scp',
+  git: 'git',
+  hubble: 'hubble',
+  bash: 'bash',
+  sudo: 'sudo',
+};
+
+/** Constant-table lookup for a validator-normalized command name. */
+export function spawnableCommand(normalized: string | undefined): string | undefined {
+  return normalized === undefined ? undefined : SPAWNABLE_COMMANDS[normalized];
+}
+
+/**
  * Flag-aware subcommand extraction. A value-taking flag's separate
  * value is also a non-dash token — `kubectl -n foo exec …` must not
  * read `foo` as the subcommand and miss the `exec` ban. Walk the
@@ -637,21 +672,25 @@ export function validateCommand(
         reason: 'Project scripts are forbidden through the generic executor (read-only diagnostics only)',
       };
     }
-    const upPath = path.resolve(cwd, 'up');
-    if (!fs.existsSync(upPath)) {
+    // Existence and confinement in one realpath pass (S1-L2): a
+    // missing script (or root) fails realpath and is rejected; a
+    // symlinked 'up' resolving anywhere but <root>/up is rejected.
+    // The normalized script identity is the constant relative path
+    // 'up', spawned with cwd as the working directory — the absolute
+    // path built from the cwd parameter never reaches the spawn
+    // (CodeQL js/path-injection / shell-command-constructed #289/#310).
+    let realCwd: string;
+    let realUp: string;
+    try {
+      realCwd = fs.realpathSync(path.resolve(cwd));
+      realUp = fs.realpathSync(path.join(realCwd, 'up'));
+    } catch {
       return { allowed: false, reason: 'Script "./up" does not exist in project root' };
     }
-    // Same realpath confinement as the bash branch (S1-L2).
-    try {
-      const realCwd = fs.realpathSync(path.resolve(cwd));
-      const realUp = fs.realpathSync(upPath);
-      if (realUp !== path.join(realCwd, 'up')) {
-        return { allowed: false, reason: 'Script "./up" resolves outside the repository root (symlink escape)' };
-      }
-    } catch {
-      // Fall through to the lexical verdict.
+    if (realUp !== path.join(realCwd, 'up')) {
+      return { allowed: false, reason: 'Script "./up" resolves outside the repository root (symlink escape)' };
     }
-    return { allowed: true, normalizedCommand: 'bash', normalizedArgs: [upPath, ...rawArgs] };
+    return { allowed: true, normalizedCommand: 'bash', normalizedArgs: ['up', ...rawArgs] };
   }
 
   if (trimmedCmd === 'bash' || trimmedCmd === '/bin/bash' || trimmedCmd === '/usr/bin/bash') {
@@ -676,35 +715,47 @@ export function validateCommand(
       return { allowed: false, reason: 'Script path must remain within the repository root' };
     }
     const rel = path.relative(resolvedCwd, resolvedTarget);
+    // Authorized script identity, as a shape: 'up', or a src/**/*.sh
+    // path whose every segment starts alphanumeric/underscore (so no
+    // '..', '.' or dotfile segment can ride along). This is the
+    // string that reaches the spawn, relative to cwd.
     const isUpScript = rel === 'up';
-    const isSrcScript = rel.startsWith('src' + path.sep) && rel.endsWith('.sh');
+    const isSrcScript =
+      /^src(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*)+\.sh$/.test(rel.split(path.sep).join('/'));
     if (!isUpScript && !isSrcScript) {
       return {
         allowed: false,
         reason: `Target script "${rel}" is not an authorized project script (allowed: up, src/*.sh)`,
       };
     }
+    // Existence and symlink confinement in one realpath pass: a
+    // missing script fails realpath and is rejected (previously an
+    // existsSync gate after a fall-through catch; a script that
+    // exists but cannot be realpath'd now also fails closed).
+    let realCwd: string;
+    let realTarget: string;
     try {
-      const realCwd = fs.realpathSync(resolvedCwd);
-      const realTarget = fs.realpathSync(resolvedTarget);
-      const underRoot = realTarget === realCwd || realTarget.startsWith(realCwd + path.sep);
-      const underSrc = realTarget.startsWith(path.join(realCwd, 'src') + path.sep);
-      if (!underRoot || (isSrcScript && !underSrc)) {
-        return {
-          allowed: false,
-          reason: `Target script "${rel}" resolves outside the repository root (symlink escape)`,
-        };
-      }
+      realCwd = fs.realpathSync(resolvedCwd);
+      realTarget = fs.realpathSync(resolvedTarget);
     } catch {
-      // Fall through to the lexical verdict + existsSync gate below.
-    }
-    if (!fs.existsSync(resolvedTarget)) {
       return { allowed: false, reason: `Target script "${rel}" does not exist on disk` };
     }
+    const underRoot = realTarget === realCwd || realTarget.startsWith(realCwd + path.sep);
+    const underSrc = realTarget.startsWith(path.join(realCwd, 'src') + path.sep);
+    if (!underRoot || (isSrcScript && !underSrc)) {
+      return {
+        allowed: false,
+        reason: `Target script "${rel}" resolves outside the repository root (symlink escape)`,
+      };
+    }
+    // Normalized script identity is the confined relative path,
+    // spawned with cwd as the working directory — never the
+    // absolute path concatenated from the cwd parameter (CodeQL
+    // js/path-injection / shell-command-constructed #290/#311/#312).
     return {
       allowed: true,
       normalizedCommand: 'bash',
-      normalizedArgs: [resolvedTarget, ...rawArgs.slice(1)],
+      normalizedArgs: [rel, ...rawArgs.slice(1)],
     };
   }
 
