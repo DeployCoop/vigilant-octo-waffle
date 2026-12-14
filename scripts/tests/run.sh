@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1366,6 +1366,30 @@ check_not_contains "health: unknown never scores 100" '"score": 100' "${out}"
 reset_logs
 out=$(p2env -- k3s_health.sh --bogus-opt 2>&1); rc=$?
 check_rc "health: unknown option exits 1" 1 "${rc}"
+
+echo
+echo "== M13: harbor admin password from env/secret, never hardcoded =="
+reset_logs
+out=$(cd "${P2}" && /usr/bin/env -i PATH="/usr/bin:/bin" python3 src/harbor_pass.py 2>&1); rc=$?
+check_rc "harbor_pass: no env password fails" 1 "${rc}"
+reset_logs
+out=$(cd "${P2}" && /usr/bin/env -i PATH="/usr/bin:/bin" \
+  HARBOR_ADMIN_PASSWORD='canary-pw-123' python3 src/harbor_pass.py 2>&1); rc=$?
+check_rc "harbor_pass: env password succeeds" 0 "${rc}"
+check_contains "harbor_pass: emits SQL update" "update harbor_user set" "${out}"
+check_not_contains "harbor_pass: password not in SQL" "canary-pw-123" "${out}"
+reset_logs
+out=$(p2env THIS_NAMESPACE=prod THIS_NAME=myapp HARBOR_SECRET_KEY=password \
+  -- set_harbor_admin_pass.sh 2>&1); rc=$?
+check_rc "harbor shell: secret-sourced password succeeds" 0 "${rc}"
+check_contains "harbor shell: SQL reaches psql via stdin" \
+  "update harbor_user set" "$(cat "${WORK}/kubectl.stdin.log")"
+check_not_contains "harbor shell: password never in kubectl argv" \
+  "s3cr3t-pw" "$(cat "${WORK}/kubectl.log")"
+reset_logs
+out=$(p2env THIS_NAMESPACE=prod THIS_NAME=myapp HARBOR_SECRET_KEY=missing-key \
+  -- set_harbor_admin_pass.sh 2>&1); rc=$?
+check_rc "harbor shell: missing secret key fails" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
