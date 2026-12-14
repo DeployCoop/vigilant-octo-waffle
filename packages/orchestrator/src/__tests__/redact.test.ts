@@ -66,7 +66,14 @@ describe('redact.ts — one redaction for all surfaces (S1-H1/S1-H5)', () => {
     const yaml = `values: |\n  adminPassword: ${CANARY}\n  host: example.com\n`;
     const scrubbed = redactManifestText(yaml, { THIS_APP_PASSWORD: CANARY, THIS_HOST: 'example.com' });
     assert.ok(!scrubbed.includes(CANARY));
-    assert.ok(scrubbed.includes('example.com'));
+    // Exact host-token match, not substring: includes('example.com')
+    // would also match 'example.com.evil.test' (CodeQL
+    // js/incomplete-url-substring-sanitization; same fix as #173).
+    assert.ok(
+      scrubbed
+        .split(/[^A-Za-z0-9.-]+/)
+        .some((tok) => tok === 'example.com' || tok.endsWith('.example.com'))
+    );
   });
 });
 
