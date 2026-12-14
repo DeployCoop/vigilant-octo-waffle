@@ -53,7 +53,6 @@ spec:
                 - ${THIS_NC_HOST}.${THIS_DOMAIN}
           hosts: [ ${THIS_NC_HOST}.${THIS_DOMAIN} ]
           annotations:
-            spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
             nginx.ingress.kubernetes.io/ssl-passthrough: "true"
             nginx.ingress.kubernetes.io/rewrite-target: /
             cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
@@ -383,24 +382,6 @@ spec:
             hostKey: nc-db-hostname
             databaseKey: nc-db-name
         
-          global:
-            defaultStorageClass:  "${THIS_STORAGECLASS}"
-        
-          auth:
-            database: nextcloud
-            username: nextcloud
-            password: changeme
-            existingSecret: ""
-        
-          architecture: standalone
-        
-          primary:
-            persistence:
-              enabled: false
-              existingClaim: ""
-              storageClass:  "${THIS_STORAGECLASS}"
-              accessMode: ReadWriteOnce
-              size: 8Gi
         postgresql:
           enabled: false
           global:
@@ -453,7 +434,6 @@ spec:
             enabled: true
             className: "${THIS_CLUSTER_INGRESS}"
             annotations:
-              spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
               nginx.ingress.kubernetes.io/ssl-passthrough: "true"
               nginx.ingress.kubernetes.io/rewrite-target: /
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}

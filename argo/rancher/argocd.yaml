@@ -96,7 +96,6 @@ spec:
           extraAnnotations:
             nginx.ingress.kubernetes.io/rewrite-target: /
             cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-            spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
             kubernetes.io/ingress.class: ${THIS_CLUSTER_INGRESS}
             kubernetes.io/tls-acme: "true"
           ingressClassName: ${THIS_CLUSTER_INGRESS}

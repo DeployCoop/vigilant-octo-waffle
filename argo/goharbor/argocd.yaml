@@ -37,7 +37,6 @@ spec:
             className: ${THIS_CLUSTER_INGRESS}
             annotations:
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-              spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
         externalURL: https://${THIS_HARBOR_HOST}.${THIS_DOMAIN}
         persistence:
           persistentVolumeClaim:

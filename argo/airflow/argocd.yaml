@@ -36,7 +36,6 @@ spec:
             annotations:
               nginx.ingress.kubernetes.io/rewrite-target: /
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-              spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
             pathType: Prefix
             hosts:
             - name: ${THIS_AIRFLOW_API_HOST}.${THIS_DOMAIN}
@@ -49,7 +48,6 @@ spec:
             annotations:
               nginx.ingress.kubernetes.io/rewrite-target: /
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-              spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
             hosts:
             - name: ${THIS_AIRFLOW_WEB_HOST}.${THIS_DOMAIN}
               tls:
@@ -61,7 +59,6 @@ spec:
             annotations:
               nginx.ingress.kubernetes.io/rewrite-target: /
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-              spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
             hosts:
             - name: ${THIS_AIRFLOW_FLOWER_HOST}.${THIS_DOMAIN}
               tls:

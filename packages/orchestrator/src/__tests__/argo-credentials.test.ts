@@ -23,11 +23,6 @@ const ALLOWLIST: Array<{ file: string; key: string; reason: string }> = [
     key: 'adminPassword',
     reason: 'frozen chart-default value in the untrimmed values copy; removed by the SeaweedFS trim',
   },
-  {
-    file: 'argo/nextcloud/argocd.yaml',
-    key: 'password',
-    reason: 'dead bitnami-shaped externalDatabase block (render-verified absent); removed with the dead keys',
-  },
 ];
 
 function* yamlFiles(dir: string): Generator<string> {

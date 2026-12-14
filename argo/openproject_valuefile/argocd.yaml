@@ -21,17 +21,13 @@ spec:
         # Inlined from the deleted values.yaml (Wave 6): this app is the
         # external-PostgreSQL variant of openproject (same Application
         # name as argo/openproject — the two are alternatives, install
-        # one or the other). The duplicate ingressClassName below is
-        # pre-existing: yq tolerates duplicate keys last-wins, so the
-        # effective value is empty, not ${THIS_CLUSTER_INGRESS}.
+        # one or the other).
         ingress:
           enabled: true
           ingressClassName: "${THIS_CLUSTER_INGRESS}"
-          ingressClassName: 
           annotations:
             nginx.ingress.kubernetes.io/rewrite-target: /
             cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-            spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
           host: "${THIS_OPENPROJECT_HOST}.${THIS_DOMAIN}"
           path: /
           pathType: "Prefix"
