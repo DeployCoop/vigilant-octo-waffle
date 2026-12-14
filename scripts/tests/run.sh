@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1257,6 +1257,40 @@ out=$(p2env VOW_K3S_MANIFEST_DIR="${WORK}/vip-manifests" -- k3s_vip.sh teardown 
 check_rc "vip teardown: delete failure propagates" 1 "${rc}"
 check_not_contains "vip teardown: no success banner on failure" \
   "successfully decommissioned" "${out}"
+
+echo
+echo "== M7: k3s_gateway.sh validation + create-canary alias =="
+reset_logs
+out=$(p2env -- k3s_gateway.sh create-canary --name my-app --stable-svc app-v1 \
+  --stable-weight 90 --canary-svc app-v2 --canary-weight 10 --dry-run 2>&1); rc=$?
+check_rc "gateway: ops create-canary interface works" 0 "${rc}"
+check_contains "gateway: canary weight in manifest" "weight: 10" "${out}"
+reset_logs
+out=$(p2env -- k3s_gateway.sh canary --route my-app --stable-svc app-v1 \
+  --canary-svc app-v2 --canary-weight 150 --dry-run 2>&1); rc=$?
+check_rc "gateway: weight above 100 rejected not clamped" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_gateway.sh canary --route 'bad;route' --stable-svc app-v1 \
+  --canary-svc app-v2 --dry-run 2>&1); rc=$?
+check_rc "gateway: hostile route rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_gateway.sh canary --route my-app --stable-svc app-v1 \
+  --canary-svc app-v2 --port 99999 --dry-run 2>&1); rc=$?
+check_rc "gateway: port out of range rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_gateway.sh canary --route my-app --stable-svc app-v1 \
+  --stable-weight 80 --canary-svc app-v2 --canary-weight 10 --dry-run 2>&1); rc=$?
+check_rc "gateway: weights not summing to 100 rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_gateway.sh deploy-gateway --gateway-name my-gw --namespace prod --dry-run 2>&1); rc=$?
+check_rc "gateway: deploy-gateway options honored" 0 "${rc}"
+check_contains "gateway: gateway name in manifest" "name: my-gw" "${out}"
+reset_logs
+out=$(p2env -- k3s_gateway.sh bogus-action 2>&1); rc=$?
+check_rc "gateway: unknown action exits 1" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_gateway.sh status --bogus-opt 2>&1); rc=$?
+check_rc "gateway: unknown option exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
