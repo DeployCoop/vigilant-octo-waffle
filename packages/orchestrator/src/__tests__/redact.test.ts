@@ -1,0 +1,85 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  redactSensitiveArgs,
+  redactText,
+  redactSecretValues,
+  redactManifestText,
+  scrubUrlCredentials,
+} from '../redact.js';
+import { provisionK3sBatchNodes } from '../k3s/join.js';
+
+const CANARY = 'canary-secret-value-12345';
+
+describe('redact.ts — one redaction for all surfaces (S1-H1/S1-H5)', () => {
+  it('redacts --token in space and = forms', () => {
+    assert.deepEqual(redactSensitiveArgs(['--token', CANARY, 'get']), [
+      '--token',
+      '[redacted]',
+      'get',
+    ]);
+    assert.deepEqual(redactSensitiveArgs([`--token=${CANARY}`]), ['--token=[redacted]']);
+  });
+
+  it('redacts helm --set password= including comma-joined pairs', () => {
+    assert.deepEqual(redactSensitiveArgs(['--set', `password=${CANARY}`]), [
+      '--set',
+      'password=[redacted]',
+    ]);
+    assert.deepEqual(
+      redactSensitiveArgs(['--set', `replicas=2,db.password=${CANARY},debug=true`]),
+      ['--set', 'replicas=2,db.password=[redacted],debug=true']
+    );
+    assert.deepEqual(redactSensitiveArgs([`--set-string=api.token=${CANARY}`]), [
+      '--set-string=api.token=[redacted]',
+    ]);
+  });
+
+  it('scrubs URL userinfo in args and text', () => {
+    const url = `https://user:${CANARY}@github.com/org/repo.git`;
+    assert.equal(scrubUrlCredentials(url), 'https://user:[redacted]@github.com/org/repo.git');
+    assert.ok(!redactSensitiveArgs(['clone', url]).join(' ').includes(CANARY));
+    assert.ok(!redactText(`cloning ${url}`).includes(CANARY));
+  });
+
+  it('scrubs captured output: join summary, env assignment, --set', () => {
+    const out = [
+      `Join Token  : ${CANARY}`,
+      `curl -sfL https://get.k3s.io | K3S_TOKEN=${CANARY} sh -s - agent`,
+      `helm upgrade --set password=${CANARY} rel chart`,
+      `kubectl get pods --token ${CANARY}`,
+    ].join('\n');
+    const scrubbed = redactText(out);
+    assert.ok(!scrubbed.includes(CANARY), scrubbed);
+    assert.ok(scrubbed.includes('[redacted]'));
+  });
+
+  it('value-based manifest scrubbing removes known secrets and their base64', () => {
+    const yaml = `password: ${CANARY}\nencoded: ${Buffer.from(CANARY).toString('base64')}\nother: keep-me\n`;
+    const scrubbed = redactSecretValues(yaml, [CANARY]);
+    assert.ok(!scrubbed.includes(CANARY));
+    assert.ok(!scrubbed.includes(Buffer.from(CANARY).toString('base64')));
+    assert.ok(scrubbed.includes('keep-me'));
+  });
+
+  it('redactManifestText scrubs config secrets inside YAML strings', () => {
+    const yaml = `values: |\n  adminPassword: ${CANARY}\n  host: example.com\n`;
+    const scrubbed = redactManifestText(yaml, { THIS_APP_PASSWORD: CANARY, THIS_HOST: 'example.com' });
+    assert.ok(!scrubbed.includes(CANARY));
+    assert.ok(scrubbed.includes('example.com'));
+  });
+});
+
+describe('batch-join target-less rejection (S1-H1)', () => {
+  it('throws before spawning when neither targets nor targetsFile is given', () => {
+    assert.throws(() => provisionK3sBatchNodes('/tmp', {}), /requires targets or targetsFile/);
+    assert.throws(
+      () => provisionK3sBatchNodes('/tmp', { targets: [] }),
+      /requires targets or targetsFile/
+    );
+    assert.throws(
+      () => provisionK3sBatchNodes('/tmp', { targetsFile: '  ' }),
+      /requires targets or targetsFile/
+    );
+  });
+});

@@ -153,6 +153,8 @@ export interface K3sJoinInfo {
 }
 
 export interface K3sSshProvisionOptions {
+  /** Launching principal for task scoping (S1-H1); null = system task. */
+  principalId?: string | null;
   targetHost: string; // e.g. "ubuntu@192.168.1.50"
   role?: K3sNodeRole;
   port?: number;
@@ -469,10 +471,13 @@ export function provisionK3sNodeViaSsh(projectRoot: string, options: K3sSshProvi
 
   return processManager.runCommand('bash', args, {
     cwd: projectRoot,
+    principalId: options.principalId ?? null,
   });
 }
 
 export interface K3sBatchProvisionOptions {
+  /** Launching principal for task scoping (S1-H1); null = system task. */
+  principalId?: string | null;
   targetsFile?: string;
   targets?: string[];
   role?: K3sNodeRole;
@@ -491,6 +496,16 @@ export interface K3sBatchProvisionOptions {
  * Batch provisions multiple worker or control-plane nodes across targets
  */
 export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchProvisionOptions): TaskRun {
+  // S1-H1: a target-less batch-join ran the script's default summary
+  // path, which printed the join token into a persisted system task.
+  // Batch provisioning without targets is meaningless — refuse before
+  // spawning anything.
+  const hasTargets =
+    (options.targetsFile && options.targetsFile.trim() !== '') ||
+    (options.targets && options.targets.some((target) => target && target.trim() !== ''));
+  if (!hasTargets) {
+    throw new Error('batch-join requires targets or targetsFile: refusing to run a target-less join');
+  }
   const scriptPath = path.join(projectRoot, 'src', 'k3s_add_node.sh');
   const role = options.role || 'agent';
   const args: string[] = [scriptPath, '--role', role];
@@ -548,8 +563,9 @@ export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchPro
     }
   }
 
-  return processManager.runCommand('bash', args, { 
+  return processManager.runCommand('bash', args, {
     cwd: projectRoot,
+    principalId: options.principalId ?? null,
     env: { ...process.env, ...(serverUrlEnv ? { SERVER_URL: serverUrlEnv } : {}) }
   });
 }

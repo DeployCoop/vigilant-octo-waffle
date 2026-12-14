@@ -10,6 +10,7 @@ import {
   type TaskRecord,
 } from './taskStore.js';
 import { findProjectRoot } from './config.js';
+import { redactText } from './redact.js';
 
 export const ALLOWED_EXECUTABLES = new Set([
   'kubectl',
@@ -952,10 +953,13 @@ export class ProcessManager {
   }
 
   private appendLog(task: TaskRun, type: 'stdout' | 'stderr' | 'system', message: string): void {
+    // Captured output is scrubbed at capture time (S1-H1), not only at
+    // persistence: the in-memory log is what /api/tasks/stream serves,
+    // and a script printing a join token must not reach any viewer.
     const entry: TaskLogEntry = {
       timestamp: new Date().toISOString(),
       type,
-      message,
+      message: type === 'system' ? message : redactText(message),
     };
 
     task.logs.push(entry);

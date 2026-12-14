@@ -61,7 +61,7 @@ import {
   executeCopilotTool,
 } from '@vow/orchestrator';
 import { getProjectRoot } from '@/lib/project';
-import { authorizeRequest } from '@/lib/authz';
+import { authorizeRequest, resolveAuthzContext } from '@/lib/authz';
 import { apiError, routeError } from '@/lib/route-error';
 
 export const dynamic = 'force-dynamic';
@@ -328,7 +328,9 @@ export async function POST(req: Request) {
       if (!body.targetHost) {
         return apiError(400, 'Target host (user@ip) is required for SSH provisioning');
       }
+      const { principal } = await resolveAuthzContext(req);
       const task = provisionK3sNodeViaSsh(root, {
+        principalId: principal?.id ?? null,
         targetHost: body.targetHost,
         role: body.role || 'agent',
         port: body.port ? Number(body.port) : 22,
@@ -352,7 +354,18 @@ export async function POST(req: Request) {
     }
 
     if (action === 'batch-join') {
+      // S1-H1: target-less batch-join printed the join token into a
+      // persisted system task readable by any tasks:read viewer.
+      const hasTargets =
+        (typeof body.targetsFile === 'string' && body.targetsFile.trim() !== '') ||
+        (Array.isArray(body.targets) &&
+          body.targets.some((target: unknown) => typeof target === 'string' && target.trim() !== ''));
+      if (!hasTargets) {
+        return apiError(400, 'batch-join requires targets or targetsFile');
+      }
+      const { principal } = await resolveAuthzContext(req);
       const task = provisionK3sBatchNodes(root, {
+        principalId: principal?.id ?? null,
         targetsFile: body.targetsFile,
         targets: body.targets,
         role: body.role || 'agent',
