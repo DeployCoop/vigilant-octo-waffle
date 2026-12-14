@@ -261,7 +261,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -750,6 +750,26 @@ else
   FAIL=$((FAIL + 1)); echo "FAIL - registries: --targets touched local node"
 fi
 : > "${WORK}/stubs/ssh.out"
+
+echo
+echo "== D12: k3s_backup_sync.sh traversal + no-backend fail-closed =="
+reset_logs
+out=$(p2env "VOW_K3S_SNAPSHOT_DIR=${WORK}/snapshots" -- \
+  k3s_backup_sync.sh pull ../../etc/passwd --bucket b 2>&1); rc=$?
+check_rc "backup pull: path traversal name rejected" 1 "${rc}"
+check_contains "backup pull: traversal rejection is explained" \
+  "expected a bare filename" "${out}"
+out=$(p2env "VOW_K3S_SNAPSHOT_DIR=${WORK}/snapshots" -- \
+  k3s_backup_sync.sh restore ../good-snap --bucket b 2>&1); rc=$?
+check_rc "backup restore: path traversal name rejected" 1 "${rc}"
+out=$(p2env "VOW_K3S_SNAPSHOT_DIR=${WORK}/snapshots" -- \
+  k3s_backup_sync.sh push good-snap --bucket b 2>&1); rc=$?
+check_rc "backup push: no storage CLI fails instead of simulating" 1 "${rc}"
+check_not_contains "backup push: no fake success banner" "pushed successfully" "${out}"
+out=$(p2env "VOW_K3S_SNAPSHOT_DIR=${WORK}/snapshots" -- \
+  k3s_backup_sync.sh list --bucket b --json 2>&1); rc=$?
+check_rc "backup list: no storage CLI fails" 1 "${rc}"
+check_contains "backup list: failure is reported in JSON" '"success": false' "${out}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="

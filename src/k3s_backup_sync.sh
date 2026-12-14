@@ -8,7 +8,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
+  export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+fi
 
 if [[ -f "${SCRIPT_DIR}/default.env" ]]; then
   set +u
@@ -17,7 +19,7 @@ if [[ -f "${SCRIPT_DIR}/default.env" ]]; then
   set -u
 fi
 
-LOCAL_SNAPSHOT_DIR="/var/lib/rancher/k3s/server/db/snapshots"
+LOCAL_SNAPSHOT_DIR="${VOW_K3S_SNAPSHOT_DIR:-/var/lib/rancher/k3s/server/db/snapshots}"
 REMOTE_ENDPOINT="${BACKUP_S3_ENDPOINT:-}"
 REMOTE_BUCKET="${BACKUP_S3_BUCKET:-}"
 REMOTE_PREFIX="${BACKUP_S3_PREFIX:-etcd-snapshots/}"
@@ -64,6 +66,22 @@ check_root() {
     SUDO="sudo"
   else
     SUDO=""
+  fi
+}
+
+# D12: a snapshot name is a bare filename, never a path. Anything
+# with a directory component (../, absolute paths) is rejected so a
+# pulled name cannot write outside the snapshots directory, and the
+# same name cannot smuggle a path into etcd restore.
+validate_snapshot_name() {
+  local name="$1"
+  if [[ -z "${name}" || "${name}" == */* || "${name}" == "." || "${name}" == ".." ]]; then
+    echo "Error: invalid snapshot name '${name}': expected a bare filename, not a path." >&2
+    return 1
+  fi
+  if [[ ! "${name}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    echo "Error: invalid snapshot name '${name}': allowed characters are [A-Za-z0-9._-]." >&2
+    return 1
   fi
 }
 
@@ -147,6 +165,7 @@ cmd_push() {
     src_file="${target_snap}"
     target_snap="$(basename "${target_snap}")"
   fi
+  validate_snapshot_name "${target_snap}" || exit 1
 
   if [[ ! -f "${src_file}" ]]; then
     echo "Error: Source snapshot ${src_file} not found." >&2
@@ -192,8 +211,16 @@ cmd_push() {
       s3cmd put "${upload_file}" "s3://${bucket}/${prefix}${final_dest_name}"
       ;;
     mock)
-      echo "Notice: Cloud CLI (aws/gcloud/rclone/s3cmd) not found in PATH."
-      echo "Configuring staged simulation: ${upload_file} -> s3://${bucket:-backup-vault}/${prefix}${final_dest_name}"
+      # Fail closed: with no object-storage CLI nothing was pushed,
+      # so this must not report success.
+      echo "Error: no cloud CLI (aws/gcloud/rclone/s3cmd) found in PATH; snapshot was NOT pushed." >&2
+      if [[ "${cleanup_tmp}" == "true" ]]; then
+        rm -f "${upload_file}"
+      fi
+      if [[ "${JSON_OUTPUT}" == "true" ]]; then
+        echo '{"success": false, "error": "no object-storage CLI available; snapshot not pushed"}'
+      fi
+      return 1
       ;;
   esac
 
@@ -221,16 +248,62 @@ cmd_list() {
   local tool
   tool=$(detect_s3_tool)
 
+  if [[ "${tool}" == "mock" ]]; then
+    echo "Error: no cloud CLI (aws/gcloud/rclone/s3cmd) found in PATH; cannot list remote snapshots." >&2
+    if [[ "${JSON_OUTPUT}" == "true" ]]; then
+      echo '{"success": false, "error": "no object-storage CLI available"}'
+    fi
+    return 1
+  fi
+
   if [[ "${JSON_OUTPUT}" == "true" ]]; then
-    cat << EOF
-{
-  "bucket": "${bucket:-backup-vault}",
-  "prefix": "${prefix}",
-  "backend": "${tool}",
-  "remoteSnapshots": [
-  ]
-}
-EOF
+    local names=()
+    local listing=""
+    case "${tool}" in
+      aws)
+        local endpoint_flag=()
+        if [[ -n "${endpoint}" ]]; then endpoint_flag=(--endpoint-url "${endpoint}"); fi
+        listing=$(aws s3 ls "s3://${bucket}/${prefix}" "${endpoint_flag[@]}") || return 1
+        # aws s3 ls lines: "2026-01-01 00:00:00 12345 name"
+        while IFS= read -r line; do
+          local n
+          n=$(echo "${line}" | awk '{print $NF}')
+          [[ -n "${n}" ]] && names+=("${n}")
+        done <<< "${listing}"
+        ;;
+      gcloud)
+        listing=$(gcloud storage ls "gs://${bucket}/${prefix}") || return 1
+        while IFS= read -r line; do
+          [[ -n "${line}" ]] && names+=("$(basename "${line}")")
+        done <<< "${listing}"
+        ;;
+      rclone)
+        listing=$(rclone lsf "s3:${bucket}/${prefix}") || return 1
+        while IFS= read -r line; do
+          [[ -n "${line}" ]] && names+=("${line}")
+        done <<< "${listing}"
+        ;;
+      s3cmd)
+        listing=$(s3cmd ls "s3://${bucket}/${prefix}") || return 1
+        while IFS= read -r line; do
+          local n
+          n=$(echo "${line}" | awk '{print $NF}')
+          [[ -n "${n}" ]] && names+=("$(basename "${n}")")
+        done <<< "${listing}"
+        ;;
+    esac
+    printf '{\n  "bucket": "%s",\n  "prefix": "%s",\n  "backend": "%s",\n  "remoteSnapshots": [' \
+      "${bucket:-backup-vault}" "${prefix}" "${tool}"
+    local first=true
+    for n in "${names[@]}"; do
+      # Names are validated to a safe charset before JSON emission;
+      # anything else is skipped rather than interpolated raw.
+      if [[ "${n}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        [[ "${first}" == "true" ]] && first=false || printf ','
+        printf '\n    "%s"' "${n}"
+      fi
+    done
+    printf '\n  ]\n}\n'
     return 0
   fi
 
@@ -241,16 +314,16 @@ EOF
     aws)
       local endpoint_flag=()
       if [[ -n "${endpoint}" ]]; then endpoint_flag=(--endpoint-url "${endpoint}"); fi
-      aws s3 ls "s3://${bucket}/${prefix}" "${endpoint_flag[@]}" || echo "No snapshots listed."
+      aws s3 ls "s3://${bucket}/${prefix}" "${endpoint_flag[@]}"
       ;;
     gcloud)
-      gcloud storage ls "gs://${bucket}/${prefix}" || echo "No snapshots listed."
+      gcloud storage ls "gs://${bucket}/${prefix}"
       ;;
     rclone)
-      rclone lsl "s3:${bucket}/${prefix}" || echo "No snapshots listed."
+      rclone lsl "s3:${bucket}/${prefix}"
       ;;
-    *)
-      echo "Remote backend: ${tool} (Pass valid credentials via default.env or environment variables)"
+    s3cmd)
+      s3cmd ls "s3://${bucket}/${prefix}"
       ;;
   esac
   echo "============================================================"
@@ -270,6 +343,7 @@ cmd_pull() {
     echo "Error: Remote snapshot name required to pull." >&2
     exit 1
   fi
+  validate_snapshot_name "${remote_name}" || exit 1
 
   check_root
   if [[ ! -d "${LOCAL_SNAPSHOT_DIR}" ]]; then
@@ -317,6 +391,7 @@ cmd_pull() {
 
 cmd_restore() {
   local remote_name="$1"
+  validate_snapshot_name "${remote_name}" || exit 1
   echo "==> Initiating remote disaster recovery restore sequence for: ${remote_name}..."
   cmd_pull "${remote_name}"
 
