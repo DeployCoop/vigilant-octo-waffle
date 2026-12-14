@@ -94,8 +94,7 @@ export interface K3sHealerStatus {
 }
 
 export async function getK3sHealerStatus(projectRoot: string): Promise<K3sHealerStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_healer.sh');
-  const p = await runSilentJsonQuery<HealerPayload | null>('bash', [scriptPath, 'check', '--json'], projectRoot, null);
+  const p = await runSilentJsonQuery<HealerPayload | null>('bash', ['src/k3s_healer.sh', 'check', '--json'], projectRoot, null);
   if (p) {
     const issues: K3sHealerIssue[] = p.issues || [];
     if (p.conditions?.diskPressure) {
@@ -171,8 +170,7 @@ export interface K3sDrDrillStatus {
 }
 
 export async function getK3sDrDrillStatus(projectRoot: string): Promise<K3sDrDrillStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_dr_drill.sh');
-  const p = await runSilentJsonQuery<DrDrillPayload | null>('bash', [scriptPath, 'status', '--json'], projectRoot, null);
+  const p = await runSilentJsonQuery<DrDrillPayload | null>('bash', ['src/k3s_dr_drill.sh', 'status', '--json'], projectRoot, null);
   if (p) {
     // H3: no fabricated certificate, grade, RTO, or checksum when the
     // drill has not actually produced one.
@@ -226,8 +224,7 @@ export interface K3sGatewayStatus {
 }
 
 export async function getK3sGatewayStatus(projectRoot: string): Promise<K3sGatewayStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_gateway.sh');
-  const p = await runSilentJsonQuery<GatewayPayload | null>('bash', [scriptPath, 'status', '--json'], projectRoot, null);
+  const p = await runSilentJsonQuery<GatewayPayload | null>('bash', ['src/k3s_gateway.sh', 'status', '--json'], projectRoot, null);
   if (p) {
     return {
       crdsInstalled: p.gatewayApiInstalled ?? false,
@@ -321,8 +318,7 @@ export interface K3sPoolStatus {
 }
 
 export async function getK3sPoolStatus(projectRoot: string): Promise<K3sPoolStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_pool.sh');
-  const p = await runSilentJsonQuery<PoolPayload | null>('bash', [scriptPath, 'list', '--json'], projectRoot, null);
+  const p = await runSilentJsonQuery<PoolPayload | null>('bash', ['src/k3s_pool.sh', 'list', '--json'], projectRoot, null);
   if (p) {
     const hypervisors = Object.entries(p.hypervisors || {})
       .filter(([, v]) => Boolean(v))
@@ -406,12 +402,11 @@ export interface K3sFinOpsStatus {
 }
 
 export async function getK3sFinOpsStatus(projectRoot: string): Promise<K3sFinOpsStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_finops.sh');
   let recommendations: K3sRightSizingRecommendation[] = [];
   let gpuPower: K3sGpuPowerAnalytics | null = null;
   let wasteCost = 0;
 
-  const parsed = await runSilentJsonQuery<{ recommendations?: RightSizeRecommendationPayload[] } | null>('bash', [scriptPath, 'right-size', '--json'], projectRoot, null);
+  const parsed = await runSilentJsonQuery<{ recommendations?: RightSizeRecommendationPayload[] } | null>('bash', ['src/k3s_finops.sh', 'right-size', '--json'], projectRoot, null);
   if (parsed && Array.isArray(parsed.recommendations)) {
     // H2: only complete, real recommendations are surfaced. Missing
     // fields are never backfilled with invented requests/P95 values.
@@ -437,7 +432,7 @@ export async function getK3sFinOpsStatus(projectRoot: string): Promise<K3sFinOps
     wasteCost = recommendations.reduce((acc, r) => acc + (r.potentialMonthlySavingsUsd || 0), 0);
   }
 
-  const p = await runSilentJsonQuery<GpuPayload | null>('bash', [scriptPath, 'gpu', '--json'], projectRoot, null);
+  const p = await runSilentJsonQuery<GpuPayload | null>('bash', ['src/k3s_finops.sh', 'gpu', '--json'], projectRoot, null);
   if (p && p.hasGpu && p.gpuModel && typeof p.telemetry?.powerDrawWatts === 'number') {
     // H2: no fabricated GPU model/wattage when telemetry is absent.
     gpuPower = {

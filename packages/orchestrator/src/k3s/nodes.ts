@@ -30,10 +30,9 @@ export interface K3sHealthReport {
  * Runs the K3s production health watchdog and returns parsed diagnostics
  */
 export async function getK3sHealth(projectRoot: string): Promise<K3sHealthReport> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_health.sh');
   return runSilentJsonQuery<K3sHealthReport>(
     'bash',
-    [scriptPath, '--json'],
+    ['src/k3s_health.sh', '--json'],
     projectRoot,
     {
       score: 0,
@@ -61,10 +60,9 @@ export interface K3sEtcdStatus {
  * Fetches the list of etcd snapshots in structured JSON format
  */
 export async function getEtcdSnapshots(projectRoot: string): Promise<K3sEtcdStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_etcd.sh');
   return runSilentJsonQuery<K3sEtcdStatus>(
     'bash',
-    [scriptPath, 'snapshot', 'list', '--json'],
+    ['src/k3s_etcd.sh', 'snapshot', 'list', '--json'],
     projectRoot,
     { snapshots: [] }
   );
@@ -156,10 +154,9 @@ export interface K3sCertificatesReport {
  * Inspects all K3s TLS certificates and expiration schedules
  */
 export async function checkK3sCertificates(projectRoot: string): Promise<K3sCertificatesReport> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_certs.sh');
   return runSilentJsonQuery<K3sCertificatesReport>(
     'bash',
-    [scriptPath, 'check', '--json'],
+    ['src/k3s_certs.sh', 'check', '--json'],
     projectRoot,
     { certificates: [] }
   );
@@ -191,10 +188,9 @@ export interface K3sCisAuditReport {
  * Runs the K3s CIS benchmark security audit
  */
 export async function auditK3sCis(projectRoot: string): Promise<K3sCisAuditReport> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_cis.sh');
   return runSilentJsonQuery<K3sCisAuditReport>(
     'bash',
-    [scriptPath, '--json'],
+    ['src/k3s_cis.sh', '--json'],
     projectRoot,
     { score: 100, totalChecks: 6, passedChecks: 6, checks: [] }
   );

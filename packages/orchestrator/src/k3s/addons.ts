@@ -53,8 +53,7 @@ export async function getK3sVipStatus(
   projectRoot: string,
   options?: { vip?: string; interface?: string }
 ): Promise<K3sVipStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_vip.sh');
-  const args = [scriptPath, 'status', '--json'];
+  const args = ['src/k3s_vip.sh', 'status', '--json'];
   if (options?.vip) args.push('--vip', options.vip.trim());
   if (options?.interface) args.push('--interface', options.interface.trim());
 
@@ -131,10 +130,9 @@ export interface K3sCniStatus {
 }
 
 export async function getK3sCniStatus(projectRoot: string): Promise<K3sCniStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_cni.sh');
   return runSilentJsonQuery<K3sCniStatus>(
     'bash',
-    [scriptPath, 'status', '--json'],
+    ['src/k3s_cni.sh', 'status', '--json'],
     projectRoot,
     {
       activeCni: 'flannel-default',
@@ -165,10 +163,9 @@ export interface K3sSecretsStatus {
 }
 
 export async function getK3sSecretsStatus(projectRoot: string): Promise<K3sSecretsStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_secrets_rotate.sh');
   return runSilentJsonQuery<K3sSecretsStatus>(
     'bash',
-    [scriptPath, 'status', '--json'],
+    ['src/k3s_secrets_rotate.sh', 'status', '--json'],
     projectRoot,
     {
       encryptionAtRestEnabled: false,
@@ -216,10 +213,9 @@ export interface K3sSecurityStatus {
 }
 
 export async function getK3sSecurityStatus(projectRoot: string): Promise<K3sSecurityStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_security_scan.sh');
   return runSilentJsonQuery<K3sSecurityStatus>(
     'bash',
-    [scriptPath, 'status', '--json'],
+    ['src/k3s_security_scan.sh', 'status', '--json'],
     projectRoot,
     { trivyInstalled: false, operatorInstalled: false, clusterAuditingReady: false }
   );
@@ -306,10 +302,9 @@ export interface OpenEBSInstallOptions {
 }
 
 export async function getK3sStorageStatus(projectRoot: string): Promise<K3sStorageStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_storage.sh');
   return runSilentJsonQuery<K3sStorageStatus>(
     'bash',
-    [scriptPath, 'status', '--json'],
+    ['src/k3s_storage.sh', 'status', '--json'],
     projectRoot,
     {
       defaultStorageClass: 'local-path',
@@ -374,10 +369,9 @@ export interface K3sMonitoringStatus {
 }
 
 export async function getK3sMonitoringStatus(projectRoot: string): Promise<K3sMonitoringStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_monitoring.sh');
   return runSilentJsonQuery<K3sMonitoringStatus>(
     'bash',
-    [scriptPath, 'status', '--json'],
+    ['src/k3s_monitoring.sh', 'status', '--json'],
     projectRoot,
     {
       namespace: 'monitoring',
@@ -425,10 +419,9 @@ export interface K3sGpuStatus {
 }
 
 export async function getK3sGpuStatus(projectRoot: string): Promise<K3sGpuStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_gpu.sh');
   return runSilentJsonQuery<K3sGpuStatus>(
     'bash',
-    [scriptPath, 'status', '--json'],
+    ['src/k3s_gpu.sh', 'status', '--json'],
     projectRoot,
     {
       nvidiaGpuPresent: false,
@@ -458,10 +451,9 @@ export interface K3sModelCacheStatus {
 }
 
 export async function getK3sModelCacheStatus(projectRoot: string): Promise<K3sModelCacheStatus> {
-  const scriptPath = path.join(projectRoot, 'src', 'k3s_model_cache.sh');
   return runSilentJsonQuery<K3sModelCacheStatus>(
     'bash',
-    [scriptPath, 'status', '--json'],
+    ['src/k3s_model_cache.sh', 'status', '--json'],
     projectRoot,
     {
       namespace: 'ai',
