@@ -18,11 +18,6 @@ const ALLOWLIST: Array<{ file: string; key: string; reason: string }> = [
     key: 'password',
     reason: 'secretKeys.password names the key inside an existing Secret, not a credential',
   },
-  {
-    file: 'argo/seaweedFS/argocd.yaml',
-    key: 'adminPassword',
-    reason: 'frozen chart-default value in the untrimmed values copy; removed by the SeaweedFS trim',
-  },
 ];
 
 function* yamlFiles(dir: string): Generator<string> {
