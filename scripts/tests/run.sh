@@ -886,6 +886,12 @@ out=$(cd "${P2}" && /usr/bin/env -i PATH="${WORK}/stubs:/usr/bin:/bin" \
   bash -c 'source src/util.bash; secret_getter only two' 2>&1); rc=$?
 check_rc "secret_getter: wrong arg count exits 1" 1 "${rc}"
 check_contains "secret_getter: wrong args are reported" "wrong args 2" "${out}"
+out=$(cd "${P2}" && /usr/bin/env -i PATH="${WORK}/stubs:/usr/bin:/bin" \
+  bash -c 'source src/util.bash; secret_getter prod-ns my-secret "*"' 2>&1)
+check "secret_getter: '*' key does not dump all values" "" "${out}"
+out=$(cd "${P2}" && /usr/bin/env -i PATH="${WORK}/stubs:/usr/bin:/bin" \
+  bash -c 'source src/util.bash; secret_getter prod-ns my-secret "password|keys"' 2>&1)
+check "secret_getter: jq-pipe key does not execute jq" "" "${out}"
 out=$(p2 getRandomNS.sh 2>&1)
 expected_ns=$(printf '%s\n' '--forwarder=1.0.0.1 \' '--forwarder=1.1.1.1 \' \
   '--forwarder=8.8.8.8 \' '--forwarder=9.9.9.9 \' | sort)

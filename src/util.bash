@@ -229,8 +229,13 @@ secret_getter () {
     echo "wrong args $# $*"
     exit 1
   fi
-  secret_namespace=$1
-  secret_name=$2
-  data_key=$3
-  kubectl get secret -n ${secret_namespace} ${secret_name} -o json|jq .data.${data_key}|sed 's/"//g'|base64 -d
+  local secret_namespace=$1
+  local secret_name=$2
+  local data_key=$3
+  # D12: the key is data, never jq program text. --arg keeps a key
+  # like '*' or 'a|b' from selecting other secret values or running
+  # arbitrary jq; kubectl args are quoted argv.
+  kubectl get secret -n "${secret_namespace}" "${secret_name}" -o json \
+    | jq -r --arg k "${data_key}" '.data[$k] // empty' \
+    | base64 -d
 }
