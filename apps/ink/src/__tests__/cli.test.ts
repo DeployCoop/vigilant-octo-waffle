@@ -7,7 +7,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createProgram, resolveDispatch } from '../program.js';
+import { createProgram, resolveDispatch, resolveUpMode } from '../program.js';
 
 describe('resolveDispatch', () => {
   it('routes authz to the raw delegation, whatever follows', () => {
@@ -19,13 +19,26 @@ describe('resolveDispatch', () => {
     );
   });
 
-  it('launches the TUI with no args or an interactive flag anywhere', () => {
+  it('launches the TUI with no args or an interactive flag with no command', () => {
     assert.equal(resolveDispatch([]), 'tui');
     assert.equal(resolveDispatch(['-i']), 'tui');
     assert.equal(resolveDispatch(['--interactive']), 'tui');
-    // Documented quirk: the flag wins even after a command, shadowing
-    // the up command's own --interactive option.
-    assert.equal(resolveDispatch(['up', '--interactive']), 'tui');
+    // --interactive --dry-run still launches the TUI; --dry-run is
+    // threaded through to the App instead of being dropped (Batch D10).
+    assert.equal(resolveDispatch(['--interactive', '--dry-run']), 'tui');
+    assert.equal(resolveDispatch(['-i', '--dry-run']), 'tui');
+  });
+
+  it('routes a command to commander even with --interactive present (Batch D10)', () => {
+    // The old behaviour hijacked ANY --interactive anywhere into the
+    // bare menu TUI, shadowing the up command's own --interactive
+    // option and dropping --dry-run. A command token now wins: the
+    // command's own options decide what happens.
+    assert.equal(resolveDispatch(['up', '--interactive']), 'commander');
+    assert.equal(resolveDispatch(['up', '--interactive', '--dry-run']), 'commander');
+    assert.equal(resolveDispatch(['doctor', '--interactive']), 'commander');
+    assert.equal(resolveDispatch(['--interactive', 'up']), 'commander');
+    assert.equal(resolveDispatch(['secrets', 'bogus']), 'commander');
   });
 
   it('sends everything else to commander', () => {
@@ -56,6 +69,16 @@ function commandInfo(name: string): CommandInfo {
     })),
   };
 }
+
+describe('resolveUpMode (Batch D10)', () => {
+  it('only --interactive enters the TUI; a TTY alone never does', () => {
+    assert.equal(resolveUpMode({ interactive: true }), 'tui');
+    assert.equal(resolveUpMode({}), 'engine');
+    assert.equal(resolveUpMode({ interactive: false }), 'engine');
+    // --dry-run does not imply the TUI either.
+    assert.equal(resolveUpMode({ dryRun: true } as { interactive?: boolean }), 'engine');
+  });
+});
 
 describe('command surface', () => {
   it('registers exactly the expected commands', () => {
@@ -105,6 +128,12 @@ describe('command surface', () => {
     assert.ok(waffle.options.some((o) => o.long === '--interval'));
     assert.ok(waffle.options.some((o) => o.long === '--once'));
     assert.ok(waffle.options.some((o) => o.long === '--targets'));
+    // Batch D10: drain needs an explicit --force; certs needs an
+    // explicit --letsencrypt for the Let's Encrypt path.
+    const k3s = commandInfo('k3s');
+    assert.ok(k3s.options.some((o) => o.long === '--force'));
+    const ingress = commandInfo('ingress');
+    assert.ok(ingress.options.some((o) => o.long === '--letsencrypt'));
   });
 
   it('unknown commands are rejected by the parser', () => {

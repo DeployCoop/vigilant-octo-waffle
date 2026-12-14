@@ -20,9 +20,13 @@ export const K3sAdminView: React.FC<K3sAdminViewProps> = ({ onBack }) => {
   const [nodes, setNodes] = useState<K3sNodeDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'health' | 'cis' | 'nodes'>('health');
+  // Batch D10 (S4-N-L1): fetch errors are surfaced, not swallowed —
+  // the view used to show stale/empty state with no indication.
+  const [error, setError] = useState<string | null>(null);
 
   const fetchData = async () => {
     setLoading(true);
+    setError(null);
     try {
       const [h, n] = await Promise.all([
         getK3sHealthScore(process.cwd()),
@@ -30,8 +34,8 @@ export const K3sAdminView: React.FC<K3sAdminViewProps> = ({ onBack }) => {
       ]);
       setHealth(h);
       setNodes(n);
-    } catch {
-      // Ignore
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -39,12 +43,13 @@ export const K3sAdminView: React.FC<K3sAdminViewProps> = ({ onBack }) => {
 
   const handleCisAudit = async () => {
     setLoading(true);
+    setError(null);
     try {
       const c = await runK3sCisAudit(process.cwd());
       setCis(c);
       setViewMode('cis');
-    } catch {
-      // Ignore
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -82,6 +87,12 @@ export const K3sAdminView: React.FC<K3sAdminViewProps> = ({ onBack }) => {
       {loading && (
         <Box marginY={1}>
           <Text color="green"><Spinner type="dots" /> Evaluating cluster metrics and telemetry...</Text>
+        </Box>
+      )}
+
+      {!loading && error && (
+        <Box marginY={1} borderStyle="single" borderColor="red" paddingX={1}>
+          <Text color="red">✖ Failed to load cluster data: {error}</Text>
         </Box>
       )}
 

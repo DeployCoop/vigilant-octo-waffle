@@ -306,7 +306,15 @@ export async function deployCatalogApp(
 }
 
 /**
- * Removes an application by deleting its ArgoCD Application or uninstalling its Helm release
+ * Removes an application by deleting its ArgoCD Application or uninstalling its Helm release.
+ *
+ * Fail-closed (Batch D9): each step's outcome is recorded instead of
+ * swallowed. A step that fails for a real reason (cluster unreachable,
+ * RBAC, helm error) fails the removal — reporting success while the app
+ * is still installed is worse than reporting failure. The one benign
+ * helm failure is a missing release (`release: not found`): an app that
+ * was deployed via ArgoCD only has no Helm release to uninstall, and
+ * that must not turn a successful removal into a failure.
  */
 export async function removeCatalogApp(
   projectRoot: string,
@@ -315,14 +323,38 @@ export async function removeCatalogApp(
 ): Promise<{ success: boolean; message: string }> {
   const targetNs = namespace || appId.replace(/_/g, '-');
   try {
-    // Attempt ArgoCD app removal
-    await execFileAsync('kubectl', ['delete', 'application', appId, '-n', 'argocd', '--ignore-not-found'], { cwd: projectRoot }).catch(() => {});
-    // Attempt Helm uninstall
-    await execFileAsync('helm', ['uninstall', appId, '-n', targetNs], { cwd: projectRoot }).catch(() => {});
+    // Attempt ArgoCD app removal (--ignore-not-found, so a missing
+    // Application is a success; any other failure is real).
+    const kubectlError = await execFileAsync('kubectl', ['delete', 'application', appId, '-n', 'argocd', '--ignore-not-found'], { cwd: projectRoot })
+      .then(() => null)
+      .catch((err: unknown) => errorMessage(err));
+    // Attempt Helm uninstall. A missing release is benign (ArgoCD-only
+    // app); any other failure is real.
+    const helmError = await execFileAsync('helm', ['uninstall', appId, '-n', targetNs], { cwd: projectRoot })
+      .then(() => null)
+      .catch((err: unknown) => errorMessage(err));
+    const helmReleaseMissing =
+      helmError !== null && /release:?\s+not found|release .* not found/i.test(helmError);
+
+    const failures: string[] = [];
+    if (kubectlError !== null) {
+      failures.push(`kubectl delete failed: ${kubectlError}`);
+    }
+    if (helmError !== null && !helmReleaseMissing) {
+      failures.push(`helm uninstall failed: ${helmError}`);
+    }
+    if (failures.length > 0) {
+      return {
+        success: false,
+        message: `Failed to remove application '${appId}': ${failures.join('; ')}`,
+      };
+    }
 
     return {
       success: true,
-      message: `Application '${appId}' removed from cluster`,
+      message:
+        `Application '${appId}' removed from cluster` +
+        (helmReleaseMissing ? ' (no Helm release found — ArgoCD removal only)' : ''),
     };
   } catch (err) {
     return {

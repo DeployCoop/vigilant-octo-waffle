@@ -13,8 +13,16 @@ export const ClusterUpView: React.FC<ClusterUpViewProps> = ({ onBack, dryRun = f
   const [progress, setProgress] = useState<BringUpProgress | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [isDryRun, setIsDryRun] = useState(dryRun);
+  // Batch D10 (S4-N-L1): a live bring-up never starts on its own. The
+  // view starts idle for live mode and waits for Enter; 'r' arms a
+  // live re-run and only a second 'r' confirms it. Dry-run is a
+  // simulation, so it still auto-starts on mount.
+  const [hasStarted, setHasStarted] = useState(false);
+  const [confirmLiveRerun, setConfirmLiveRerun] = useState(false);
 
   const startBringUp = (modeDryRun: boolean) => {
+    setHasStarted(true);
+    setConfirmLiveRerun(false);
     setIsRunning(true);
     const engine = createBringUpEngine();
 
@@ -32,14 +40,28 @@ export const ClusterUpView: React.FC<ClusterUpViewProps> = ({ onBack, dryRun = f
   };
 
   useEffect(() => {
-    startBringUp(isDryRun);
+    // Dry-run only: a live bring-up must be started explicitly.
+    if (isDryRun) {
+      startBringUp(true);
+    }
   }, []);
 
   useInput((input, key) => {
     if (input === 'b' || key.escape) {
       onBack();
-    } else if (input === 'r' && !isRunning) {
+    } else if (confirmLiveRerun) {
+      // Any key other than a second 'r' cancels the armed live re-run.
+      if (input === 'r') {
+        startBringUp(false);
+      } else {
+        setConfirmLiveRerun(false);
+      }
+    } else if (!hasStarted && (input === '\r' || input === '\n')) {
+      // First explicit confirmation: start the live bring-up.
       startBringUp(false);
+    } else if (input === 'r' && !isRunning && hasStarted) {
+      // Arm, don't run: a second 'r' confirms the live re-run.
+      setConfirmLiveRerun(true);
     } else if (input === 'd' && !isRunning) {
       setIsDryRun(true);
       startBringUp(true);
@@ -60,7 +82,11 @@ export const ClusterUpView: React.FC<ClusterUpViewProps> = ({ onBack, dryRun = f
           🚀 Cluster Bring-Up Orchestration {isDryRun ? '(DRY-RUN)' : '(LIVE)'}
         </Text>
         <Text color="gray">
-          Press 'b' to return | 'r' to re-run live | 'd' for dry-run
+          {!hasStarted && !isDryRun
+            ? "Press Enter to start LIVE bring-up | 'd' for dry-run | 'b' to return"
+            : confirmLiveRerun
+              ? "Press 'r' again to confirm LIVE re-run, any other key cancels"
+              : "Press 'b' to return | 'r' to re-run live (asks first) | 'd' for dry-run"}
         </Text>
       </Box>
 
