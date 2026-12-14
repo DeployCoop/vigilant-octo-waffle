@@ -263,7 +263,10 @@ cmd_list() {
       aws)
         local endpoint_flag=()
         if [[ -n "${endpoint}" ]]; then endpoint_flag=(--endpoint-url "${endpoint}"); fi
-        listing=$(aws s3 ls "s3://${bucket}/${prefix}" "${endpoint_flag[@]}") || return 1
+        if ! listing=$(aws s3 ls "s3://${bucket}/${prefix}" "${endpoint_flag[@]}" 2>/dev/null); then
+          echo '{"success": false, "error": "aws s3 ls failed"}'
+          return 1
+        fi
         # aws s3 ls lines: "2026-01-01 00:00:00 12345 name"
         while IFS= read -r line; do
           local n
@@ -272,19 +275,28 @@ cmd_list() {
         done <<< "${listing}"
         ;;
       gcloud)
-        listing=$(gcloud storage ls "gs://${bucket}/${prefix}") || return 1
+        if ! listing=$(gcloud storage ls "gs://${bucket}/${prefix}" 2>/dev/null); then
+          echo '{"success": false, "error": "gcloud storage ls failed"}'
+          return 1
+        fi
         while IFS= read -r line; do
           [[ -n "${line}" ]] && names+=("$(basename "${line}")")
         done <<< "${listing}"
         ;;
       rclone)
-        listing=$(rclone lsf "s3:${bucket}/${prefix}") || return 1
+        if ! listing=$(rclone lsf "s3:${bucket}/${prefix}" 2>/dev/null); then
+          echo '{"success": false, "error": "rclone lsf failed"}'
+          return 1
+        fi
         while IFS= read -r line; do
           [[ -n "${line}" ]] && names+=("${line}")
         done <<< "${listing}"
         ;;
       s3cmd)
-        listing=$(s3cmd ls "s3://${bucket}/${prefix}") || return 1
+        if ! listing=$(s3cmd ls "s3://${bucket}/${prefix}" 2>/dev/null); then
+          echo '{"success": false, "error": "s3cmd ls failed"}'
+          return 1
+        fi
         while IFS= read -r line; do
           local n
           n=$(echo "${line}" | awk '{print $NF}')
