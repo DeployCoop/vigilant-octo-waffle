@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh alert_dispatcher.sh dockerCreds.sh mksecret.sh secrets_sync.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh alert_dispatcher.sh dockerCreds.sh mksecret.sh secrets_sync.sh host2bind.sh host2cloudflare.sh hosts \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1564,6 +1564,25 @@ check_contains "secrets-sync: complete banner on success" \
 reset_logs
 out=$(p2env -- secrets_sync.sh --bogus-opt 2>&1); rc=$?
 check_rc "secrets-sync: unknown option exits 1" 1 "${rc}"
+
+echo
+echo "== L8: host2bind/host2cloudflare validation =="
+reset_logs
+out=$(p2env THIS_DOMAIN=example.test -- host2bind.sh '10.0.0.5;evil' 2>&1); rc=$?
+check_rc "host2bind: hostile IP rejected" 1 "${rc}"
+reset_logs
+out=$(p2env THIS_DOMAIN=example.test -- host2bind.sh 999.1.1.1 2>&1); rc=$?
+check_rc "host2bind: octet above 255 rejected" 1 "${rc}"
+reset_logs
+out=$(p2env THIS_DOMAIN=example.test -- host2bind.sh 10.0.0.5 2>&1); rc=$?
+check_rc "host2bind: valid IP succeeds" 0 "${rc}"
+check_contains "host2bind: A record emitted" "IN" "${out}"
+reset_logs
+out=$(p2env -- host2cloudflare.sh 10.0.0.5 2>&1); rc=$?
+check_rc "host2cloudflare: missing THIS_DOMAIN fails" 1 "${rc}"
+reset_logs
+out=$(p2env THIS_DOMAIN=example.test -- host2cloudflare.sh 10.0.0.5 2>&1); rc=$?
+check_contains "host2cloudflare: cf tag emitted" "cf-proxied:false" "${out}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
