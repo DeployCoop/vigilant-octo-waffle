@@ -1,4 +1,49 @@
 #!/usr/bin/env bash
-curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3
-chmod 700 get_helm.sh
-./get_helm.sh
+# Install helm from a pinned release with checksum verification.
+# Never pipes a remote script to a shell.
+set -euo pipefail
+if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
+  export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+fi
+VERSION="${HELM_VERSION:-v3.17.1}"
+INSTALL_DIR="${VOW_INSTALL_DIR:-/usr/local/bin}"
+if [[ ! "${VERSION}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Error: HELM_VERSION '${VERSION}' is not a pinned release version." >&2
+  exit 1
+fi
+case "$(uname -m)" in
+  x86_64) ARCH="amd64" ;;
+  aarch64|arm64) ARCH="arm64" ;;
+  *) echo "Error: unsupported architecture $(uname -m)." >&2; exit 1 ;;
+esac
+ARTIFACT="helm-${VERSION}-linux-${ARCH}.tar.gz"
+CHECKSUM_FILE="${ARTIFACT}.sha256sum"
+TMP_DIR="$(mktemp -d)"
+trap "rm -rf '${TMP_DIR}'" EXIT
+echo "Downloading ${ARTIFACT} (${VERSION})..."
+curl -fsSL "https://get.helm.sh/${ARTIFACT}" -o "${TMP_DIR}/${ARTIFACT}"
+curl -fsSL "https://get.helm.sh/${CHECKSUM_FILE}" -o "${TMP_DIR}/${CHECKSUM_FILE}"
+EXPECTED="$(awk -v n="${ARTIFACT}" '$2 == n || $2 == "*" n {print $1}' "${TMP_DIR}/${CHECKSUM_FILE}" | head -n 1)"
+if [[ -z "${EXPECTED}" ]]; then
+  # Sidecar files may contain only the digest.
+  EXPECTED="$(awk 'NR == 1 {print $1}' "${TMP_DIR}/${CHECKSUM_FILE}")"
+  if [[ ! "${EXPECTED}" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Error: no checksum entry for '${ARTIFACT}'; refusing to install unverified helm." >&2
+    exit 1
+  fi
+fi
+ACTUAL="$(sha256sum "${TMP_DIR}/${ARTIFACT}" | awk '{print $1}')"
+if [[ "${ACTUAL}" != "${EXPECTED}" ]]; then
+  echo "Error: helm checksum mismatch: expected ${EXPECTED}, got ${ACTUAL}. Refusing to install." >&2
+  exit 1
+fi
+echo "Verified ${ARTIFACT} (sha256 ${ACTUAL})"
+tar -xzf "${TMP_DIR}/${ARTIFACT}" -C "${TMP_DIR}"
+cp "${TMP_DIR}/linux-${ARCH}/helm" "${TMP_DIR}/helm"
+mkdir -p "${INSTALL_DIR}" 2>/dev/null || true
+if [[ -w "${INSTALL_DIR}" ]]; then
+  install -m 0755 "${TMP_DIR}/helm" "${INSTALL_DIR}/helm"
+else
+  sudo install -m 0755 "${TMP_DIR}/helm" "${INSTALL_DIR}/helm"
+fi
+echo "helm ${VERSION} installed to ${INSTALL_DIR}/helm"

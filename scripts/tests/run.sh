@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1416,6 +1416,57 @@ out=$(p2env VOW_K3S_TLS_DIR="${WORK}/tls" -- k3s_certs.sh rotate-service apiserv
 check_rc "certs: rotate-service succeeds" 0 "${rc}"
 check_contains "certs: rotate-service calls k3s certificate rotate" \
   "certificate rotate --service apiserver" "$(cat "${WORK}/k3s.log")"
+
+echo
+echo "== L4: pinned checksum-verified installers =="
+mkdir -p "${WORK}/inst-fixtures/linux-amd64" "${WORK}/inst-stubs" "${WORK}/inst-bin"
+printf '#!/bin/sh\necho fake-helm\n' > "${WORK}/inst-fixtures/linux-amd64/helm"
+chmod +x "${WORK}/inst-fixtures/linux-amd64/helm"
+(cd "${WORK}/inst-fixtures" && tar -czf helm-v3.17.1-linux-amd64.tar.gz linux-amd64/helm \
+  && sha256sum helm-v3.17.1-linux-amd64.tar.gz > helm-v3.17.1-linux-amd64.tar.gz.sha256sum)
+printf '#!/bin/sh\necho fake-flux\n' > "${WORK}/inst-fixtures/flux"
+chmod +x "${WORK}/inst-fixtures/flux"
+(cd "${WORK}/inst-fixtures" && tar -czf flux_2.7.5_linux_amd64.tar.gz flux \
+  && sha256sum flux_2.7.5_linux_amd64.tar.gz > flux_2.7.5_checksums.txt)
+cat > "${WORK}/inst-stubs/curl" <<EOF
+#!/bin/bash
+out="" url=""
+while [[ \$# -gt 0 ]]; do
+  case "\$1" in
+    -o) out="\$2"; shift 2 ;;
+    -*) shift ;;
+    *) url="\$1"; shift ;;
+  esac
+done
+src="${WORK}/inst-fixtures/\$(basename "\${url}")"
+if [[ ! -f "\${src}" ]]; then echo "stub curl: no fixture for \${url}" >&2; exit 22; fi
+cp "\${src}" "\${out}"
+EOF
+chmod +x "${WORK}/inst-stubs/curl"
+run_installer() {
+  (cd "${P2}" && /usr/bin/env -i PATH="${WORK}/inst-stubs:${WORK}/stubs:/usr/bin:/bin" \
+    HOME="${WORK}/home" VOW_NO_PATH_PREFIX=1 VOW_INSTALL_DIR="${WORK}/inst-bin" \
+    bash "src/$1" 2>&1)
+}
+reset_logs
+out=$(run_installer installHelm.sh); rc=$?
+check_rc "installer: helm verified install succeeds" 0 "${rc}"
+check_contains "installer: helm checksum verified" "Verified helm-" "${out}"
+reset_logs
+out=$(run_installer installFluxCLI.sh); rc=$?
+check_rc "installer: flux verified install succeeds" 0 "${rc}"
+# Tamper fixture: checksum mismatch must fail closed.
+printf 'tampered' >> "${WORK}/inst-fixtures/helm-v3.17.1-linux-amd64.tar.gz"
+reset_logs
+out=$(run_installer installHelm.sh); rc=$?
+check_rc "installer: checksum mismatch fails" 1 "${rc}"
+check_contains "installer: mismatch reported" "checksum mismatch" "${out}"
+reset_logs
+out=$(p2env -- install_k3ai.sh 2>&1); rc=$?
+check_rc "installer: k3ai without pin refuses" 1 "${rc}"
+reset_logs
+out=$(p2env YQ_VERSION=v9.9.9 -- install-yq-go.sh 2>&1); rc=$?
+check_rc "installer: yq unpinned version without sha refuses" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
