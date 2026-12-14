@@ -261,7 +261,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -821,6 +821,64 @@ else
 fi
 : > "${WORK}/stubs/ip.out"
 rm -rf "${P2}/.secrets" "${P2}/server_url"
+
+echo
+echo "== H1: k3s_airgap.sh checksum verification =="
+# Fixture release: binary + images + checksum file, served by a curl
+# stub that copies by URL basename.
+mkdir -p "${WORK}/airgap-fixtures" "${WORK}/airgap-stubs"
+printf 'fake-k3s-binary' > "${WORK}/airgap-fixtures/k3s"
+printf 'fake-images-archive' > "${WORK}/airgap-fixtures/k3s-airgap-images-amd64.tar.zst"
+printf '#!/bin/sh\necho installer\n' > "${WORK}/airgap-fixtures/install.sh"
+(cd "${WORK}/airgap-fixtures" && sha256sum k3s k3s-airgap-images-amd64.tar.zst \
+  > sha256sum-amd64.txt)
+cat > "${WORK}/airgap-stubs/curl" <<EOF
+#!/bin/bash
+out=""
+url=""
+while [[ \$# -gt 0 ]]; do
+  case "\$1" in
+    -o) out="\$2"; shift 2 ;;
+    -*) shift ;;
+    *) url="\$1"; shift ;;
+  esac
+done
+src="${WORK}/airgap-fixtures/\$(basename "\${url}")"
+if [[ ! -f "\${src}" ]]; then echo "stub curl: no fixture for \${url}" >&2; exit 22; fi
+cp "\${src}" "\${out}"
+EOF
+chmod +x "${WORK}/airgap-stubs/curl"
+out=$(cd "${P2}" && /usr/bin/env -i PATH="${WORK}/airgap-stubs:/usr/bin:/bin" \
+  HOME="${WORK}/home" VOW_NO_PATH_PREFIX=1 \
+  bash src/k3s_airgap.sh bundle v1.32.13+k3s1 --output "${WORK}/airgap-out" 2>&1); rc=$?
+check_rc "airgap: verified bundle succeeds" 0 "${rc}"
+check_contains "airgap: binary checksum verified" "Verified k3s" "${out}"
+check_contains "airgap: images checksum verified" \
+  "Verified k3s-airgap-images-amd64.tar.zst" "${out}"
+bundle_dir="${WORK}/airgap-out/k3s-airgap-bundle-v1.32.13_k3s1-amd64"
+if [[ -f "${bundle_dir}/SHA256SUMS" ]]; then
+  PASS=$((PASS + 1)); echo "ok   - airgap: bundle records SHA256SUMS"
+else
+  FAIL=$((FAIL + 1)); echo "FAIL - airgap: SHA256SUMS missing"
+fi
+check_contains "airgap: offline installer verifies before root install" \
+  "sha256sum -c SHA256SUMS" "$(cat "${bundle_dir}/install_offline.sh")"
+# Tampered binary: checksum mismatch fails closed, no tarball.
+printf 'tampered-binary' > "${WORK}/airgap-fixtures/k3s"
+rm -rf "${WORK}/airgap-out2"
+out=$(cd "${P2}" && /usr/bin/env -i PATH="${WORK}/airgap-stubs:/usr/bin:/bin" \
+  HOME="${WORK}/home" VOW_NO_PATH_PREFIX=1 \
+  bash src/k3s_airgap.sh bundle v1.32.13+k3s1 --output "${WORK}/airgap-out2" 2>&1); rc=$?
+check_rc "airgap: checksum mismatch exits nonzero" 1 "${rc}"
+check_contains "airgap: mismatch is reported" "checksum mismatch" "${out}"
+if [[ ! -e "${WORK}/airgap-out2/k3s-airgap-bundle-v1.32.13_k3s1-amd64.tar.gz" ]]; then
+  PASS=$((PASS + 1)); echo "ok   - airgap: mismatch produces no bundle tarball"
+else
+  FAIL=$((FAIL + 1)); echo "FAIL - airgap: tarball produced despite mismatch"
+fi
+printf 'fake-k3s-binary' > "${WORK}/airgap-fixtures/k3s"
+out=$(p2env -- k3s_airgap.sh bundle '../../etc/passwd' --output "${WORK}/airgap-out3" 2>&1); rc=$?
+check_rc "airgap: traversal version rejected" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
