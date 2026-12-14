@@ -512,15 +512,18 @@ spec:
     // 1. Create PVC
     await new Promise<void>((resolve, reject) => {
       const proc = exec('kubectl apply -f -', { cwd: projectRoot }, (err) => (err ? reject(err) : resolve()));
-      proc.stdin?.write(pvcYaml);
-      proc.stdin?.end();
+      // kubectl missing/failing fast closes stdin before the write lands;
+      // without a handler the EPIPE is an unhandled 'error' event that
+      // crashes the process instead of rejecting with the real error.
+      proc.stdin?.on('error', () => {});
+      proc.stdin?.end(pvcYaml);
     });
 
     // 2. Create Pod
     await new Promise<void>((resolve, reject) => {
       const proc = exec('kubectl apply -f -', { cwd: projectRoot }, (err) => (err ? reject(err) : resolve()));
-      proc.stdin?.write(podYaml);
-      proc.stdin?.end();
+      proc.stdin?.on('error', () => {});
+      proc.stdin?.end(podYaml);
     });
 
     // 3. Wait for pod completion (up to 90s)
