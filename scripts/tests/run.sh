@@ -85,6 +85,7 @@ case "\$*" in
   *kustomizations*) cat "${WORK}/stubs/kubectl.fluxks.json" ;;
   *"get pods"*) [[ -f "${WORK}/stubs/kubectl.pods.out" ]] && cat "${WORK}/stubs/kubectl.pods.out" ;;
   *"get nodes"*) [[ -f "${WORK}/stubs/kubectl.nodes.out" ]] && cat "${WORK}/stubs/kubectl.nodes.out" ;;
+  *"get deployment "*) [[ -f "${WORK}/stubs/kubectl.deployment.out" ]] && cat "${WORK}/stubs/kubectl.deployment.out" ;;
   *"get deployments"*) [[ -f "${WORK}/stubs/kubectl.deployments.out" ]] && cat "${WORK}/stubs/kubectl.deployments.out" ;;
 esac
 # stdin-consuming applies: drain stdin so heredoc writers never block.
@@ -95,7 +96,8 @@ exit 0
 EOF
 chmod +x "${WORK}/stubs/kubectl"
 rm -f "${WORK}/stubs/kubectl.fail" "${WORK}/stubs/kubectl.pods.out" \
-  "${WORK}/stubs/kubectl.nodes.out" "${WORK}/stubs/kubectl.deployments.out"
+  "${WORK}/stubs/kubectl.nodes.out" "${WORK}/stubs/kubectl.deployments.out" \
+    "${WORK}/stubs/kubectl.deployment.out"
 : > "${WORK}/kubectl.stdin.log"
 
 # sudo/systemctl stubs: sudo execs its argv; systemctl logs and can be
@@ -251,7 +253,8 @@ reset_logs() {
   rm -f "${WORK}/stubs/ssh.failhosts" "${WORK}/stubs/kubectl.fail" \
     "${WORK}/stubs/systemctl.rc" "${WORK}/stubs/systemctl.fail" \
     "${WORK}/stubs/curl.rc" "${WORK}/stubs/kubectl.pods.out" \
-    "${WORK}/stubs/kubectl.nodes.out" "${WORK}/stubs/kubectl.deployments.out"
+    "${WORK}/stubs/kubectl.nodes.out" "${WORK}/stubs/kubectl.deployments.out" \
+    "${WORK}/stubs/kubectl.deployment.out"
   : > "${WORK}/stubs/ssh.out"
   : > "${WORK}/stubs/curl.out"
 }
@@ -261,7 +264,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -879,6 +882,46 @@ fi
 printf 'fake-k3s-binary' > "${WORK}/airgap-fixtures/k3s"
 out=$(p2env -- k3s_airgap.sh bundle '../../etc/passwd' --output "${WORK}/airgap-out3" 2>&1); rc=$?
 check_rc "airgap: traversal version rejected" 1 "${rc}"
+
+echo
+echo "== H2: k3s_finops.sh refuses to fabricate =="
+reset_logs
+out=$(p2env -- k3s_finops.sh status --json 2>&1); rc=$?
+check_rc "finops status: fails without metrics source" 1 "${rc}"
+check_contains "finops status: waste is null, not invented" \
+  '"overallWastePercentage": null' "${out}"
+check_not_contains "finops status: no fabricated 42.5" "42.5" "${out}"
+reset_logs
+out=$(p2env -- k3s_finops.sh right-size --json 2>&1); rc=$?
+check_rc "finops right-size: fails without metrics source" 1 "${rc}"
+check_not_contains "finops right-size: no invented traefik recommendation" \
+  "traefik" "${out}"
+reset_logs
+out=$(p2env -- k3s_finops.sh gpu-power --json --kwh-rate '0.14} BEGIN{system("id")} #' 2>&1); rc=$?
+check_rc "finops: awk-injection kwh-rate rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_finops.sh gpu-power --json 2>&1); rc=$?
+check_rc "finops gpu: fails without nvidia-smi" 1 "${rc}"
+check_not_contains "finops gpu: no fabricated RTX 3060" "RTX" "${out}"
+reset_logs
+echo "get deployment" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env -- k3s_finops.sh apply-limits --deployment traefik --namespace kube-system --json 2>&1); rc=$?
+check_rc "finops apply: missing deployment fails" 1 "${rc}"
+check_contains "finops apply: missing deployment reports applied:false" \
+  '"applied":false' "${out}"
+reset_logs
+printf 'app-container\n' > "${WORK}/stubs/kubectl.deployment.out"
+out=$(p2env -- k3s_finops.sh apply-limits --deployment traefik --namespace kube-system --json 2>&1); rc=$?
+check_rc "finops apply: real deployment patches" 0 "${rc}"
+check_contains "finops apply: applied:true after patch" '"applied":true' "${out}"
+check_contains "finops apply: patch targets real container name" \
+  'app-container' "$(cat "${WORK}/kubectl.log")"
+reset_logs
+out=$(p2env -- k3s_finops.sh apply-limits --deployment 'x"};evil' --json 2>&1); rc=$?
+check_rc "finops apply: hostile deployment name rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_finops.sh bogus-action 2>&1); rc=$?
+check_rc "finops: unknown action exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="

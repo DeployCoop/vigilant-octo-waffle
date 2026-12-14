@@ -57,6 +57,7 @@ interface RightSizeRecommendationPayload {
 }
 
 interface GpuPayload {
+  hasGpu?: boolean;
   gpuModel?: string;
   telemetry?: {
     powerDrawWatts?: number;
@@ -418,39 +419,51 @@ export async function getK3sFinOpsStatus(projectRoot: string): Promise<K3sFinOps
 
   const parsed = await runSilentJsonQuery<{ recommendations?: RightSizeRecommendationPayload[] } | null>('bash', [scriptPath, 'right-size', '--json'], projectRoot, null);
   if (parsed && Array.isArray(parsed.recommendations)) {
-    recommendations = parsed.recommendations.map((r) => ({
-      workload: r.workload || 'workload',
-      namespace: r.namespace || 'default',
-      container: r.workload || 'main',
-      currentCpuRequest: r.currentCpu || '500m',
-      p95CpuUsage: r.p95Cpu || '150m',
-      recommendedCpuRequest: r.recommendedCpu || '200m',
-      currentMemRequest: r.currentMem || '512Mi',
-      p95MemUsage: r.p95Mem || '200Mi',
-      recommendedMemRequest: r.recommendedMem || '256Mi',
-      potentialMonthlySavingsUsd: Math.round((r.wastePct ? (r.wastePct * 0.25) : 12.5) * 100) / 100,
-    }));
+    // H2: only complete, real recommendations are surfaced. Missing
+    // fields are never backfilled with invented requests/P95 values.
+    recommendations = parsed.recommendations
+      .filter(
+        (r) =>
+          r.workload && r.namespace && r.currentCpu && r.p95Cpu && r.recommendedCpu &&
+          r.currentMem && r.p95Mem && r.recommendedMem
+      )
+      .map((r) => ({
+        workload: r.workload!,
+        namespace: r.namespace!,
+        container: r.workload!,
+        currentCpuRequest: r.currentCpu!,
+        p95CpuUsage: r.p95Cpu!,
+        recommendedCpuRequest: r.recommendedCpu!,
+        currentMemRequest: r.currentMem!,
+        p95MemUsage: r.p95Mem!,
+        recommendedMemRequest: r.recommendedMem!,
+        potentialMonthlySavingsUsd:
+          typeof r.wastePct === 'number' ? Math.round(r.wastePct * 0.25 * 100) / 100 : 0,
+      }));
     wasteCost = recommendations.reduce((acc, r) => acc + (r.potentialMonthlySavingsUsd || 0), 0);
   }
 
   const p = await runSilentJsonQuery<GpuPayload | null>('bash', [scriptPath, 'gpu', '--json'], projectRoot, null);
-  if (p) {
+  if (p && p.hasGpu && p.gpuModel && typeof p.telemetry?.powerDrawWatts === 'number') {
+    // H2: no fabricated GPU model/wattage when telemetry is absent.
     gpuPower = {
-      gpuModel: p.gpuModel || 'NVIDIA GeForce RTX 3060',
-      powerUsageWatts: p.telemetry?.powerDrawWatts ?? 8,
-      powerLimitWatts: p.telemetry?.powerLimitWatts ?? 170,
-      gpuUtilizationPct: p.telemetry?.gpuUtilizationPct ?? 0,
-      vramUsedMb: p.telemetry?.vramUsedMb ?? 319,
-      vramTotalMb: p.telemetry?.vramTotalMb ?? 12288,
-      estimatedCostPer1MTokensUsd: p.finops?.estimatedCostPer1MTokensUsd ?? 0.0061,
+      gpuModel: p.gpuModel,
+      powerUsageWatts: p.telemetry.powerDrawWatts,
+      powerLimitWatts: p.telemetry.powerLimitWatts ?? 0,
+      gpuUtilizationPct: p.telemetry.gpuUtilizationPct ?? 0,
+      vramUsedMb: p.telemetry.vramUsedMb ?? 0,
+      vramTotalMb: p.telemetry.vramTotalMb ?? 0,
+      estimatedCostPer1MTokensUsd: p.finops?.estimatedCostPer1MTokensUsd ?? 0,
     };
   }
 
-  const baseClusterCost = 145.0; // Baseline estimated node compute cost
-  const potentialSavingsPercentage = wasteCost > 0 ? Math.round((wasteCost / (baseClusterCost + wasteCost)) * 100) : 0;
+  // No baseline cluster cost is invented: without a billing/metrics
+  // source the only honest figures are the (possibly zero) savings
+  // from real recommendations.
+  const potentialSavingsPercentage = 0;
 
   return {
-    totalMonthlyEstimatedClusterCostUsd: baseClusterCost + wasteCost,
+    totalMonthlyEstimatedClusterCostUsd: wasteCost,
     overProvisioningWasteCostUsd: wasteCost,
     potentialSavingsPercentage,
     rightSizingRecommendations: recommendations,
