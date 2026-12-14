@@ -4,7 +4,7 @@
  * delegates to this function with the per-step log.
  */
 import { processManager, assertCommandSuccess } from '../executor.js';
-import { getWaffleExecutionEnv, debug, type WaffleLogFn } from './shared.js';
+import { getWaffleExecutionEnv, type WaffleLogFn } from './shared.js';
 import { type WaffleStep } from './schema.js';
 
 /**
@@ -31,12 +31,16 @@ export async function verifyStepHealth(
     );
     if (rollout.code === 0) {
       log('Deployment rollout status confirmed ready.');
+    } else if (/notfound|not found/i.test(rollout.stderr)) {
+      // D5: only a genuinely absent deployment (chart with no single
+      // deployment of this name) is tolerable. Any other failure —
+      // unready rollout, RBAC, unreachable API — fails the step.
+      log(
+        `Notice: no deployment/${step.releaseName || step.id} in namespace "${namespace}" to verify (chart may name its workloads differently).`
+      );
     } else {
-      // Rollout status is optional if chart has no matching single deployment name.
-      // A genuinely unready deployment is indistinguishable from that case
-      // here, so leave a debug trace (§5.7).
-      debug(
-        `verifyStepHealth: rollout status for deployment/${step.releaseName || step.id} in namespace "${namespace}" failed: ${rollout.stderr.trim() || `exit code ${rollout.code}`}`
+      throw new Error(
+        `Rollout health check failed for deployment/${step.releaseName || step.id} in namespace "${namespace}": ${rollout.stderr.trim() || `exit code ${rollout.code}`}`
       );
     }
     return;
@@ -59,10 +63,9 @@ export async function verifyStepHealth(
       ['wait', '--for=condition=ready', 'pod', '-l', `app.kubernetes.io/instance=${releaseName}`, '-n', namespace, `--timeout=${health.timeout || '2m'}`],
       { cwd, env: getWaffleExecutionEnv() }
     );
-    if (wait.code === 0) {
-      log('Pod readiness verified.');
-    } else {
-      log('Warning: Pod readiness wait timed out or matched no pods; proceeding.');
-    }
+    // D5 fail-closed: an explicit podReady health check that times
+    // out (or matches no pods) fails the step.
+    assertCommandSuccess(wait, `kubectl wait podReady (${releaseName})`);
+    log('Pod readiness verified.');
   }
 }

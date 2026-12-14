@@ -50,6 +50,14 @@ import { authenticateVowLdapUser, resolveVowLdapConfig } from './authz-ldap.js';
  * The store lives at <projectRoot>/.vow/authz.yaml. The project root is
  * found by walking up from the cwd (override with VOW_PROJECT_ROOT).
  * Tokens are printed exactly once, at creation/rotation time.
+ *
+ * Trust model (D11, option C hybrid): the CLI is a trusted local
+ * operator tool — operational commands (list/sessions/check and the
+ * wider `vow` CLI) assume shell access to the host is already
+ * privileged. The principal-mutating commands (add/revoke/rotate/
+ * revoke-sessions) additionally require an owner token, supplied via
+ * VOW_OWNER_TOKEN (preferred; keeps it out of argv) or --owner-token,
+ * whenever a store exists. `init` is the bootstrap exception.
  */
 
 export interface AuthzCliIo {
@@ -90,6 +98,10 @@ Commands:
     --loopback                    Evaluate as a loopback (local board) request
     --auth-method <m>             session | token | oidc (default: token)
   ldap-status                     Print resolved OpenLDAP binding & role group mapping
+
+Mutating commands (add/revoke/rotate/revoke-sessions) require an owner
+token when a store exists: set VOW_OWNER_TOKEN or pass --owner-token.
+The CLI otherwise assumes a trusted local operator with shell access.
   ldap-test <user> <password>     Test an OpenLDAP bind and print resolved POSIX groups & CASL role`;
 
 function parseFlags(args: string[]): { positional: string[]; flags: Map<string, string[]> } {
@@ -142,6 +154,35 @@ function requireStore(root: string, io: AuthzCliIo): AuthzStore | null {
     return null;
   }
   return loaded.store;
+}
+
+/**
+ * D11 gate for principal-mutating commands. Returns true when the
+ * caller presented a token belonging to an enabled owner principal
+ * (decide() users:manage_permissions, which only owners hold).
+ */
+function requireOwner(
+  root: string,
+  store: AuthzStore,
+  flags: Map<string, string[]>,
+  io: AuthzCliIo
+): boolean {
+  const token = process.env.VOW_OWNER_TOKEN ?? flag(flags, 'owner-token');
+  if (!token || token === 'true') {
+    io.err(
+      'This command mutates principals and requires an owner token: ' +
+        'set VOW_OWNER_TOKEN or pass --owner-token <token>.'
+    );
+    return false;
+  }
+  const principal = findPrincipalByToken(store, token);
+  const loaded = loadAuthzStore(root);
+  const decision = decide(loaded, principal, 'users:manage_permissions', {});
+  if (!principal || principal.disabled || principal.role !== 'owner' || !decision.allowed) {
+    io.err('Owner token rejected: not an enabled owner principal.');
+    return false;
+  }
+  return true;
 }
 
 function printTokenOnce(io: AuthzCliIo, principal: Principal, token: string): void {
@@ -220,6 +261,7 @@ async function cmdAdd(root: string, args: string[], io: AuthzCliIo): Promise<num
 
   const store = requireStore(root, io);
   if (!store) return 1;
+  if (!requireOwner(root, store, flags, io)) return 1;
 
   const role = (flag(flags, 'role') ?? 'operator') as Role;
   if (!ROLES.includes(role)) {
@@ -356,7 +398,7 @@ async function cmdSessions(root: string, args: string[], io: AuthzCliIo): Promis
 }
 
 async function cmdRevokeSessions(root: string, args: string[], io: AuthzCliIo): Promise<number> {
-  const { positional } = parseFlags(args);
+  const { positional, flags } = parseFlags(args);
   const id = positional[0];
   if (!id) {
     io.err('Usage: vow authz revoke-sessions <principal-id>');
@@ -364,6 +406,7 @@ async function cmdRevokeSessions(root: string, args: string[], io: AuthzCliIo): 
   }
   const store = requireStore(root, io);
   if (!store) return 1;
+  if (!requireOwner(root, store, flags, io)) return 1;
   if (!store.principals.some((p) => p.id === id)) {
     io.err(`Unknown principal: ${id}`);
     return 1;
@@ -378,7 +421,7 @@ async function cmdRevokeSessions(root: string, args: string[], io: AuthzCliIo): 
 }
 
 async function cmdRevoke(root: string, args: string[], io: AuthzCliIo): Promise<number> {
-  const { positional } = parseFlags(args);
+  const { positional, flags } = parseFlags(args);
   const id = positional[0];
   if (!id) {
     io.err('Usage: vow authz revoke <principal-id>');
@@ -386,6 +429,7 @@ async function cmdRevoke(root: string, args: string[], io: AuthzCliIo): Promise<
   }
   const store = requireStore(root, io);
   if (!store) return 1;
+  if (!requireOwner(root, store, flags, io)) return 1;
   try {
     saveAuthzStore(root, removePrincipal(store, id));
   } catch (err) {
@@ -397,7 +441,7 @@ async function cmdRevoke(root: string, args: string[], io: AuthzCliIo): Promise<
 }
 
 async function cmdRotate(root: string, args: string[], io: AuthzCliIo): Promise<number> {
-  const { positional } = parseFlags(args);
+  const { positional, flags } = parseFlags(args);
   const id = positional[0];
   if (!id) {
     io.err('Usage: vow authz rotate <principal-id>');
@@ -405,6 +449,7 @@ async function cmdRotate(root: string, args: string[], io: AuthzCliIo): Promise<
   }
   const store = requireStore(root, io);
   if (!store) return 1;
+  if (!requireOwner(root, store, flags, io)) return 1;
   const existing = store.principals.find((p) => p.id === id);
   if (!existing) {
     io.err(`Unknown principal: ${id}`);

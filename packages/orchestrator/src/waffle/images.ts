@@ -235,43 +235,27 @@ export async function buildSingleTarget(
           ['-C', cloneDir, 'fetch', '--tags'],
           { cwd: baseDir }
         );
-        if (fetchTags.code !== 0) {
-          debug(
-            `buildSingleTarget "${target.name}": git fetch --tags failed: ${fetchTags.stderr.trim() || `exit code ${fetchTags.code}`}`
-          );
-        }
+        assertCommandSuccess(fetchTags, 'git fetch --tags');
         if (gitConfig.branch) {
           const checkoutBranch = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'checkout', gitConfig.branch],
             { cwd: baseDir }
           );
-          if (checkoutBranch.code !== 0) {
-            debug(
-              `buildSingleTarget "${target.name}": git checkout ${gitConfig.branch} failed: ${checkoutBranch.stderr.trim() || `exit code ${checkoutBranch.code}`}`
-            );
-          }
+          assertCommandSuccess(checkoutBranch, 'git checkout (branch)');
           const pull = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'pull', 'origin', gitConfig.branch],
             { cwd: baseDir }
           );
-          if (pull.code !== 0) {
-            debug(
-              `buildSingleTarget "${target.name}": git pull origin ${gitConfig.branch} failed: ${pull.stderr.trim() || `exit code ${pull.code}`}`
-            );
-          }
+          assertCommandSuccess(pull, 'git pull');
         } else if (gitConfig.commit) {
           const checkoutCommit = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'checkout', gitConfig.commit],
             { cwd: baseDir }
           );
-          if (checkoutCommit.code !== 0) {
-            debug(
-              `buildSingleTarget "${target.name}": git checkout ${gitConfig.commit} failed: ${checkoutCommit.stderr.trim() || `exit code ${checkoutCommit.code}`}`
-            );
-          }
+          assertCommandSuccess(checkoutCommit, 'git checkout (commit)');
         } else if (gitConfig.tag) {
           const checkoutTag = await processManager.runCommandAndWait(
             'git',
@@ -280,9 +264,18 @@ export async function buildSingleTarget(
           );
           assertCommandSuccess(checkoutTag, 'git checkout');
         }
+      } else {
+        // Non-empty directory without .git: building whatever happens
+        // to be there would silently ship a stale/unknown revision.
+        throw new Error(
+          `Build target "${target.name}": clone directory ${cloneDir} exists, is not empty, and is not a git checkout; refusing to build an unverified revision. Remove it or fix target.git.dir.`
+        );
       }
     } catch (gitErr) {
-      log(`[BUILDS] Warning: Git operation for target "${target.name}" failed: ${errMessage(gitErr)}`);
+      // D3 fail-closed: a failed clone/fetch/checkout/pull must not
+      // fall through to building a stale revision.
+      log(`[BUILDS] ERROR: Git operation for target "${target.name}" failed: ${errMessage(gitErr)}`);
+      throw gitErr;
     }
   }
 

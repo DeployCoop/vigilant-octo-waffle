@@ -8,13 +8,24 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
+  export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+fi
 
+# default.env is parsed for ALERT_* keys only, never sourced
+# (sourcing executes $(...) in values). Real environment wins.
 if [[ -f "${SCRIPT_DIR}/default.env" ]]; then
-  set +u
-  # shellcheck source=/dev/null
-  source "${SCRIPT_DIR}/default.env"
-  set -u
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line#export }"
+    if [[ "${line}" =~ ^(ALERT_[A-Z0-9_]+)=(.*)$ && -z "${!BASH_REMATCH[1]:-}" ]]; then
+      key="${BASH_REMATCH[1]}"
+      val="${BASH_REMATCH[2]}"
+      val="${val%\"}"
+      val="${val#\"}"
+      printf -v "${key}" '%s' "${val}"
+      export "${key?}"
+    fi
+  done < "${SCRIPT_DIR}/default.env"
 fi
 
 SLACK_URL="${ALERT_WEBHOOK_SLACK:-}"
@@ -38,30 +49,37 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --title)
+      [[ $# -ge 2 ]] || { echo "Error: --title requires a value." >&2; exit 1; }
       TITLE="$2"
       shift 2
       ;;
     --message|-m)
+      [[ $# -ge 2 ]] || { echo "Error: --message|-m requires a value." >&2; exit 1; }
       MESSAGE="$2"
       shift 2
       ;;
     --severity|-s)
+      [[ $# -ge 2 ]] || { echo "Error: --severity|-s requires a value." >&2; exit 1; }
       SEVERITY="$2"
       shift 2
       ;;
     --source)
+      [[ $# -ge 2 ]] || { echo "Error: --source requires a value." >&2; exit 1; }
       SOURCE="$2"
       shift 2
       ;;
     --slack-url)
+      [[ $# -ge 2 ]] || { echo "Error: --slack-url requires a value." >&2; exit 1; }
       SLACK_URL="$2"
       shift 2
       ;;
     --discord-url)
+      [[ $# -ge 2 ]] || { echo "Error: --discord-url requires a value." >&2; exit 1; }
       DISCORD_URL="$2"
       shift 2
       ;;
     --pagerduty-key)
+      [[ $# -ge 2 ]] || { echo "Error: --pagerduty-key requires a value." >&2; exit 1; }
       PAGERDUTY_KEY="$2"
       shift 2
       ;;
@@ -95,10 +113,19 @@ EOF
       exit 0
       ;;
     *)
-      shift
+      echo "Unknown option: $1" >&2
+      exit 1
       ;;
   esac
 done
+
+case "${SEVERITY}" in
+  info|warning|critical) ;;
+  *)
+    echo "Error: --severity must be info, warning, or critical." >&2
+    exit 1
+    ;;
+esac
 
 cmd_status() {
   local has_slack=false
@@ -153,25 +180,13 @@ send_slack() {
   esac
 
   local payload
-  payload=$(cat << EOF
-{
-  "attachments": [
-    {
-      "color": "${color}",
-      "title": "${TITLE}",
-      "text": "${MESSAGE}",
-      "fields": [
-        {"title": "Severity", "value": "${SEVERITY}", "short": true},
-        {"title": "Source", "value": "${SOURCE}", "short": true}
-      ],
-      "ts": $(date +%s)
-    }
-  ]
-}
-EOF
-)
-
-  curl -s -X POST -H 'Content-type: application/json' --data "${payload}" "${url}" >/dev/null 2>&1 || true
+  payload=$(jq -n --arg color "${color}" --arg title "${TITLE}" \
+    --arg text "${MESSAGE}" --arg severity "${SEVERITY}" \
+    --arg source "${SOURCE}" --argjson ts "$(date +%s)" \
+    '{attachments: [{color: $color, title: $title, text: $text,
+      fields: [{title: "Severity", value: $severity, short: true},
+               {title: "Source", value: $source, short: true}], ts: $ts}]}')
+  curl -fsS --max-time 15 -X POST -H 'Content-type: application/json' --data "${payload}" "${url}" >/dev/null
 }
 
 send_discord() {
@@ -184,24 +199,12 @@ send_discord() {
   esac
 
   local payload
-  payload=$(cat << EOF
-{
-  "embeds": [
-    {
-      "title": "${TITLE}",
-      "description": "${MESSAGE}",
-      "color": ${color},
-      "fields": [
-        {"name": "Severity", "value": "${SEVERITY}", "inline": true},
-        {"name": "Source", "value": "${SOURCE}", "inline": true}
-      ]
-    }
-  ]
-}
-EOF
-)
-
-  curl -s -X POST -H 'Content-type: application/json' --data "${payload}" "${url}" >/dev/null 2>&1 || true
+  payload=$(jq -n --arg title "${TITLE}" --arg description "${MESSAGE}" \
+    --argjson color "${color}" --arg severity "${SEVERITY}" --arg source "${SOURCE}" \
+    '{embeds: [{title: $title, description: $description, color: $color,
+      fields: [{name: "Severity", value: $severity, inline: true},
+               {name: "Source", value: $source, inline: true}]}]}')
+  curl -fsS --max-time 15 -X POST -H 'Content-type: application/json' --data "${payload}" "${url}" >/dev/null
 }
 
 send_pagerduty() {
@@ -214,37 +217,22 @@ send_pagerduty() {
   esac
 
   local payload
-  payload=$(cat << EOF
-{
-  "routing_key": "${key}",
-  "event_action": "trigger",
-  "payload": {
-    "summary": "${TITLE}: ${MESSAGE}",
-    "source": "${SOURCE}",
-    "severity": "${pd_severity}"
-  }
-}
-EOF
-)
-
-  curl -s -X POST -H 'Content-type: application/json' --data "${payload}" "https://events.pagerduty.com/v2/enqueue" >/dev/null 2>&1 || true
+  payload=$(jq -n --arg key "${key}" --arg summary "${TITLE}: ${MESSAGE}" \
+    --arg source "${SOURCE}" --arg severity "${pd_severity}" \
+    '{routing_key: $key, event_action: "trigger",
+      payload: {summary: $summary, source: $source, severity: $severity}}')
+  curl -fsS --max-time 15 -X POST -H 'Content-type: application/json' --data "${payload}" "https://events.pagerduty.com/v2/enqueue" >/dev/null
 }
 
 send_generic() {
   local url="$1"
   local payload
-  payload=$(cat << EOF
-{
-  "title": "${TITLE}",
-  "message": "${MESSAGE}",
-  "severity": "${SEVERITY}",
-  "source": "${SOURCE}",
-  "timestamp": "$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-}
-EOF
-)
-
-  curl -s -X POST -H 'Content-type: application/json' --data "${payload}" "${url}" >/dev/null 2>&1 || true
+  payload=$(jq -n --arg title "${TITLE}" --arg message "${MESSAGE}" \
+    --arg severity "${SEVERITY}" --arg source "${SOURCE}" \
+    --arg timestamp "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+    '{title: $title, message: $message, severity: $severity,
+      source: $source, timestamp: $timestamp}')
+  curl -fsS --max-time 15 -X POST -H 'Content-type: application/json' --data "${payload}" "${url}" >/dev/null
 }
 
 cmd_send() {
@@ -252,46 +240,65 @@ cmd_send() {
     MESSAGE="Cluster alert triggered with severity '${SEVERITY}'."
   fi
 
-  local sent_count=0
+  local configured=0
+  [[ -n "${SLACK_URL}" ]] && configured=$((configured + 1))
+  [[ -n "${DISCORD_URL}" ]] && configured=$((configured + 1))
+  [[ -n "${PAGERDUTY_KEY}" ]] && configured=$((configured + 1))
+  [[ -n "${GENERIC_URL}" ]] && configured=$((configured + 1))
 
+  if [[ ${configured} -eq 0 ]]; then
+    if [[ "${JSON_OUTPUT}" == "true" ]]; then
+      jq -n --arg severity "${SEVERITY}" --arg title "${TITLE}" \
+        '{success: false, channelsDispatched: 0, channelsFailed: 0,
+          severity: $severity, title: $title,
+          error: "no alert channels configured"}'
+    else
+      echo "Error: No alert webhooks configured. Alert NOT dispatched:" >&2
+      echo "  [${SEVERITY^^}] ${TITLE}: ${MESSAGE}" >&2
+    fi
+    return 1
+  fi
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "Error: jq required to build alert payloads safely; alert NOT dispatched." >&2
+    return 1
+  fi
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "Error: curl unavailable; alert NOT dispatched." >&2
+    return 1
+  fi
+
+  local sent_count=0 failed_count=0
   if [[ -n "${SLACK_URL}" ]]; then
-    send_slack "${SLACK_URL}"
-    sent_count=$((sent_count + 1))
+    if send_slack "${SLACK_URL}"; then sent_count=$((sent_count + 1));
+    else echo "Error: Slack alert dispatch failed." >&2; failed_count=$((failed_count + 1)); fi
   fi
-
   if [[ -n "${DISCORD_URL}" ]]; then
-    send_discord "${DISCORD_URL}"
-    sent_count=$((sent_count + 1))
+    if send_discord "${DISCORD_URL}"; then sent_count=$((sent_count + 1));
+    else echo "Error: Discord alert dispatch failed." >&2; failed_count=$((failed_count + 1)); fi
   fi
-
   if [[ -n "${PAGERDUTY_KEY}" ]]; then
-    send_pagerduty "${PAGERDUTY_KEY}"
-    sent_count=$((sent_count + 1))
+    if send_pagerduty "${PAGERDUTY_KEY}"; then sent_count=$((sent_count + 1));
+    else echo "Error: PagerDuty alert dispatch failed." >&2; failed_count=$((failed_count + 1)); fi
   fi
-
   if [[ -n "${GENERIC_URL}" ]]; then
-    send_generic "${GENERIC_URL}"
-    sent_count=$((sent_count + 1))
+    if send_generic "${GENERIC_URL}"; then sent_count=$((sent_count + 1));
+    else echo "Error: generic webhook alert dispatch failed." >&2; failed_count=$((failed_count + 1)); fi
   fi
 
+  local success=true
+  [[ ${failed_count} -gt 0 ]] && success=false
   if [[ "${JSON_OUTPUT}" == "true" ]]; then
-    cat << EOF
-{
-  "success": true,
-  "channelsDispatched": ${sent_count},
-  "severity": "${SEVERITY}",
-  "title": "${TITLE}"
-}
-EOF
-    return 0
-  fi
-
-  if [[ ${sent_count} -eq 0 ]]; then
-    echo "Notice: No alert webhooks configured in environment. Alert logged locally:"
-    echo "  [${SEVERITY^^}] ${TITLE}: ${MESSAGE}"
-  else
+    jq -n --argjson success "${success}" --argjson sent "${sent_count}" \
+      --argjson failed "${failed_count}" --arg severity "${SEVERITY}" \
+      --arg title "${TITLE}" \
+      '{success: $success, channelsDispatched: $sent,
+        channelsFailed: $failed, severity: $severity, title: $title}'
+  elif [[ "${success}" == "true" ]]; then
     echo "Alert successfully dispatched to ${sent_count} channels."
+  else
+    echo "Alert dispatch FAILED for ${failed_count} of ${configured} channels." >&2
   fi
+  [[ "${success}" == "true" ]]
 }
 
 case "${ACTION}" in
@@ -308,6 +315,7 @@ case "${ACTION}" in
     cmd_send
     ;;
   *)
-    cmd_status
+    echo "Unknown action: ${ACTION} (expected status|send|test)" >&2
+    exit 1
     ;;
 esac

@@ -7,6 +7,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
+# Test seams with safe defaults.
+REGISTRIES_DIR="${VOW_REGISTRIES_DIR:-/etc/rancher/k3s}"
+K3S_YAML="${VOW_K3S_YAML:-/etc/rancher/k3s/k3s.yaml}"
+
 SOURCE_REGISTRIES=""
 SSH_TARGET=""
 SSH_PORT="22"
@@ -80,6 +84,14 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# YAML single-quoted scalar: embedded single quotes double; newlines
+# are rejected by the caller (they cannot be represented safely here).
+yaml_single_quote() {
+  local v="$1"
+  v=${v//\'/\'\'}
+  printf "'%s'" "${v}"
+}
+
 # Resolve registries.yaml content
 resolve_registries_file() {
   if [[ -n "${SOURCE_REGISTRIES}" && -f "${SOURCE_REGISTRIES}" ]]; then
@@ -89,6 +101,7 @@ resolve_registries_file() {
 
   local gen="${PROJECT_ROOT}/.secrets/registries.yaml"
   mkdir -p "${PROJECT_ROOT}/.secrets"
+  chmod 700 "${PROJECT_ROOT}/.secrets"
 
   # Only reuse existing if it does not contain empty or unexpanded auth credentials
   if [[ -f "${gen}" ]] && ! grep -q '\${' "${gen}" && ! grep -qE '(username|password):[[:space:]]*(""|\x27\x27|[[:space:]]*$)' "${gen}"; then
@@ -101,24 +114,30 @@ resolve_registries_file() {
     return 0
   fi
 
-  # Generate clean registries.yaml
-  cat << 'EOF_REG' > "${gen}"
+  # Generate clean registries.yaml (0600: it may carry credentials)
+  (umask 077; cat << 'EOF_REG' > "${gen}"
 mirrors:
   docker.io:
     endpoint:
       - "https://registry-1.docker.io"
 EOF_REG
+  )
 
   # Only append auth config if non-empty, non-variable credentials are provided
-  if [[ -n "${DOCKER_USERNAME:-}" && -n "${DOCKER_PASSWORD:-}" && "${DOCKER_USERNAME}" != \${* && "${DOCKER_PASSWORD}" != \${* ]]; then
-    cat << EOF_AUTH >> "${gen}"
-configs:
-  "docker.io":
-    auth:
-      username: "${DOCKER_USERNAME}"
-      password: "${DOCKER_PASSWORD}"
-EOF_AUTH
+  if [[ -n "${DOCKER_USERNAME:-}" && -n "${DOCKER_PASSWORD:-}" && "${DOCKER_USERNAME}" != \$* && "${DOCKER_PASSWORD}" != \$* ]]; then
+    if [[ "${DOCKER_USERNAME}" == *$'\n'* || "${DOCKER_PASSWORD}" == *$'\n'* ]]; then
+      echo "Error: registry credentials must not contain newlines." >&2
+      return 1
+    fi
+    {
+      echo "configs:"
+      echo '  "docker.io":'
+      echo "    auth:"
+      printf '      username: %s\n' "$(yaml_single_quote "${DOCKER_USERNAME}")"
+      printf '      password: %s\n' "$(yaml_single_quote "${DOCKER_PASSWORD}")"
+    } >> "${gen}"
   fi
+  chmod 600 "${gen}"
 
   echo "${gen}"
 }
@@ -126,29 +145,32 @@ EOF_AUTH
 REG_FILE=$(resolve_registries_file)
 
 deploy_local() {
-  echo "==> Configuring /etc/rancher/k3s/registries.yaml locally..."
+  echo "==> Configuring ${REGISTRIES_DIR}/registries.yaml locally..."
 
   if [[ $(id -u) -eq 0 ]]; then
-    mkdir -p /etc/rancher/k3s
-    cp -v "${REG_FILE}" /etc/rancher/k3s/registries.yaml
-    chmod 644 /etc/rancher/k3s/registries.yaml
+    mkdir -p "${REGISTRIES_DIR}"
+    cp -v "${REG_FILE}" "${REGISTRIES_DIR}/registries.yaml"
+    chmod 600 "${REGISTRIES_DIR}/registries.yaml"
   else
-    sudo mkdir -p /etc/rancher/k3s
-    sudo cp -v "${REG_FILE}" /etc/rancher/k3s/registries.yaml
-    sudo chmod 644 /etc/rancher/k3s/registries.yaml
+    sudo mkdir -p "${REGISTRIES_DIR}"
+    sudo cp -v "${REG_FILE}" "${REGISTRIES_DIR}/registries.yaml"
+    sudo chmod 600 "${REGISTRIES_DIR}/registries.yaml"
   fi
 
   if [[ "${COPY_KUBECONFIG}" == "true" ]]; then
-    if [[ -f /etc/rancher/k3s/k3s.yaml ]]; then
+    if [[ -f "${K3S_YAML}" ]]; then
       mkdir -p ~/.kube
       if [[ $(id -u) -eq 0 ]]; then
-        cp -v /etc/rancher/k3s/k3s.yaml ~/.kube/config
+        cp -v "${K3S_YAML}" ~/.kube/config
       else
-        sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config
+        sudo cp "${K3S_YAML}" ~/.kube/config
         sudo chown "$(id -u):$(id -g)" ~/.kube/config
       fi
       chmod 600 ~/.kube/config
       echo "  [OK] Copied k3s.yaml to ~/.kube/config"
+    else
+      echo "Error: --copy-kubeconfig requested but ${K3S_YAML} does not exist." >&2
+      return 1
     fi
   fi
 
@@ -174,14 +196,32 @@ deploy_remote() {
     scp_opts+=(-i "${SSH_KEY}")
   fi
 
-  ssh "${ssh_opts[@]}" "${host}" "sudo mkdir -p /etc/rancher/k3s"
-  scp "${scp_opts[@]}" "${REG_FILE}" "${host}:/tmp/registries.yaml"
-  ssh "${ssh_opts[@]}" "${host}" "sudo mv /tmp/registries.yaml /etc/rancher/k3s/registries.yaml && sudo chmod 644 /etc/rancher/k3s/registries.yaml"
-  echo "  [OK] Deployed /etc/rancher/k3s/registries.yaml to ${host}"
+  ssh "${ssh_opts[@]}" "${host}" "sudo mkdir -p ${REGISTRIES_DIR}"
+  # Stage via a remote mktemp file (0600 by construction), never the
+  # predictable /tmp/registries.yaml a local user could pre-plant.
+  local remote_tmp
+  remote_tmp=$(ssh "${ssh_opts[@]}" "${host}" "mktemp /tmp/registries.yaml.XXXXXX")
+  if [[ ! "${remote_tmp}" =~ ^/tmp/registries\.yaml\.[A-Za-z0-9]+$ ]]; then
+    echo "Error: unexpected remote staging path from ${host}: ${remote_tmp}" >&2
+    return 1
+  fi
+  scp "${scp_opts[@]}" "${REG_FILE}" "${host}:${remote_tmp}"
+  ssh "${ssh_opts[@]}" "${host}" "sudo mv ${remote_tmp} ${REGISTRIES_DIR}/registries.yaml && sudo chmod 600 ${REGISTRIES_DIR}/registries.yaml"
+  echo "  [OK] Deployed ${REGISTRIES_DIR}/registries.yaml to ${host}"
 
-  if [[ "${COPY_KUBECONFIG}" == "true" && -f /etc/rancher/k3s/k3s.yaml ]]; then
-    scp "${scp_opts[@]}" /etc/rancher/k3s/k3s.yaml "${host}:/tmp/k3s.yaml"
-    ssh "${ssh_opts[@]}" "${host}" "mkdir -p ~/.kube && sudo mv /tmp/k3s.yaml ~/.kube/config && sudo chown \$(id -u):\$(id -g) ~/.kube/config && chmod 600 ~/.kube/config"
+  if [[ "${COPY_KUBECONFIG}" == "true" ]]; then
+    if [[ ! -f "${K3S_YAML}" ]]; then
+      echo "Error: --copy-kubeconfig requested but ${K3S_YAML} does not exist." >&2
+      return 1
+    fi
+    local remote_kube_tmp
+    remote_kube_tmp=$(ssh "${ssh_opts[@]}" "${host}" "mktemp /tmp/k3s.yaml.XXXXXX")
+    if [[ ! "${remote_kube_tmp}" =~ ^/tmp/k3s\.yaml\.[A-Za-z0-9]+$ ]]; then
+      echo "Error: unexpected remote staging path from ${host}: ${remote_kube_tmp}" >&2
+      return 1
+    fi
+    scp "${scp_opts[@]}" "${K3S_YAML}" "${host}:${remote_kube_tmp}"
+    ssh "${ssh_opts[@]}" "${host}" "mkdir -p ~/.kube && sudo mv ${remote_kube_tmp} ~/.kube/config && sudo chown \$(id -u):\$(id -g) ~/.kube/config && chmod 600 ~/.kube/config"
     echo "  [OK] Copied k3s.yaml to ~/.kube/config on ${host}"
   fi
 }
@@ -192,14 +232,23 @@ if [[ -n "${TARGETS_FILE}" ]]; then
     exit 1
   fi
 
-  # Deploy locally first
-  deploy_local
-
+  # D12: --targets deploys to the listed hosts only. It must not
+  # reconfigure the local node (or overwrite ~/.kube/config via
+  # --copy-kubeconfig) as a side effect; run with no --targets /
+  # --remote for a local deploy.
+  failures=0
   while IFS= read -r line || [[ -n "$line" ]]; do
     target=$(echo "${line}" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
     [[ -z "${target}" || "${target}" =~ ^# ]] && continue
-    deploy_remote "${target}"
+    if ! deploy_remote "${target}"; then
+      echo "Error: deploy to ${target} failed." >&2
+      failures=$((failures + 1))
+    fi
   done < "${TARGETS_FILE}"
+  if [[ ${failures} -gt 0 ]]; then
+    echo "Error: registries deploy failed on ${failures} host(s)." >&2
+    exit 1
+  fi
 elif [[ -n "${SSH_TARGET}" ]]; then
   deploy_remote "${SSH_TARGET}"
 else

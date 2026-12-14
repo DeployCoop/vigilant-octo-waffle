@@ -16,6 +16,7 @@ import {
   type WaffleStep,
 } from './schema.js';
 import { WaffleRunner } from './runner.js';
+import { assertSafeGitValue } from './images.js';
 import { getChartsDirectory } from '../config.js';
 
 function errMessage(err: unknown): string {
@@ -344,9 +345,18 @@ export class WaffleWatcher extends EventEmitter {
           const result = await this.rebuildTarget(target.name, changeInfo.reason);
           rebuilds.push(result);
 
-          // Update recorded state
-          target.lastSha = changeInfo.newSha || target.lastSha;
-          target.lastMtime = changeInfo.newMtime || target.lastMtime;
+          // D6: recorded state advances only on a successful rebuild.
+          // Advancing after a failure would make the change invisible
+          // to every later poll, so the broken revision would never
+          // be retried.
+          if (result.error) {
+            this.log(
+              `[WATCHER] Rebuild of "${target.name}" failed (${result.error}); recorded state NOT advanced, will retry on next poll.`
+            );
+          } else {
+            target.lastSha = changeInfo.newSha || target.lastSha;
+            target.lastMtime = changeInfo.newMtime || target.lastMtime;
+          }
         }
       } catch (err) {
         this.log(`[WATCHER] Error inspecting target "${target.name}": ${errMessage(err)}`);
@@ -354,8 +364,8 @@ export class WaffleWatcher extends EventEmitter {
       }
     }
 
-    // If any rebuild occurred and umbrella rebuilding is requested
-    if (rebuilds.length > 0 && this.rebuildUmbrella && !this.dryRun) {
+    // If any rebuild succeeded and umbrella rebuilding is requested
+    if (rebuilds.some((r) => !r.error) && this.rebuildUmbrella && !this.dryRun) {
       await this.updateUmbrellaChart();
     }
 
@@ -365,6 +375,67 @@ export class WaffleWatcher extends EventEmitter {
       changesDetected,
       rebuilds,
     };
+  }
+
+  /**
+   * D8: fetch the target branch and fast-forward the local checkout
+   * to FETCH_HEAD. The old code fetched `--depth 1` and then compared
+   * local HEAD against itself, so remote commits were never seen.
+   * Divergence (neither side an ancestor of the other) fails closed:
+   * the watcher reports an error and does not advance recorded state
+   * instead of silently building the stale local revision.
+   */
+  private async fetchRemoteTarget(target: WaffleWatchTarget): Promise<void> {
+    const branch = target.gitBranch || 'main';
+    assertSafeGitValue(target.name, 'branch', branch);
+    const git = (args: string[]) =>
+      processManager.runCommandAndWait('git', args, {
+        cwd: target.context,
+        timeoutMs: 30000,
+        persist: false,
+      });
+
+    // Q8: argv form through the task executor. persist: false — this
+    // runs every poll cycle per target (see RunCommandOptions).
+    const fetch = await git(['fetch', 'origin', branch]);
+    if (fetch.code !== 0) {
+      throw new Error(
+        `git fetch origin ${branch} failed for target "${target.name}": ${fetch.stderr.trim() || `exit code ${fetch.code}`}`
+      );
+    }
+    const fetchHead = await git(['rev-parse', 'FETCH_HEAD']);
+    const head = await git(['rev-parse', 'HEAD']);
+    if (fetchHead.code !== 0 || head.code !== 0) {
+      throw new Error(
+        `cannot resolve HEAD/FETCH_HEAD for target "${target.name}" after fetch; refusing to guess the revision`
+      );
+    }
+    const remoteSha = fetchHead.stdout.trim();
+    const localSha = head.stdout.trim();
+    if (remoteSha === localSha) return;
+
+    const localIsAncestor = await git(['merge-base', '--is-ancestor', localSha, remoteSha]);
+    if (localIsAncestor.code === 0) {
+      const merge = await git(['merge', '--ff-only', remoteSha]);
+      if (merge.code !== 0) {
+        throw new Error(
+          `fast-forward of target "${target.name}" to ${remoteSha.substring(0, 7)} failed: ${merge.stderr.trim() || `exit code ${merge.code}`}`
+        );
+      }
+      this.log(
+        `[WATCHER] [${target.name}] Fast-forwarded ${localSha.substring(0, 7)} -> ${remoteSha.substring(0, 7)} from origin/${branch}.`
+      );
+      return;
+    }
+    const remoteIsAncestor = await git(['merge-base', '--is-ancestor', remoteSha, localSha]);
+    if (remoteIsAncestor.code === 0) {
+      // Local checkout is ahead of the remote; nothing to pull. The
+      // local-change detection below still applies.
+      return;
+    }
+    throw new Error(
+      `target "${target.name}" has diverged from origin/${branch} (local ${localSha.substring(0, 7)}, remote ${remoteSha.substring(0, 7)}); refusing to build either side until the checkout is reconciled (a shallow clone can also cause this)`
+    );
   }
 
   /**
@@ -381,18 +452,7 @@ export class WaffleWatcher extends EventEmitter {
 
     if (isGit) {
       if (this.fetchRemote && !this.dryRun) {
-        try {
-          // Q8: argv form through the task executor. persist: false —
-          // this runs every poll cycle per target; recording every
-          // fetch would flood the task store (see RunCommandOptions).
-          await processManager.runCommandAndWait('git', ['fetch', '--depth', '1'], {
-            cwd: target.context,
-            timeoutMs: 10000,
-            persist: false,
-          });
-        } catch {
-          // Ignore transient network/git fetch errors
-        }
+        await this.fetchRemoteTarget(target);
       }
 
       const currentSha = await this.getGitSha(target.context);
@@ -587,12 +647,15 @@ export class WaffleWatcher extends EventEmitter {
         ['get', 'deployments', '-n', ns, '-o', 'jsonpath={.items[*].metadata.name}'],
         { cwd: this.baseDir, env }
       );
-      const stdout = deployResult.code === 0 ? deployResult.stdout : '';
+      // A failed listing is not "no deployment matched".
+      assertCommandSuccess(deployResult, `kubectl get deployments -n ${ns}`);
+      const stdout = deployResult.stdout;
 
       const deployments = stdout.split(/\s+/).filter(Boolean);
-      const matched = deployments.find(
-        (d) => d === release || d === target.name || d.includes(target.name) || d.includes(release)
-      );
+      // D7: exact name match only. Substring matching restarted
+      // unrelated deployments whose names merely contained the
+      // release/target name (e.g. "app" matching "app-canary").
+      const matched = deployments.find((d) => d === release || d === target.name);
 
       if (matched) {
         // Q8: rollout runs through the task executor (validator +
@@ -620,8 +683,10 @@ export class WaffleWatcher extends EventEmitter {
         return false;
       }
     } catch (err) {
-      this.log(`[WATCHER] [${target.name}] Rollout notice: ${errMessage(err)}`);
-      return false;
+      // Rollout failures propagate so rebuildTarget records an error
+      // and checkOnce does not advance recorded state (D6).
+      this.log(`[WATCHER] [${target.name}] Rollout failed: ${errMessage(err)}`);
+      throw err;
     }
   }
 

@@ -8,17 +8,57 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
-
-# Source environment for defaults if present
-if [[ -f "${SCRIPT_DIR}/default.env" ]]; then
-  set +u
-  # shellcheck source=/dev/null
-  source "${SCRIPT_DIR}/default.env"
-  set -u
+if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
+  export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
 fi
 
-K3S_MANIFEST_DIR="/var/lib/rancher/k3s/server/manifests"
+# default.env is parsed for THIS_K3S_HA_VIP only, never sourced
+# (sourcing executes $(...) in values).
+if [[ -z "${THIS_K3S_HA_VIP:-}" && -f "${SCRIPT_DIR}/default.env" ]]; then
+  THIS_K3S_HA_VIP=$(sed -n 's/^THIS_K3S_HA_VIP=//p' "${SCRIPT_DIR}/default.env" | head -n 1 | tr -d '"')
+  export THIS_K3S_HA_VIP
+fi
+
+K3S_MANIFEST_DIR="${VOW_K3S_MANIFEST_DIR:-/var/lib/rancher/k3s/server/manifests}"
+
+json_escape() {
+  local v="$1"
+  v=${v//\\/\\\\}
+  v=${v//\"/\\\"}
+  v=${v//$'\n'/\\n}
+  v=${v//$'\r'/\\r}
+  v=${v//$'\t'/\\t}
+  printf '%s' "${v}"
+}
+
+validate_vip_inputs() {
+  local vip="$1" iface="$2" mode="$3" version="$4"
+  # IPv4 with octet range check, or IPv6 (hex groups + colons).
+  if [[ "${vip}" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+    local octet
+    for octet in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
+      if [[ ${octet} -gt 255 ]]; then
+        echo "Error: VIP '${vip}' has an octet above 255." >&2
+        return 1
+      fi
+    done
+  elif [[ ! "${vip}" =~ ^[0-9A-Fa-f:]+$ || "${vip}" != *:* ]]; then
+    echo "Error: VIP '${vip}' is not a valid IPv4 or IPv6 address." >&2
+    return 1
+  fi
+  if [[ ! "${iface}" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+    echo "Error: interface '${iface}' is not a valid interface name." >&2
+    return 1
+  fi
+  if [[ "${mode}" != "arp" && "${mode}" != "bgp" ]]; then
+    echo "Error: mode '${mode}' must be arp or bgp." >&2
+    return 1
+  fi
+  if [[ ! "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.-]+)?$ ]]; then
+    echo "Error: version '${version}' is not a pinned release tag." >&2
+    return 1
+  fi
+}
 DEFAULT_VIP="${THIS_K3S_HA_VIP:-192.168.1.100}"
 KUBE_VIP_VERSION="${KUBE_VIP_VERSION:-v1.3.2}"
 
@@ -201,6 +241,7 @@ cmd_setup() {
   local iface="${INTERFACE:-$(detect_interface)}"
   local mode="${MODE:-arp}"
   local version="${VERSION:-$KUBE_VIP_VERSION}"
+  validate_vip_inputs "${vip}" "${iface}" "${mode}" "${version}"
 
   echo "============================================================"
   echo "Deploying kube-vip Floating Virtual IP Controller"
@@ -245,6 +286,7 @@ cmd_setup() {
 cmd_status() {
   local vip="${VIP:-$DEFAULT_VIP}"
   local iface="${INTERFACE:-$(detect_interface)}"
+  validate_vip_inputs "${vip}" "${iface}" "arp" "${KUBE_VIP_VERSION}"
 
   local local_bound=false
   if ip addr show 2>/dev/null | grep -qw "${vip}"; then
@@ -272,13 +314,13 @@ cmd_status() {
   if [[ "${JSON_OUTPUT}" == "true" ]]; then
     cat << EOF
 {
-  "vip": "${vip}",
-  "interface": "${iface}",
+  "vip": "$(json_escape "${vip}")",
+  "interface": "$(json_escape "${iface}")",
   "localBound": ${local_bound},
   "reachable": ${reachable},
   "manifestDeployed": ${manifest_present},
   "runningPods": ${pods_running},
-  "currentLeader": "${leader}"
+  "currentLeader": "$(json_escape "${leader}")"
 }
 EOF
     return 0
@@ -313,8 +355,8 @@ cmd_teardown() {
 
   if command -v kubectl >/dev/null 2>&1; then
     echo "Cleaning up kube-system DaemonSet and leases..."
-    kubectl delete daemonset kube-vip-ds -n kube-system --ignore-not-found=true >/dev/null 2>&1 || true
-    kubectl delete lease plndr-cp-lock -n kube-system --ignore-not-found=true >/dev/null 2>&1 || true
+    kubectl delete daemonset kube-vip-ds -n kube-system --ignore-not-found=true
+    kubectl delete lease plndr-cp-lock -n kube-system --ignore-not-found=true
   fi
 
   echo "✓ kube-vip successfully decommissioned."
@@ -334,18 +376,22 @@ JSON_OUTPUT="false"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --vip)
+      [[ $# -ge 2 ]] || { echo "Error: --vip requires a value." >&2; exit 1; }
       VIP="$2"
       shift 2
       ;;
     --interface)
+      [[ $# -ge 2 ]] || { echo "Error: --interface requires a value." >&2; exit 1; }
       INTERFACE="$2"
       shift 2
       ;;
     --mode)
+      [[ $# -ge 2 ]] || { echo "Error: --mode requires a value." >&2; exit 1; }
       MODE="$2"
       shift 2
       ;;
     --version)
+      [[ $# -ge 2 ]] || { echo "Error: --version requires a value." >&2; exit 1; }
       VERSION="$2"
       shift 2
       ;;
