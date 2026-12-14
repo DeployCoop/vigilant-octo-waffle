@@ -109,13 +109,11 @@ json_escape() {
 }
 
 latest_cert_file() {
-  local f newest="" newest_mtime=-1 mtime
+  local f newest=""
   [[ -d "${DRILL_LOG_DIR}" ]] || return 0
   for f in "${DRILL_LOG_DIR}"/dr_cert_*.json; do
     [[ -f "${f}" ]] || continue
-    mtime=$(stat -c %Y "${f}" 2>/dev/null || echo 0)
-    if [[ "${mtime}" -gt "${newest_mtime}" ]]; then
-      newest_mtime="${mtime}"
+    if [[ -z "${newest}" || "${f}" -nt "${newest}" ]]; then
       newest="${f}"
     fi
   done
