@@ -3,6 +3,8 @@
 # Configuration lives in /config on the persistent volume and survives
 # upgrades; first boot is the normal Home Assistant onboarding in the UI.
 
+# Home Assistant is single-instance (stateful /config, Recreate strategy):
+# the Deployment template fails rendering if this is raised above 1.
 replicaCount: 1
 
 # Home Assistant is stateful and single-instance: always Recreate, so a
@@ -23,7 +25,10 @@ fullnameOverride: ""
 
 serviceAccount:
   create: true
-  automount: true
+  # Home Assistant needs no Kubernetes API access, so do not automount a
+  # service-account token into the pod (audit L4). Set true only if an
+  # integration you run genuinely calls the Kubernetes API.
+  automount: false
   annotations: {}
   name: ""
 
@@ -31,7 +36,17 @@ podAnnotations: {}
 podLabels:
   app.kubernetes.io/part-of: vigilant-octo-waffle
 
-podSecurityContext: {}
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+  # runAsNonRoot is deliberately NOT defaulted: the official Home
+  # Assistant image runs as root and expects to own/write /config (and
+  # may need root for device access), so forcing non-root can break
+  # first boot and existing installs. Opt in only after chowning the
+  # /config volume to your chosen uid/gid, e.g.:
+  # runAsNonRoot: true
+  # runAsUser: 1000
+  # fsGroup: 1000
 
 securityContext:
   allowPrivilegeEscalation: false
@@ -56,6 +71,11 @@ service:
   targetPort: 8123
 
 ingress:
+  # Enabled by default to preserve existing installs, but the host and
+  # issuer below are EXAMPLES: you must change ingress.host (and the
+  # cert-manager issuer annotation) to your real hostname/issuer before
+  # installing, or disable the ingress. NOTES.txt warns at install time
+  # if the example host is still set.
   enabled: true
   className: "nginx"
   annotations:
@@ -66,6 +86,9 @@ ingress:
     secretName: "home-assistant-tls"
 
 persistence:
+  # WARNING: setting enabled: false puts /config on an emptyDir — all
+  # Home Assistant configuration is LOST on every pod restart. Only do
+  # this for throwaway evaluation installs. NOTES.txt warns at install.
   enabled: true
   # Set to the name of an existing PVC to reuse it instead of creating one.
   existingClaim: ""

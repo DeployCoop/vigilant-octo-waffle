@@ -22,3 +22,15 @@ your admin user there. Your config lives on the persistent volume at
 MQTT: this chart does not bundle a broker. The repo already has one at
 argo/ar80-mosquitto — point the MQTT integration at that broker once
 both are running.
+
+{{- if not .Values.persistence.enabled }}
+WARNING: persistence.enabled=false — /config is on an emptyDir and ALL
+Home Assistant configuration will be LOST when the pod restarts. Enable
+persistence (the default) for any install you intend to keep.
+{{- end }}
+{{- if and .Values.ingress.enabled (eq .Values.ingress.host "home-assistant.example.com") }}
+WARNING: ingress.host is still the example "home-assistant.example.com".
+Set ingress.host (and the cert-manager issuer annotation) to your real
+hostname/issuer, or disable the ingress — as shipped it will not resolve
+to this release.
+{{- end }}

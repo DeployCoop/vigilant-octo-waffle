@@ -6,4 +6,13 @@ metadata:
     app.kubernetes.io/name: argocd-cmd-params-cm
     app.kubernetes.io/part-of: argocd
 data:
-  server.insecure: "true"
+  # Audit L10: was "true" (argocd-server serving plain HTTP). The ingress
+  # in this directory already expects backend TLS (ssl-passthrough /
+  # backend-protocol HTTPS, or Traefik scheme: https to port 443), so the
+  # server must terminate TLS itself: "false". The ingress presents /
+  # passes through argocd-server's own (self-signed unless you install a
+  # real cert) certificate — clients/CLI must trust it or use a proper
+  # cert; do not "fix" trust errors by flipping this back to "true".
+  # Note: the Traefik variant's plaintext h2c gRPC route and any CLI
+  # --insecure defaults assume the old setting and need revisiting.
+  server.insecure: "false"

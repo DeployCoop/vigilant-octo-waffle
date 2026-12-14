@@ -23,9 +23,17 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  // Pairing-token redemption: deliberately unauthenticated (the token
+  // itself is the credential, minted by the guarded GET above). This is
+  // the one handler on the coverage test's per-handler allowlist
+  // (api/coverage.test.ts, M9) — do not add other open handlers here.
   try {
-    const body = await req.json();
-    const { token } = body;
+    const body = await req.json().catch(() => ({}));
+    const { token } = body ?? {};
+
+    if (typeof token !== 'string' || token.trim() === '') {
+      return NextResponse.json({ valid: false });
+    }
 
     const isValid = validatePairingToken(token);
     return NextResponse.json({ valid: isValid });

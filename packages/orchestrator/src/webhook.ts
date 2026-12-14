@@ -2,15 +2,13 @@ import * as https from 'node:https';
 import { execFileAsync, assertK8sObjectName } from './exec-argv.js';
 
 /**
- * POSTs JSON to an https URL with certificate verification disabled for
- * THIS request only. (The previous implementation flipped the process-wide
- * NODE_TLS_REJECT_UNAUTHORIZED env var for the duration of a fetch, which
- * silently disabled TLS verification for every other in-flight request in
- * the server.) The ArgoCD ingress here is a local-cluster endpoint with a
- * self-signed/mkcert certificate, which is why verification is off — keep
- * it scoped to this one call.
+ * POSTs JSON to an https URL with normal TLS certificate verification.
+ * The ArgoCD ingress certificate must therefore chain to a CA Node
+ * trusts (e.g. via NODE_EXTRA_CA_CERTS for a local mkcert CA); there is
+ * deliberately no rejectUnauthorized:false escape hatch here, because
+ * the target host is influenced by the webhook request body.
  */
-function httpsPostJsonInsecure(url: string, payload: string): Promise<number> {
+function httpsPostJson(url: string, payload: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const req = https.request(
       url,
@@ -22,7 +20,6 @@ function httpsPostJsonInsecure(url: string, payload: string): Promise<number> {
           'X-GitHub-Event': 'push',
           'X-GitHub-Delivery': 'vow-' + Date.now(),
         },
-        rejectUnauthorized: false,
         timeout: 10000,
       },
       (res) => {
@@ -36,20 +33,54 @@ function httpsPostJsonInsecure(url: string, payload: string): Promise<number> {
   });
 }
 
-function isValidDomain(domain: string): boolean {
-  return (
-    domain.length <= 253 &&
-    /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i.test(domain)
-  );
+/** Strict hostname: dot-separated labels, no scheme/port/path/underscore. */
+function normalizeDomain(domain: string): string | null {
+  const normalized = domain.trim().toLowerCase().replace(/\.$/, '');
+  if (normalized.length === 0 || normalized.length > 253) return null;
+  const labels = normalized.split('.');
+  if (labels.length < 2) return null;
+  for (const label of labels) {
+    if (label.length === 0 || label.length > 63) return null;
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(label)) return null;
+  }
+  return normalized;
+}
+
+/**
+ * Operator-configured domain (VOW_DOMAIN, falling back to the shell
+ * stack's THIS_DOMAIN). A scheme/path or a leading `argocd.` label in
+ * the configured value is tolerated and stripped. `invalid` is set
+ * when a value is configured but is not a valid hostname.
+ */
+function configuredDomain(
+  env: NodeJS.ProcessEnv = process.env
+): { domain: string | null; invalid: boolean } {
+  const raw = env['VOW_DOMAIN']?.trim() || env['THIS_DOMAIN']?.trim();
+  if (!raw) return { domain: null, invalid: false };
+  const bare = raw.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0];
+  const normalized = normalizeDomain(bare);
+  // A configured-but-malformed domain must fail closed, not silently
+  // fall back to accepting any caller-chosen domain.
+  if (!normalized) return { domain: null, invalid: true };
+  return {
+    domain: normalized.startsWith('argocd.') ? normalized.slice('argocd.'.length) : normalized,
+    invalid: false,
+  };
 }
 
 export async function accelerateArgoSync(
   appName?: string,
-  domain = '127.0.0.1.sslip.io'
+  domain?: string
 ): Promise<{ success: boolean; message: string; method: string }> {
   // appName/domain arrive from the webhook request body. They used to be
   // interpolated into a shell string (arbitrary command execution for the
   // least-privilege webhook caller). Validate, then execute argv-only.
+  if (appName !== undefined && typeof appName !== 'string') {
+    return { success: false, message: 'Invalid application name', method: 'invalid' };
+  }
+  if (domain !== undefined && typeof domain !== 'string') {
+    return { success: false, message: 'Invalid domain', method: 'invalid' };
+  }
   if (appName) {
     try {
       assertK8sObjectName(appName, 'application name');
@@ -57,8 +88,37 @@ export async function accelerateArgoSync(
       return { success: false, message: err instanceof Error ? err.message : String(err), method: 'invalid' };
     }
   }
-  if (!isValidDomain(domain)) {
-    return { success: false, message: `Invalid domain: ${JSON.stringify(domain)}`, method: 'invalid' };
+
+  // The synthetic webhook POSTs to https://argocd.<domain>/api/webhook,
+  // so a caller-chosen domain is an SSRF-shaped primitive. When the
+  // operator has configured a domain, the caller may only repeat it
+  // (or omit it); a mismatch is rejected. Without configuration the
+  // caller value must at least be a strict hostname, and the default
+  // stays the local sslip.io name.
+  const { domain: configured, invalid: configuredInvalid } = configuredDomain();
+  if (configuredInvalid) {
+    return {
+      success: false,
+      message: 'Configured domain (VOW_DOMAIN/THIS_DOMAIN) is not a valid hostname',
+      method: 'invalid',
+    };
+  }
+  let effectiveDomain: string;
+  if (domain !== undefined && domain.trim() !== '') {
+    const requested = normalizeDomain(domain);
+    if (!requested) {
+      return { success: false, message: `Invalid domain: ${JSON.stringify(domain)}`, method: 'invalid' };
+    }
+    if (configured && requested !== configured) {
+      return {
+        success: false,
+        message: 'Domain does not match the configured domain (VOW_DOMAIN/THIS_DOMAIN)',
+        method: 'invalid',
+      };
+    }
+    effectiveDomain = requested;
+  } else {
+    effectiveDomain = configured ?? '127.0.0.1.sslip.io';
   }
 
   // Method 1: Patch Application CRD annotation directly in Kubernetes (Fastest & Most reliable)
@@ -79,13 +139,16 @@ export async function accelerateArgoSync(
         method: 'k8s-crd-annotation',
       };
     } catch {
-      // Fallback
+      // Fall through to the synthetic webhook for this same app only.
     }
   }
 
-  // Method 2: Synthetic GitHub Push Webhook to ArgoCD Ingress
+  // Method 2: Synthetic GitHub Push Webhook to ArgoCD Ingress.
+  // There is deliberately NO cluster-wide fallback: a failed POST must
+  // not widen a single-app request into annotating every Application
+  // (--all). Fail honestly instead.
+  const webhookUrl = `https://argocd.${effectiveDomain}/api/webhook`;
   try {
-    const webhookUrl = `https://argocd.${domain}/api/webhook`;
     const payload = JSON.stringify({
       ref: 'refs/heads/main',
       commits: [
@@ -96,40 +159,21 @@ export async function accelerateArgoSync(
       ],
     });
 
-    const status = await httpsPostJsonInsecure(webhookUrl, payload);
+    const status = await httpsPostJson(webhookUrl, payload);
     const ok = status >= 200 && status < 300;
     return {
       success: ok,
       message: ok
         ? `Dispatched synthetic Git push webhook to ${webhookUrl} (HTTP ${status}).`
-        : `Webhook received HTTP ${status}. Falling back to CLI sync.`,
+        : `Webhook received HTTP ${status}; sync was not dispatched and no fallback was attempted.`,
       method: 'synthetic-webhook',
     };
   } catch (err) {
-    // Method 3: Fallback to all applications hard refresh
-    try {
-      await execFileAsync('kubectl', [
-        'annotate',
-        'applications',
-        '--all',
-        '-n',
-        'argocd',
-        'argocd.argoproj.io/refresh=hard',
-        '--overwrite',
-      ]);
-      return {
-        success: true,
-        message: 'Dispatched hard-refresh annotation to all active ArgoCD applications in cluster.',
-        method: 'k8s-crd-all-annotation',
-      };
-    } catch (e) {
-      const errMsg = err instanceof Error ? err.message : '';
-      const eMsg = e instanceof Error ? e.message : String(e);
-      return {
-        success: false,
-        message: `Sync accelerator error: ${errMsg || eMsg}`,
-        method: 'failed',
-      };
-    }
+    const errMsg = err instanceof Error ? err.message : String(err);
+    return {
+      success: false,
+      message: `Synthetic webhook to ${webhookUrl} failed: ${errMsg}; no fallback annotation was attempted.`,
+      method: 'failed',
+    };
   }
 }

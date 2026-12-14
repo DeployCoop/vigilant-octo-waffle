@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import {
@@ -250,7 +251,7 @@ export class ProcessManager {
     options: { principalId?: string | null; persist?: boolean } = {}
   ): TaskRun {
     this.maybeAutoAttach(cwd);
-    const id = `task_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const id = `task_${Date.now()}_${randomBytes(8).toString('hex')}`;
     const emitter = new EventEmitter();
 
     const task: TaskRun = {

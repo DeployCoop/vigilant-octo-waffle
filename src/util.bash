@@ -63,7 +63,7 @@ para_runner () {
   if [[ ! -f "$target" ]]; then
     log_error "'${target}' does not exist."
   fi
-  if [[ "${VERBOSITY}" -gt "9" ]] ; then
+  if [[ "${VERBOSITY:-10}" =~ ^[0-9]+$ && "${VERBOSITY:-10}" -gt "${THIS_DEBUG_THRESH:-99}" ]] ; then
     check_cmd parallel
     cat "${target}"
   fi
@@ -84,7 +84,7 @@ initializer () {
 
   INITIALIZER_TMP=$(mktemp -d --suffix .tmp.d)
   trap 'rm -rf ${INITIALIZER_TMP}' EXIT
-  local base_dir="$(basename $1)"
+  local base_dir="$(basename "$1")"
   local init_dir="${INITIALIZER_TMP}/${base_dir}"
   if [[ -d ".init_overrides/${base_dir}" ]]; then
     mkdir "${init_dir}"
@@ -94,8 +94,9 @@ initializer () {
       base_name=$(basename "${f}")
       echo "merging ${f}"
       if [[ -f "init/${base_dir}/${base_name}" ]]; then
-        if [[ "${DEBUG}" == "true" ]]; then
-          merge2yaml "${f}" "init/${base_dir}/${base_name}"
+        if [[ "${DEBUG:-}" == "1" || "${DEBUG:-}" == "true" ]]; then
+          # kinds/names only: merged manifest may contain secret values
+          merge2yaml "${f}" "init/${base_dir}/${base_name}" | grep -E '^(kind:|  name:)' || true
         fi
         merge2yaml "${f}" "init/${base_dir}/${base_name}" > "${init_dir}/${base_name}"
       else
@@ -103,70 +104,96 @@ initializer () {
       fi
     done
   else
-    cp -av $1 ${INITIALIZER_TMP}/
+    cp -av "$1" "${INITIALIZER_TMP}/"
   fi
 
-  if [[ ! -d ${init_dir} ]]; then
+  if [[ ! -d "${init_dir}" ]]; then
     log_error "'${init_dir}' is not a valid directory."
   fi
 
   these_files=()
-  mapfile -t these_files < <(find ${init_dir} -regex '.*.ya?ml' | sort)
+  mapfile -t these_files < <(find "${init_dir}" -regex '.*.ya?ml' | sort)
   for f in "${these_files[@]}"; do
     echo "subbing ${f}"
-    if [[ "${DEBUG}" == "true" ]]; then
-      envsubst < ${f}
+    if [[ "${DEBUG:-}" == "1" || "${DEBUG:-}" == "true" ]]; then
+      # kinds/names only: substituted manifest may contain secret values.
+      # NOTE: envsubst here is unrestricted (substitutes every $VAR);
+      # restricting it needs a manifest-by-manifest audit of which
+      # variables beyond default.env are relied on.
+      envsubst < "${f}" | grep -E '^(kind:|  name:)' || true
     fi
-    envsubst < ${f} | kubectl apply -f -
+    envsubst < "${f}" | kubectl apply -f -
   done
 }
 
+# phile_checkr <file>...: exit 0 (skip generation) only if EVERY file
+# exists. If some exist and others are missing, refuse (exit 1) rather
+# than regenerating over the existing secret file; use --force to
+# regenerate deliberately. If none exist, return 0 and generation proceeds.
 phile_checkr () {
-if [[ $# -eq 1 ]]; then
-TARGET_FILE=$1
-  if [[ -f $TARGET_FILE ]]; then
-    echo "$TARGET_FILE exists, leaving untouched"; exit 0
+  if [[ $# -eq 0 ]]; then
+    echo "Wrong number of args! $#" >&2
+    echo "usage: phile_checkr file_to_check..." >&2
+    exit 1
   fi
-else
-  echo "Wrong number of args! $#"
-  echo "usage: $0 file_to_check"
-fi
+  local existing=() missing=() f
+  for f in "$@"; do
+    if [[ -f "${f}" ]]; then existing+=("${f}"); else missing+=("${f}"); fi
+  done
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    echo "${existing[*]} exists, leaving untouched"; exit 0
+  fi
+  if [[ ${#existing[@]} -gt 0 ]]; then
+    echo "ERROR: ${existing[*]} exists but ${missing[*]} is missing;" >&2
+    echo "refusing to regenerate over existing secrets (use --force to override)." >&2
+    exit 1
+  fi
+  return 0
 }
 
 liner () {
-  echo "  $1 $2" >> $SECRET_FILE
-  if [[ ${THIS_ENABLE_PLAIN_SECRETS_FILE} == 'true' ]]; then
-    echo "  $1 $3" >> $KEY_FILE
+  printf '  %s %s\n' "$1" "$2" >> "${SECRET_FILE}"
+  if [[ "${THIS_ENABLE_PLAIN_SECRETS_FILE:-}" == 'true' ]]; then
+    printf '  %s %s\n' "$1" "$3" >> "${KEY_FILE}"
   fi
 }
 
 munger () {
+  # Secrets pass through here; never let xtrace expand them to stderr.
+  local _munger_xtrace=0
+  local SECRET=""
+  case "$-" in *x*) _munger_xtrace=1; set +x ;; esac
   if [[ $# -eq 0 ]]; then
-      echo 'ERROR: no args!'; exit 1
+      echo 'ERROR: no args!' >&2; exit 1
   fi
-  KEY_NAME=$1
+  local KEY_NAME="$1"
   if [[ $# -eq 2 ]]; then
-    SECRET=$2
+    SECRET="$2"
   elif [[ $# -eq 3 ]]; then
-    PASS_LENGTH=$2
-    RANDO_METHOD=$3
+    local PASS_LENGTH="$2"
+    local RANDO_METHOD="$3"
+    if [[ ! "${PASS_LENGTH}" =~ ^[0-9]+$ ]]; then
+      echo 'ERROR: password length must be numeric!' >&2; exit 1
+    fi
     if [[ ${RANDO_METHOD} == 'tr' ]]; then
       check_cmd tr
-      SECRET=$(< /dev/random tr -dc _A-Z-a-z-0-9 | head -c${PASS_LENGTH})
+      SECRET=$(< /dev/random tr -dc _A-Z-a-z-0-9 | head -c"${PASS_LENGTH}")
     elif [[ ${RANDO_METHOD} == 'pwgen' ]]; then
-      SECRET=pwgen ${PASS_LENGTH} 1
+      SECRET=pwgen "${PASS_LENGTH}" 1
     elif [[ ${RANDO_METHOD} == 'openssl' ]]; then
       check_cmd openssl
-      SECRET=$(openssl rand -base64 ${PASS_LENGTH})
+      SECRET=$(openssl rand -base64 "${PASS_LENGTH}")
     else
       echo 'ERROR: unrecognized method!'; exit 1
     fi
   else
-    PASS_LENGTH='23'
-    SECRET=$(pwgen ${PASS_LENGTH} 1)
+    local PASS_LENGTH='23'
+    SECRET=$(pwgen "${PASS_LENGTH}" 1)
   fi
-  based=$(echo -n ${SECRET} | base64)
-  liner ${KEY_NAME} $based ${SECRET}
+  local based
+  based=$(printf '%s' "${SECRET}" | base64 -w0)
+  liner "${KEY_NAME}" "${based}" "${SECRET}"
+  if [[ ${_munger_xtrace} -eq 1 ]]; then set -x; fi
 }
 
 sorterrr () {
@@ -174,12 +201,12 @@ sorterrr () {
     echo "wrong args $#"
     exit 1
   fi
-  file_to_sort=$1
+  local file_to_sort="$1"
   SORTERRR_TMP=$(mktemp)
-  trap 'rm -rf ${SORTERRR_TMP}' EXIT
-  sort ${file_to_sort} > ${SORTERRR_TMP}
-  cat ${SORTERRR_TMP} > ${file_to_sort}
-  echo $SORTERRR_TMP
+  trap 'rm -rf -- "${SORTERRR_TMP}"' EXIT
+  sort "${file_to_sort}" > "${SORTERRR_TMP}"
+  cat "${SORTERRR_TMP}" > "${file_to_sort}"
+  echo "${SORTERRR_TMP}"
 }
 
 linerrr () {
@@ -202,26 +229,54 @@ linerrr () {
   fi
 }
 
+# Secret values are written to 0600 files in a 0700 temp dir and passed
+# with --from-file, so they never appear in kubectl's argv (ps/proc).
 key_maker () {
-  local secret_name=$1
-  local access_key=$2
-  local secret_key=$3
+  local _xtrace=0
+  case "$-" in *x*) _xtrace=1; set +x ;; esac
+  if [[ $# -ne 3 ]]; then
+    echo "usage: key_maker <name> <access-key> <secret-key>" >&2
+    return 1
+  fi
+  local secret_name="$1" access_key="$2" secret_key="$3"
+  local tmp rc=0
+  tmp=$(mktemp -d --suffix .tmp.d) || return 1
+  chmod 700 "${tmp}"
+  printf '%s' "${access_key}" > "${tmp}/accessKey"
+  printf '%s' "${secret_key}" > "${tmp}/secretKey"
+  chmod 600 "${tmp}/accessKey" "${tmp}/secretKey"
   kubectl create secret generic \
     "${secret_name}" \
     -n "${THIS_NAMESPACE}" \
-    --from-literal=accessKey="${access_key}" \
-    --from-literal=secretKey="${secret_key}"
+    --from-file=accessKey="${tmp}/accessKey" \
+    --from-file=secretKey="${tmp}/secretKey" || rc=$?
+  rm -rf -- "${tmp}"
+  if [[ ${_xtrace} -eq 1 ]]; then set -x; fi
+  return ${rc}
 }
 
 secret_maker () {
-  local secret_name=$1
-  local secret_user=$2
-  local secret_pass=$3
+  local _xtrace=0
+  case "$-" in *x*) _xtrace=1; set +x ;; esac
+  if [[ $# -ne 3 ]]; then
+    echo "usage: secret_maker <name> <username> <password>" >&2
+    return 1
+  fi
+  local secret_name="$1" secret_user="$2" secret_pass="$3"
+  local tmp rc=0
+  tmp=$(mktemp -d --suffix .tmp.d) || return 1
+  chmod 700 "${tmp}"
+  printf '%s' "${secret_user}" > "${tmp}/username"
+  printf '%s' "${secret_pass}" > "${tmp}/password"
+  chmod 600 "${tmp}/username" "${tmp}/password"
   kubectl create secret generic \
     "${secret_name}" \
     -n "${THIS_NAMESPACE}" \
-    --from-literal=username="${secret_user}" \
-    --from-literal=password="${secret_pass}"
+    --from-file=username="${tmp}/username" \
+    --from-file=password="${tmp}/password" || rc=$?
+  rm -rf -- "${tmp}"
+  if [[ ${_xtrace} -eq 1 ]]; then set -x; fi
+  return ${rc}
 }
 
 secret_getter () {

@@ -18,7 +18,7 @@ Hub (`/helm`) with linting, values inspection, template preview, and
 - Ingress (nginx, TLS via `mkcert-issuer` by default), host
   `home-assistant.example.com` — change `ingress.host`
 - PersistentVolumeClaim, 5Gi, `local-path`, mounted at `/config`
-- ServiceAccount
+- ServiceAccount (token automount **off** by default — HA needs no k8s API)
 - Image: `ghcr.io/home-assistant/home-assistant:2026.12.2` (pinned;
   bump the tag and `appVersion` in `Chart.yaml` together)
 
@@ -71,3 +71,23 @@ both are running.
 | `persistence.size` | `5Gi` | `/config`; set `persistence.existingClaim` to reuse a PVC |
 | `persistence.storageClass` | `local-path` | Or `openebs-hostpath` / `openebs-lvmpv` |
 | `resources.limits.memory` | `1024Mi` | Requests: 250m CPU / 512Mi |
+
+## Safety defaults & warnings
+
+- **Single replica only.** Home Assistant is single-instance and `/config`
+  is a ReadWriteOnce volume; the chart fails to render if
+  `replicaCount > 1`.
+- **`persistence.enabled=false` loses your config.** It puts `/config` on
+  an emptyDir, wiped on every pod restart. Evaluation installs only.
+- **The ingress host/issuer are examples.** Ingress stays enabled by
+  default for compatibility with existing installs, but you must change
+  `ingress.host` from `home-assistant.example.com` (and the
+  `cert-manager.io/cluster-issuer` annotation from `mkcert-issuer`) to
+  your real hostname/issuer, or set `ingress.enabled: false`.
+- **Pod security.** `seccompProfile: RuntimeDefault` is set by default and
+  the container drops all capabilities with
+  `allowPrivilegeEscalation: false`. `runAsNonRoot` is *not* defaulted:
+  the official image runs as root and expects to own `/config`; forcing
+  non-root can break first boot. To opt in, chown the volume to your
+  uid/gid and set `podSecurityContext.runAsNonRoot/runAsUser/fsGroup`
+  (example in `values.yaml`).

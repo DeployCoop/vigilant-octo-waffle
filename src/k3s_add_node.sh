@@ -113,7 +113,7 @@ shell_quote() {
 # persistent task logs (bug-hunt S1-H1). The real one-liner is printed
 # only behind --print-command, where printing it is the point.
 masked_one_liner() {
-  printf 'curl -sfL https://get.k3s.io | K3S_URL=%s K3S_TOKEN=[redacted] sh -s - %s %s' \
+  printf 'set -o pipefail; curl -fsSL https://get.k3s.io | K3S_URL=%s K3S_TOKEN=[redacted] sh -s - %s %s' \
     "$(shell_quote "${RESOLVED_SERVER_URL}")" "${ROLE}" "${ARGS_STRING}"
 }
 
@@ -177,7 +177,7 @@ resolve_server_url() {
   fi
 
   local detected_ip
-  detected_ip=$(curl -s --connect-timeout 2 icanhazip.com 2>/dev/null || true)
+  detected_ip=$(curl -fsS --connect-timeout 2 icanhazip.com 2>/dev/null || true)
   if [[ -z "${detected_ip}" ]]; then
     detected_ip=$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i == "src") {print $(i+1); exit}}' || true)
   fi
@@ -426,7 +426,9 @@ QUOTED_TOKEN=$(shell_quote "${RESOLVED_TOKEN}")
 COMMENT_SERVER_URL=$(printf '%s' "${RESOLVED_SERVER_URL}" | tr -d '\r\n')
 
 # Generate one-line curl command
-ONE_LINER="curl -sfL https://get.k3s.io | K3S_URL=${QUOTED_SERVER_URL} K3S_TOKEN=${QUOTED_TOKEN} sh -s - ${ROLE} ${ARGS_STRING}"
+# TODO(M5): get.k3s.io installer has no pinned checksum (none
+# published in-repo); pipefail + -fsSL fail closed on download errors.
+ONE_LINER="set -o pipefail; curl -fsSL https://get.k3s.io | K3S_URL=${QUOTED_SERVER_URL} K3S_TOKEN=${QUOTED_TOKEN} sh -s - ${ROLE} ${ARGS_STRING}"
 
 # Mode: Print command only
 if [[ "${PRINT_COMMAND}" == "true" ]]; then
@@ -470,7 +472,7 @@ if command -v nc >/dev/null 2>&1; then
 fi
 
 # Download and execute K3s installer
-curl -sfL https://get.k3s.io | sh -s - ${ROLE} ${ARGS_STRING}
+curl -fsSL https://get.k3s.io | sh -s - ${ROLE} ${ARGS_STRING}
 
 echo "==> K3s node join completed successfully!"
 SCRIPT_EOF

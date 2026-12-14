@@ -36,17 +36,89 @@ function loadReadyStore(): AuthzStore | null {
   return loaded.status === 'ready' ? loaded.store : null;
 }
 
-const SESSION_COOKIE_OPTIONS = {
-  httpOnly: true,
-  sameSite: 'strict' as const,
-  path: '/',
-  // The app is served over plain HTTP on localhost/LAN by design, so the
-  // cookie cannot be Secure-only; httpOnly + SameSite=Strict carry the
-  // protection, and the session id is a revocable, expiring credential —
-  // never the principal token itself.
-  secure: false,
-  maxAge: Math.floor(SESSION_TTL_MS / 1000),
-};
+/**
+ * Session cookie options (L8). `secure` is set whenever the request
+ * arrived over HTTPS — directly, or via a TLS-terminating proxy's
+ * x-forwarded-proto — so the cookie is never sent over plain HTTP in
+ * that deployment. On the documented localhost/LAN plain-HTTP setup it
+ * stays off (a Secure cookie would simply never be sent back, breaking
+ * login); there, httpOnly + SameSite=Strict carry the protection, and
+ * the session id is a revocable, expiring credential — never the
+ * principal token itself. A spoofed x-forwarded-proto can only turn
+ * `secure` ON, which at worst breaks the spoofer's own login over HTTP.
+ */
+function sessionCookieOptions(req: Request) {
+  let protocol = '';
+  try {
+    protocol = new URL(req.url).protocol;
+  } catch {
+    // Unparseable URL: fall through to the forwarded-proto check.
+  }
+  const forwardedProto = req.headers
+    .get('x-forwarded-proto')
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
+  return {
+    httpOnly: true,
+    sameSite: 'strict' as const,
+    path: '/',
+    secure: protocol === 'https:' || forwardedProto === 'https',
+    maxAge: Math.floor(SESSION_TTL_MS / 1000),
+  };
+}
+
+/**
+ * Login rate limit (L8): at most 10 failed credential attempts per
+ * (client IP, username) in a rolling 5-minute window, then 429 until
+ * the oldest failure ages out. Token logins (no username) share the
+ * per-IP 'token' bucket. In-memory only — it resets on restart and is
+ * per-process, so it blunts online guessing against this single-node
+ * control plane rather than replacing a real edge limiter. The client
+ * IP comes from x-forwarded-for / x-real-ip when present (spoofing it
+ * only moves the attacker to a fresh bucket; the username half of the
+ * key still bounds guessing against one account from one source).
+ */
+const LOGIN_FAILURE_LIMIT = 10;
+const LOGIN_FAILURE_WINDOW_MS = 5 * 60 * 1000;
+const loginFailures = new Map<string, number[]>();
+
+function loginRateLimitKey(req: Request, username: string | null): string {
+  const forwardedFor = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  const ip = forwardedFor || req.headers.get('x-real-ip')?.trim() || 'unknown';
+  return `${ip}\n${(username ?? 'token').toLowerCase()}`;
+}
+
+/** Prunes expired failures for `key`; returns the live failure times. */
+function liveLoginFailures(key: string, now: number): number[] {
+  const live = (loginFailures.get(key) ?? []).filter(
+    (at) => now - at < LOGIN_FAILURE_WINDOW_MS
+  );
+  if (live.length > 0) loginFailures.set(key, live);
+  else loginFailures.delete(key);
+  return live;
+}
+
+function loginRateLimited(key: string): boolean {
+  return liveLoginFailures(key, Date.now()).length >= LOGIN_FAILURE_LIMIT;
+}
+
+function recordLoginFailure(key: string): void {
+  const now = Date.now();
+  // Bound memory: sweep expired buckets if the map grows large.
+  if (loginFailures.size > 10_000) {
+    for (const existing of [...loginFailures.keys()]) {
+      liveLoginFailures(existing, now);
+    }
+  }
+  const live = liveLoginFailures(key, now);
+  live.push(now);
+  loginFailures.set(key, live);
+}
+
+function clearLoginFailures(key: string): void {
+  loginFailures.delete(key);
+}
 
 /**
  * Token or OpenLDAP credentials → session exchange (Plan II WS5 §8.2 + LDAP).
@@ -107,6 +179,20 @@ export async function POST(req: Request) {
   let authSource: 'token' | 'ldap' | 'local' = 'token';
   let syncedGroups: string[] | undefined;
 
+  // Login rate limit (L8): only credential attempts count — an
+  // already-authenticated re-exchange/rotation is never throttled.
+  // Checked before any LDAP bind or password verification so a flooded
+  // login cannot hammer the directory either.
+  const presentedToken =
+    typeof body?.token === 'string' && body.token.trim() ? body.token.trim() : null;
+  const rateLimitKey =
+    !who && ((username && password) || presentedToken)
+      ? loginRateLimitKey(req, username)
+      : null;
+  if (rateLimitKey && loginRateLimited(rateLimitKey)) {
+    return apiError(429, 'Too many failed login attempts. Try again in a few minutes.');
+  }
+
   if (!who && username && password) {
     if (ldapCfg.enabled) {
       const ldapRes = await authenticateVowLdapUser(username, password, ldapCfg);
@@ -156,12 +242,13 @@ export async function POST(req: Request) {
     }
 
     if (!who) {
+      if (rateLimitKey) recordLoginFailure(rateLimitKey);
       return apiError(401, 'Invalid username or password');
     }
   }
 
   if (!who) {
-    const token = typeof body?.token === 'string' && body.token.trim() ? body.token.trim() : null;
+    const token = presentedToken;
     if (token) {
       const principal = findPrincipalByToken(store, token);
       if (principal) {
@@ -176,7 +263,11 @@ export async function POST(req: Request) {
     }
   }
 
-  if (!who) return apiError(401, 'Invalid token');
+  if (!who) {
+    if (rateLimitKey) recordLoginFailure(rateLimitKey);
+    return apiError(401, 'Invalid token');
+  }
+  if (rateLimitKey) clearLoginFailures(rateLimitKey);
 
   // Re-exchange doubles as rotation (Batch F4): the presented session
   // (if any) is revoked when the new one is issued, so the old session
@@ -218,7 +309,7 @@ export async function POST(req: Request) {
     },
     ...(authSource === 'ldap' ? { authSource: 'ldap', groups: syncedGroups ?? [] } : {}),
   });
-  res.cookies.set(SESSION_COOKIE_NAME, sessionId, SESSION_COOKIE_OPTIONS);
+  res.cookies.set(SESSION_COOKIE_NAME, sessionId, sessionCookieOptions(req));
   return res;
 }
 
@@ -342,7 +433,7 @@ async function targetedRevoke(
   // longer resolves — clear the cookie so the browser signs out cleanly.
   const presented = extractSessionId(req);
   if (presented && !findSession(next, presented)) {
-    res.cookies.set(SESSION_COOKIE_NAME, '', { ...SESSION_COOKIE_OPTIONS, maxAge: 0 });
+    res.cookies.set(SESSION_COOKIE_NAME, '', { ...sessionCookieOptions(req), maxAge: 0 });
   }
   return res;
 }
@@ -372,6 +463,6 @@ export async function DELETE(req: Request) {
     }
   }
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(SESSION_COOKIE_NAME, '', { ...SESSION_COOKIE_OPTIONS, maxAge: 0 });
+  res.cookies.set(SESSION_COOKIE_NAME, '', { ...sessionCookieOptions(req), maxAge: 0 });
   return res;
 }

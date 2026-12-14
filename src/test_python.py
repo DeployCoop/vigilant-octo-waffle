@@ -11,8 +11,10 @@ def method1():
 
     # convert my bash env vars to python
     with tempfile.NamedTemporaryFile() as fp:
-        print(f'src/printenv.sh > {fp.name}')
-        myCompletedProcess = subprocess.run([f'src/printenv.sh > {fp.name}'], capture_output=True, shell=True)
+        # No shell: argv list, stdout redirected to the temp file.
+        # printenv.sh prints only allowlisted non-secret keys.
+        myCompletedProcess = subprocess.run(
+            ['bash', 'src/printenv.sh'], stdout=fp, check=False)
         fp.seek(0)
         #print(fp.read())
         config = {
@@ -23,16 +25,16 @@ def method1():
 
     print('method1')
     #    print(config)
-    print(config['GOPATH'])
-    print("THIS_NAMESPACE =", config['THIS_NAMESPACE'])
-    print("THIS_NAMESPACE =", config['THIS_NAMESPACE'])
-    print("THIS_DOMAIN =", config['THIS_DOMAIN'])
-    print("THIS_NAMESPACE =", config['THIS_NAMESPACE'])
-    print("THIS_SECRETS =", config['THIS_SECRETS'])
-    print("KEY_FILE =", config['KEY_FILE'])
-    print("SECRET_FILE =", config['SECRET_FILE'])
-    print("THIS_ENABLE_PLAIN_SECRETS_FILE =", config['THIS_ENABLE_PLAIN_SECRETS_FILE'])
-    print("THIS_OUT_SMTP_EMAIL =", config['THIS_OUT_SMTP_EMAIL'])
+    print(config.get('GOPATH', ''))
+    print("THIS_NAMESPACE =", config.get('THIS_NAMESPACE', ''))
+    print("THIS_NAMESPACE =", config.get('THIS_NAMESPACE', ''))
+    print("THIS_DOMAIN =", config.get('THIS_DOMAIN', ''))
+    print("THIS_NAMESPACE =", config.get('THIS_NAMESPACE', ''))
+    print("THIS_SECRETS =", config.get('THIS_SECRETS', ''))
+    print("KEY_FILE =", config.get('KEY_FILE', ''))
+    print("SECRET_FILE =", config.get('SECRET_FILE', ''))
+    print("THIS_ENABLE_PLAIN_SECRETS_FILE =", config.get('THIS_ENABLE_PLAIN_SECRETS_FILE', ''))
+    print("THIS_OUT_SMTP_EMAIL =", config.get('THIS_OUT_SMTP_EMAIL', ''))
 def method2():
     config = {
         **dotenv_values('.env'),  # load sensitive variables
@@ -40,16 +42,16 @@ def method2():
     }
     print('method2')
     #print(config)
-    print(config['GOPATH'])
-    print("THIS_NAMESPACE =", config['THIS_NAMESPACE'])
-    print("THIS_NAMESPACE =", config['THIS_NAMESPACE'])
-    print("THIS_DOMAIN =", config['THIS_DOMAIN'])
-    print("THIS_NAMESPACE =", config['THIS_NAMESPACE'])
-    print("THIS_SECRETS =", config['THIS_SECRETS'])
-    print("KEY_FILE =", config['KEY_FILE'])
-    print("SECRET_FILE =", config['SECRET_FILE'])
-    print("THIS_ENABLE_PLAIN_SECRETS_FILE =", config['THIS_ENABLE_PLAIN_SECRETS_FILE'])
-    print("THIS_OUT_SMTP_EMAIL =", config['THIS_OUT_SMTP_EMAIL'])
+    print(config.get('GOPATH', ''))
+    print("THIS_NAMESPACE =", config.get('THIS_NAMESPACE', ''))
+    print("THIS_NAMESPACE =", config.get('THIS_NAMESPACE', ''))
+    print("THIS_DOMAIN =", config.get('THIS_DOMAIN', ''))
+    print("THIS_NAMESPACE =", config.get('THIS_NAMESPACE', ''))
+    print("THIS_SECRETS =", config.get('THIS_SECRETS', ''))
+    print("KEY_FILE =", config.get('KEY_FILE', ''))
+    print("SECRET_FILE =", config.get('SECRET_FILE', ''))
+    print("THIS_ENABLE_PLAIN_SECRETS_FILE =", config.get('THIS_ENABLE_PLAIN_SECRETS_FILE', ''))
+    print("THIS_OUT_SMTP_EMAIL =", config.get('THIS_OUT_SMTP_EMAIL', ''))
     warning11='WARN here we ignore the default values'
     print(warning11)
 method1()

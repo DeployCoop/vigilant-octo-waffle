@@ -1,5 +1,17 @@
 # Multi-stage Dockerfile for Vigilant Octo Waffle Next.js Web Control Plane
 FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS base
+# Audit L5: bundled CLIs below were hardcoded linux-amd64, so an arm64
+# build produced an image whose CLIs died with exec-format errors at
+# runtime. Each install now selects the artifact for TARGETARCH
+# (BuildKit-populated; defaults to amd64 for non-BuildKit builds) and
+# verifies it against a per-arch pinned checksum. Only the amd64
+# digests were pinned in-repo; the *_SHA256_ARM64 args are intentionally
+# empty (no digest is fabricated here), so an arm64 build FAILS AT BUILD
+# TIME with instructions until the official arm64 digest — from the same
+# checksum file named in each tool's comment — is pinned in the
+# corresponding ARG default (or passed via --build-arg). Unsupported
+# architectures also fail the build instead of shipping broken binaries.
+ARG TARGETARCH
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 # pnpm is provisioned by an exact-version npm install, not corepack:
@@ -46,8 +58,12 @@ RUN apt-get update && apt-get install -y \
 # the minor only when the cluster minor moves.
 ARG KUBECTL_VERSION="v1.32.13"
 ARG KUBECTL_SHA256="db2ae479a63f3665d7f704ab18c0d4d4050144237980763221835b7305703c4c"
-RUN curl -LO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" \
-    && echo "${KUBECTL_SHA256}  kubectl" | sha256sum -c - \
+ARG KUBECTL_SHA256_ARM64=""
+RUN ARCH="${TARGETARCH:-amd64}"; \
+    case "$ARCH" in amd64) SHA="${KUBECTL_SHA256}" ;; arm64) SHA="${KUBECTL_SHA256_ARM64}" ;; *) echo "unsupported TARGETARCH: $ARCH" >&2; exit 1 ;; esac; \
+    if [ -z "$SHA" ]; then echo "kubectl $ARCH checksum not pinned: set KUBECTL_SHA256_ARM64 from https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/arm64/kubectl.sha256" >&2; exit 1; fi; \
+    curl -fLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${ARCH}/kubectl" \
+    && echo "${SHA}  kubectl" | sha256sum -c - \
     && chmod +x kubectl \
     && mv kubectl /usr/local/bin/
 
@@ -60,8 +76,12 @@ RUN curl -LO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubec
 # (v1.37.0 for kind v0.33.0), well past this repo's 1.32 cluster line.
 ARG KIND_VERSION="v0.33.0"
 ARG KIND_SHA256="aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d"
-RUN curl -Lo ./kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64" \
-    && echo "${KIND_SHA256}  kind" | sha256sum -c - \
+ARG KIND_SHA256_ARM64=""
+RUN ARCH="${TARGETARCH:-amd64}"; \
+    case "$ARCH" in amd64) SHA="${KIND_SHA256}" ;; arm64) SHA="${KIND_SHA256_ARM64}" ;; *) echo "unsupported TARGETARCH: $ARCH" >&2; exit 1 ;; esac; \
+    if [ -z "$SHA" ]; then echo "kind $ARCH checksum not pinned: set KIND_SHA256_ARM64 from the kind-linux-arm64.sha256sum in the kind ${KIND_VERSION} release" >&2; exit 1; fi; \
+    curl -fLo ./kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-${ARCH}" \
+    && echo "${SHA}  kind" | sha256sum -c - \
     && chmod +x ./kind \
     && mv ./kind /usr/local/bin/kind
 
@@ -72,12 +92,16 @@ RUN curl -Lo ./kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd6
 # official https://get.helm.sh/helm-<version>-linux-amd64.tar.gz.sha256sum.
 ARG HELM_VERSION="v4.3.3"
 ARG HELM_SHA256="6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656"
-RUN curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
-    && echo "${HELM_SHA256}  helm.tar.gz" | sha256sum -c - \
+ARG HELM_SHA256_ARM64=""
+RUN ARCH="${TARGETARCH:-amd64}"; \
+    case "$ARCH" in amd64) SHA="${HELM_SHA256}" ;; arm64) SHA="${HELM_SHA256_ARM64}" ;; *) echo "unsupported TARGETARCH: $ARCH" >&2; exit 1 ;; esac; \
+    if [ -z "$SHA" ]; then echo "helm $ARCH checksum not pinned: set HELM_SHA256_ARM64 from https://get.helm.sh/helm-${HELM_VERSION}-linux-arm64.tar.gz.sha256sum" >&2; exit 1; fi; \
+    curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-${ARCH}.tar.gz" \
+    && echo "${SHA}  helm.tar.gz" | sha256sum -c - \
     && tar -zxvf helm.tar.gz \
-    && mv linux-amd64/helm /usr/local/bin/helm \
+    && mv linux-${ARCH}/helm /usr/local/bin/helm \
     && chmod +x /usr/local/bin/helm \
-    && rm -rf linux-amd64 helm.tar.gz
+    && rm -rf linux-${ARCH} helm.tar.gz
 
 # Install the remaining allowlisted runtime binaries (bug-hunt Batch E3).
 # The orchestrator's allowlist (packages/orchestrator/src/executor.ts)
@@ -104,8 +128,12 @@ RUN curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-am
 # subcommands are unchanged.
 ARG ARGOCD_VERSION="v3.6.6"
 ARG ARGOCD_SHA256="7d501846c7fadf6e2cd3d077fb522f5464f9000b795c0530a154ed080dba8a51"
-RUN curl -fsSL -o argocd "https://github.com/argoproj/argo-cd/releases/download/${ARGOCD_VERSION}/argocd-linux-amd64" \
-    && echo "${ARGOCD_SHA256}  argocd" | sha256sum -c - \
+ARG ARGOCD_SHA256_ARM64=""
+RUN ARCH="${TARGETARCH:-amd64}"; \
+    case "$ARCH" in amd64) SHA="${ARGOCD_SHA256}" ;; arm64) SHA="${ARGOCD_SHA256_ARM64}" ;; *) echo "unsupported TARGETARCH: $ARCH" >&2; exit 1 ;; esac; \
+    if [ -z "$SHA" ]; then echo "argocd $ARCH checksum not pinned: set ARGOCD_SHA256_ARM64 from the argocd-linux-arm64 entry in cli_checksums.txt of the ${ARGOCD_VERSION} release" >&2; exit 1; fi; \
+    curl -fsSL -o argocd "https://github.com/argoproj/argo-cd/releases/download/${ARGOCD_VERSION}/argocd-linux-${ARCH}" \
+    && echo "${SHA}  argocd" | sha256sum -c - \
     && chmod +x argocd \
     && mv argocd /usr/local/bin/argocd
 
@@ -125,8 +153,12 @@ RUN curl -fsSL -o argocd "https://github.com/argoproj/argo-cd/releases/download/
 # 1.35.2+.
 ARG FLUX_VERSION="2.10.2"
 ARG FLUX_SHA256="bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544"
-RUN curl -fsSL -o flux.tar.gz "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_amd64.tar.gz" \
-    && echo "${FLUX_SHA256}  flux.tar.gz" | sha256sum -c - \
+ARG FLUX_SHA256_ARM64=""
+RUN ARCH="${TARGETARCH:-amd64}"; \
+    case "$ARCH" in amd64) SHA="${FLUX_SHA256}" ;; arm64) SHA="${FLUX_SHA256_ARM64}" ;; *) echo "unsupported TARGETARCH: $ARCH" >&2; exit 1 ;; esac; \
+    if [ -z "$SHA" ]; then echo "flux $ARCH checksum not pinned: set FLUX_SHA256_ARM64 from the flux_${FLUX_VERSION}_linux_arm64.tar.gz entry in flux_${FLUX_VERSION}_checksums.txt" >&2; exit 1; fi; \
+    curl -fsSL -o flux.tar.gz "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_${ARCH}.tar.gz" \
+    && echo "${SHA}  flux.tar.gz" | sha256sum -c - \
     && tar -zxvf flux.tar.gz \
     && mv flux /usr/local/bin/flux \
     && chmod +x /usr/local/bin/flux \
@@ -138,12 +170,16 @@ RUN curl -fsSL -o flux.tar.gz "https://github.com/fluxcd/flux2/releases/download
 # entry for velero-<version>-linux-amd64.tar.gz.
 ARG VELERO_VERSION="v1.19.0"
 ARG VELERO_SHA256="048d6965f152e9fe3e39e290caa3e8297009eaaa071946ff414417de20281ffe"
-RUN curl -fsSL -o velero.tar.gz "https://github.com/vmware-tanzu/velero/releases/download/${VELERO_VERSION}/velero-${VELERO_VERSION}-linux-amd64.tar.gz" \
-    && echo "${VELERO_SHA256}  velero.tar.gz" | sha256sum -c - \
+ARG VELERO_SHA256_ARM64=""
+RUN ARCH="${TARGETARCH:-amd64}"; \
+    case "$ARCH" in amd64) SHA="${VELERO_SHA256}" ;; arm64) SHA="${VELERO_SHA256_ARM64}" ;; *) echo "unsupported TARGETARCH: $ARCH" >&2; exit 1 ;; esac; \
+    if [ -z "$SHA" ]; then echo "velero $ARCH checksum not pinned: set VELERO_SHA256_ARM64 from the velero-${VELERO_VERSION}-linux-arm64.tar.gz entry in the release CHECKSUM file" >&2; exit 1; fi; \
+    curl -fsSL -o velero.tar.gz "https://github.com/vmware-tanzu/velero/releases/download/${VELERO_VERSION}/velero-${VELERO_VERSION}-linux-${ARCH}.tar.gz" \
+    && echo "${SHA}  velero.tar.gz" | sha256sum -c - \
     && tar -zxvf velero.tar.gz \
-    && mv velero-${VELERO_VERSION}-linux-amd64/velero /usr/local/bin/velero \
+    && mv velero-${VELERO_VERSION}-linux-${ARCH}/velero /usr/local/bin/velero \
     && chmod +x /usr/local/bin/velero \
-    && rm -rf velero-${VELERO_VERSION}-linux-amd64 velero.tar.gz
+    && rm -rf velero-${VELERO_VERSION}-linux-${ARCH} velero.tar.gz
 
 # Install the Docker CLI only (pinned + checksum-verified, Batch E3).
 # Bump DOCKER_VERSION and DOCKER_SHA256 together; the digest is the
@@ -154,8 +190,12 @@ RUN curl -fsSL -o velero.tar.gz "https://github.com/vmware-tanzu/velero/releases
 # docker-compose.yaml), so the CLI talks to the host daemon.
 ARG DOCKER_VERSION="29.10.2"
 ARG DOCKER_SHA256="6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9"
-RUN curl -fsSL -o docker.tgz "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_VERSION}.tgz" \
-    && echo "${DOCKER_SHA256}  docker.tgz" | sha256sum -c - \
+ARG DOCKER_SHA256_ARM64=""
+RUN ARCH="${TARGETARCH:-amd64}"; \
+    case "$ARCH" in amd64) DARCH="x86_64"; SHA="${DOCKER_SHA256}" ;; arm64) DARCH="aarch64"; SHA="${DOCKER_SHA256_ARM64}" ;; *) echo "unsupported TARGETARCH: $ARCH" >&2; exit 1 ;; esac; \
+    if [ -z "$SHA" ]; then echo "docker $ARCH checksum not pinned: set DOCKER_SHA256_ARM64 from https://download.docker.com/linux/static/stable/aarch64/docker-${DOCKER_VERSION}.tgz.sha256" >&2; exit 1; fi; \
+    curl -fsSL -o docker.tgz "https://download.docker.com/linux/static/stable/${DARCH}/docker-${DOCKER_VERSION}.tgz" \
+    && echo "${SHA}  docker.tgz" | sha256sum -c - \
     && tar -zxvf docker.tgz docker/docker \
     && mv docker/docker /usr/local/bin/docker \
     && chmod +x /usr/local/bin/docker \
@@ -167,8 +207,12 @@ RUN curl -fsSL -o docker.tgz "https://download.docker.com/linux/static/stable/x8
 # entry for _dist/k3d-linux-amd64.
 ARG K3D_VERSION="v5.9.0"
 ARG K3D_SHA256="06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0"
-RUN curl -fsSL -o k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64" \
-    && echo "${K3D_SHA256}  k3d" | sha256sum -c - \
+ARG K3D_SHA256_ARM64=""
+RUN ARCH="${TARGETARCH:-amd64}"; \
+    case "$ARCH" in amd64) SHA="${K3D_SHA256}" ;; arm64) SHA="${K3D_SHA256_ARM64}" ;; *) echo "unsupported TARGETARCH: $ARCH" >&2; exit 1 ;; esac; \
+    if [ -z "$SHA" ]; then echo "k3d $ARCH checksum not pinned: set K3D_SHA256_ARM64 from the _dist/k3d-linux-arm64 entry in checksums.txt of the ${K3D_VERSION} release" >&2; exit 1; fi; \
+    curl -fsSL -o k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-${ARCH}" \
+    && echo "${SHA}  k3d" | sha256sum -c - \
     && chmod +x k3d \
     && mv k3d /usr/local/bin/k3d
 
@@ -179,8 +223,12 @@ RUN curl -fsSL -o k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VER
 # (packages/orchestrator/src/hubble.ts, allowlisted by #160).
 ARG HUBBLE_VERSION="v1.20.5"
 ARG HUBBLE_SHA256="d69b44afe87cb66d10c6e45b03c0c8e2996d78f1c41b7b968d7d96c03ea4b12f"
-RUN curl -fsSL -o hubble.tar.gz "https://github.com/cilium/hubble/releases/download/${HUBBLE_VERSION}/hubble-linux-amd64.tar.gz" \
-    && echo "${HUBBLE_SHA256}  hubble.tar.gz" | sha256sum -c - \
+ARG HUBBLE_SHA256_ARM64=""
+RUN ARCH="${TARGETARCH:-amd64}"; \
+    case "$ARCH" in amd64) SHA="${HUBBLE_SHA256}" ;; arm64) SHA="${HUBBLE_SHA256_ARM64}" ;; *) echo "unsupported TARGETARCH: $ARCH" >&2; exit 1 ;; esac; \
+    if [ -z "$SHA" ]; then echo "hubble $ARCH checksum not pinned: set HUBBLE_SHA256_ARM64 from hubble-linux-arm64.tar.gz.sha256sum in the ${HUBBLE_VERSION} release" >&2; exit 1; fi; \
+    curl -fsSL -o hubble.tar.gz "https://github.com/cilium/hubble/releases/download/${HUBBLE_VERSION}/hubble-linux-${ARCH}.tar.gz" \
+    && echo "${SHA}  hubble.tar.gz" | sha256sum -c - \
     && tar -zxvf hubble.tar.gz \
     && mv hubble /usr/local/bin/hubble \
     && chmod +x /usr/local/bin/hubble \
@@ -196,8 +244,12 @@ RUN curl -fsSL -o hubble.tar.gz "https://github.com/cilium/hubble/releases/downl
 # This is mikefarah/yq, not the Debian `yq` package (a different tool).
 ARG YQ_VERSION="v4.55.1"
 ARG YQ_SHA256="6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9"
-RUN curl -fsSL -o yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" \
-    && echo "${YQ_SHA256}  yq" | sha256sum -c - \
+ARG YQ_SHA256_ARM64=""
+RUN ARCH="${TARGETARCH:-amd64}"; \
+    case "$ARCH" in amd64) SHA="${YQ_SHA256}" ;; arm64) SHA="${YQ_SHA256_ARM64}" ;; *) echo "unsupported TARGETARCH: $ARCH" >&2; exit 1 ;; esac; \
+    if [ -z "$SHA" ]; then echo "yq $ARCH checksum not pinned: set YQ_SHA256_ARM64 via extract-checksum.sh SHA-256 yq_linux_arm64 on the ${YQ_VERSION} release checksums file" >&2; exit 1; fi; \
+    curl -fsSL -o yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${ARCH}" \
+    && echo "${SHA}  yq" | sha256sum -c - \
     && chmod +x yq \
     && mv yq /usr/local/bin/yq
 
@@ -274,10 +326,10 @@ RUN CI=true pnpm install --prod --frozen-lockfile --ignore-scripts
 # Weight: ~11M total (init/ is 10M, almost all one vendored manifest,
 # init/kubeflow_exp/kubeflow.yaml at 9.4M); the trees hold only YAML/MD/TXT
 # manifests — no binaries or fixtures. Secret note: the trees are already
-# tracked in git, so the image exposes nothing the repo does not — but
-# argo/goharbor/argocd.yaml does carry two plaintext passwords in git
-# (bug-hunt S5-H3, pre-existing, rotation pending); that is not new
-# exposure from this COPY and fixing it is out of E1 scope.
+# tracked in git, so the image exposes nothing the repo does not.
+# (argo/goharbor/argocd.yaml passwords are ${...} envsubst references,
+# not plaintext — the earlier S5-H3 note here was stale; confirming the
+# previously-committed values were rotated is still worthwhile.)
 COPY argo/ ./argo/
 COPY charts/ ./charts/
 COPY init/ ./init/
@@ -313,4 +365,10 @@ RUN chown node:node /app
 USER node
 
 EXPOSE 3000
+# Audit L5: no HEALTHCHECK. Probe the web port (PORT=3000 above; compose
+# binds 127.0.0.1:3000) with the curl already in the base image. A
+# 2xx/3xx response (incl. an auth redirect) counts as up; connection
+# refused or 4xx/5xx fails. Generous start-period for Next.js cold start.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+    CMD curl -fsS -o /dev/null http://127.0.0.1:3000/ || exit 1
 CMD ["pnpm", "start"]

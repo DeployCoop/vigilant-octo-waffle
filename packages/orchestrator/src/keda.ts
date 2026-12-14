@@ -52,6 +52,7 @@
  * with a stubbed command runner.
  */
 import { ClusterUnavailableError } from './errors.js';
+import { randomBytes } from 'node:crypto';
 import { K8sClient } from './k8s.js';
 import { findProjectRoot } from './config.js';
 import { stringifyYaml } from './yaml.js';
@@ -716,7 +717,7 @@ export async function executeSyntheticLoad(
     );
   }
 
-  const podName = `vow-keda-load-${Math.random().toString(36).slice(2, 10)}`;
+  const podName = `vow-keda-load-${randomBytes(6).toString('hex')}`;
   // The pod is created from a manifest over stdin (never `kubectl
   // run` argv): the load parameters travel as env fields, so no
   // request-derived value reaches a shell command (CodeQL CWE-78).

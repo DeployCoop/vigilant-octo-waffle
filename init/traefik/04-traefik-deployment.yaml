@@ -31,22 +31,29 @@ spec:
         - name: traefik
           image: traefik:v2.4
           args:
-            - --api.insecure
-            - --api.dashboard=true
+            # Audit L10: --api.insecure exposed the Traefik API/dashboard
+            # unauthenticated on :8080 — with hostNetwork: true below that
+            # is the node's IP, reachable from the LAN. Dashboard is off
+            # by default; to use it, enable --api.dashboard=true WITHOUT
+            # --api.insecure and expose it only through an authenticated
+            # IngressRoute (Traefik then serves the API on the traefik
+            # entrypoint, :8080, behind that route's auth middleware).
+            - --api.dashboard=false
             - --accesslog
             - --entrypoints.http.Address=:80
             - --entrypoints.https.Address=:443
             - --entrypoints.metrics.Address=:6969
             - --providers.kubernetescrd
             - --metrics.prometheus.entrypoint=metrics
-            - --serversTransport.insecureSkipVerify=true
+            # Verify backend TLS certificates (audit L10). Backends with
+            # self-signed/mkcert certs need a ServersTransport with the
+            # CA pinned (rootCAsSecrets), not a blanket skip-verify.
+            - --serversTransport.insecureSkipVerify=false
           ports:
             - name: http
               containerPort: 80
             - name: https
               containerPort: 443
-            - name: dashboard
-              containerPort: 8080
             - name: metrics
               containerPort: 6969
       affinity:

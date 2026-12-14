@@ -149,7 +149,11 @@ else
   if [[ -n "${TARGET_VERSION}" ]]; then
     UPGRADE_ENV+=(INSTALL_K3S_VERSION="${TARGET_VERSION}")
   fi
-  if ! env "${UPGRADE_ENV[@]}" curl -sfL https://get.k3s.io | sh -s -; then
+  # TODO(M5): get.k3s.io installer is executed without a pinned
+  # checksum (upstream publishes none in-repo); pipefail + -fsSL at least
+  # fail closed on download errors. Pin INSTALL_K3S_VERSION to a release
+  # and verify its published sha256 before piping to sh.
+  if ! env "${UPGRADE_ENV[@]}" curl -fsSL https://get.k3s.io | sh -s -; then
     echo "ERROR: control-plane installer failed; node '${CURRENT_NODE}' left cordoned for inspection." >&2
     exit 1
   fi
@@ -201,7 +205,8 @@ if [[ -n "${TARGETS_FILE}" && -f "${TARGETS_FILE}" ]]; then
       # ssh joins argv with spaces for the remote shell, so both the
       # version value and the -c script are %q-quoted into single words
       # that the remote shell unescapes back to their literal values.
-      remote_script='set -o pipefail; curl -sfL https://get.k3s.io | sh -s - && { sudo systemctl restart k3s-agent || sudo systemctl restart k3s; }'
+      # TODO(M5): same unpinned-checksum residual as the local phase.
+      remote_script='set -euo pipefail; curl -fsSL https://get.k3s.io | sh -s - && { sudo systemctl restart k3s-agent || sudo systemctl restart k3s; }'
       ssh_upgrade_cmd=(ssh -o BatchMode=yes -o ConnectTimeout=5 "${host}" env)
       if [[ -n "${TARGET_VERSION}" ]]; then
         ssh_upgrade_cmd+=("INSTALL_K3S_VERSION=$(printf '%q' "${TARGET_VERSION}")")

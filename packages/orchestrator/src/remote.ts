@@ -27,59 +27,20 @@ export function getLocalLanIp(): string {
 }
 
 /**
- * Generates a clean, zero-dependency SVG QR Matrix representation for browser/camera scanning
+ * QR rendering is intentionally not faked here: neither
+ * packages/orchestrator nor apps/web depends on a real QR encoder, and
+ * the previous hash-pattern SVG was not decodable by any scanner.
+ * Returns '' (interface-compatible) until a real QR dependency is
+ * added; callers should present `pairingUrl` as a text link instead.
  */
-export function generateQrSvg(data: string, size = 220): string {
-  // Generate deterministic pattern based on hash of input string
-  const hash = crypto.createHash('sha256').update(data).digest();
-  const gridSize = 25; // 25x25 QR module matrix
-  const cellSize = size / gridSize;
+export function generateQrSvg(_data: string, _size = 220): string {
+  return '';
+}
 
-  let rects = '';
-
-  // Standard QR position detection patterns (top-left, top-right, bottom-left)
-  const isFinder = (r: number, c: number) => {
-    // Top-left
-    if (r < 7 && c < 7) {
-      return r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4);
-    }
-    // Top-right
-    if (r < 7 && c >= gridSize - 7) {
-      const col = c - (gridSize - 7);
-      return r === 0 || r === 6 || col === 0 || col === 6 || (r >= 2 && r <= 4 && col >= 2 && col <= 4);
-    }
-    // Bottom-left
-    if (r >= gridSize - 7 && c < 7) {
-      const row = r - (gridSize - 7);
-      return row === 0 || row === 6 || c === 0 || c === 6 || (row >= 2 && row <= 4 && c >= 2 && c <= 4);
-    }
-    return null;
-  };
-
-  for (let r = 0; r < gridSize; r++) {
-    for (let c = 0; c < gridSize; c++) {
-      const finder = isFinder(r, c);
-      let isBlack: boolean;
-
-      if (finder !== null) {
-        isBlack = finder;
-      } else {
-        // Pseudo-random pseudo-QR modules hashed from string data
-        const byteIdx = (r * gridSize + c) % hash.length;
-        const bitIdx = (r + c) % 8;
-        isBlack = ((hash[byteIdx] >> bitIdx) & 1) === 1;
-      }
-
-      if (isBlack) {
-        const x = (c * cellSize).toFixed(1);
-        const y = (r * cellSize).toFixed(1);
-        const w = (cellSize + 0.2).toFixed(1);
-        rects += `<rect x="${x}" y="${y}" width="${w}" height="${w}" fill="#0284c7" />`;
-      }
-    }
+function pruneExpiredSessions(now = Date.now()): void {
+  for (const [token, session] of activeSessions) {
+    if (now > session.expiresAt) activeSessions.delete(token);
   }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" class="rounded-lg bg-slate-950 p-2 border border-sky-500/30">${rects}</svg>`;
 }
 
 export function createPairingSession(port = 3000): PairingSession {
@@ -89,6 +50,7 @@ export function createPairingSession(port = 3000): PairingSession {
   const lanIp = getLocalLanIp();
   const pairingUrl = `http://${lanIp}:${port}/remote?token=${token}`;
 
+  pruneExpiredSessions(now);
   activeSessions.set(token, { token, expiresAt });
 
   return {
@@ -98,22 +60,16 @@ export function createPairingSession(port = 3000): PairingSession {
     lanIp,
     port,
     pairingUrl,
-    qrSvg: generateQrSvg(pairingUrl, 200),
+    qrSvg: '', // no real QR encoder dependency; page shows pairingUrl as text
   };
 }
 
 export function validatePairingToken(token: string): boolean {
   if (!token) return false;
+  pruneExpiredSessions();
   const session = activeSessions.get(token);
-  if (!session) {
-    // Dev allowance applies only when NO pairing session has ever been
-    // created. Previously every unknown token validated as soon as any
-    // session existed, so the redemption check accepted garbage.
-    return activeSessions.size === 0;
-  }
-  if (Date.now() > session.expiresAt) {
-    activeSessions.delete(token);
-    return false;
-  }
-  return true;
+  if (!session) return false;
+  // Single-use: a redeemed pairing token must never validate twice.
+  activeSessions.delete(token);
+  return Date.now() <= session.expiresAt;
 }

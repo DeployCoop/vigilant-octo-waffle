@@ -12,10 +12,61 @@ export interface ExecSessionOptions {
   command?: string[];
   cols?: number;
   rows?: number;
+  /**
+   * Principal that created the session (M3). Input/close/stream access is
+   * bound to this principal by the API route; `null` means the session was
+   * created with authz disabled / no resolved principal, and only a caller
+   * that likewise resolves to no principal may use it.
+   */
+  ownerPrincipalId?: string | null;
+}
+
+/** DNS-1123 label (namespace, container name): max 63 chars. */
+const K8S_LABEL_RE = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
+/** DNS-1123 subdomain (pod name): labels joined by dots, max 253 chars. */
+const K8S_SUBDOMAIN_RE = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/;
+
+/**
+ * Validates exec target/command shape before anything reaches
+ * `spawn('kubectl', …)` (M3). Names must be strings matching the k8s
+ * naming rules, which also rejects flag-like values (leading `-`) that
+ * could otherwise be parsed as kubectl options in the positional slot.
+ * Returns an error message, or null when valid. The API route runs the
+ * same checks to answer 400; this is the backstop for other callers.
+ */
+export function validateExecSessionOptions(options: ExecSessionOptions): string | null {
+  const { namespace, podName, containerName, command } = options;
+  if (typeof namespace !== 'string' || namespace.length > 63 || !K8S_LABEL_RE.test(namespace)) {
+    return 'namespace must be a valid Kubernetes namespace name';
+  }
+  if (typeof podName !== 'string' || podName.length > 253 || !K8S_SUBDOMAIN_RE.test(podName)) {
+    return 'podName must be a valid Kubernetes pod name';
+  }
+  if (
+    containerName !== undefined &&
+    (typeof containerName !== 'string' ||
+      containerName.length > 63 ||
+      !K8S_LABEL_RE.test(containerName))
+  ) {
+    return 'containerName must be a valid Kubernetes container name';
+  }
+  if (command !== undefined) {
+    if (
+      !Array.isArray(command) ||
+      command.length === 0 ||
+      command.length > 128 ||
+      command.some((part) => typeof part !== 'string' || part.length === 0)
+    ) {
+      return 'command must be a non-empty array of strings';
+    }
+  }
+  return null;
 }
 
 export class ContainerExecSession extends EventEmitter {
   public id: string;
+  /** Creating principal (M3); see ExecSessionOptions.ownerPrincipalId. */
+  public readonly ownerPrincipalId: string | null;
   private process?: ChildProcess;
   private isAlive = false;
   private closeEmitted = false;
@@ -24,6 +75,7 @@ export class ContainerExecSession extends EventEmitter {
 
   constructor(public options: ExecSessionOptions) {
     super();
+    this.ownerPrincipalId = options.ownerPrincipalId ?? null;
     // Was 8 chars of Math.random: collisions silently overwrote a live
     // session in the manager map, and ids were guessable by any other
     // k8s:exec holder.
@@ -130,6 +182,8 @@ class ExecSessionManager {
   private sessions = new Map<string, ContainerExecSession>();
 
   public createSession(options: ExecSessionOptions): ContainerExecSession {
+    const invalid = validateExecSessionOptions(options);
+    if (invalid) throw new Error(invalid);
     const session = new ContainerExecSession(options);
     this.sessions.set(session.id, session);
 

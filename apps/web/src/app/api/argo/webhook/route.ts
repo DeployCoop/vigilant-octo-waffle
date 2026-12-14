@@ -39,8 +39,9 @@ export async function POST(req: Request) {
     // requires its own credential (Authorization: Bearer <token> or the
     // x-vow-webhook-token header). The middleware defers to this check for
     // this path. When the token is not configured AND no authz store is
-    // active, behavior is unchanged from before, but we warn once so the
-    // open posture is visible in logs. BUG FIX (bug hunt B7): when an
+    // active, the route now fails closed (503) unless the operator
+    // explicitly opts in with VOW_WEBHOOK_ALLOW_UNCONFIGURED=1.
+    // BUG FIX (bug hunt B7): when an
     // authz store IS active and the token is unset, the request is
     // denied — the webhook must not stay open behind an enabled
     // authorization system.
@@ -50,11 +51,27 @@ export async function POST(req: Request) {
       recordAudit(req, 'webhook:argo', { allowed: false, reason: 'deny_unauthenticated' });
       return apiError(auth.status, auth.error ?? 'Unauthorized');
     }
-    if (auth.mode === 'unconfigured' && !warnedUnconfigured) {
-      warnedUnconfigured = true;
-      console.warn(
-        '[security] POST /api/argo/webhook has no dedicated credential: set VOW_WEBHOOK_TOKEN to require a service token for this route.'
+    if (auth.mode === 'unconfigured') {
+      // Fail closed: this is a privileged annotate/dispatch endpoint.
+      // It must not stay open merely because neither VOW_WEBHOOK_TOKEN
+      // nor an authz store is configured; an operator who truly wants
+      // the zero-config posture must opt in explicitly.
+      const allowUnconfigured = ['1', 'true'].includes(
+        (process.env.VOW_WEBHOOK_ALLOW_UNCONFIGURED ?? '').trim().toLowerCase()
       );
+      if (!allowUnconfigured) {
+        recordAudit(req, 'webhook:argo', { allowed: false, reason: 'deny_unauthenticated' });
+        return apiError(
+          503,
+          'Webhook is not configured: set VOW_WEBHOOK_TOKEN (or configure an authz principal with webhook:argo). Set VOW_WEBHOOK_ALLOW_UNCONFIGURED=1 only to explicitly accept an unauthenticated webhook.'
+        );
+      }
+      if (!warnedUnconfigured) {
+        warnedUnconfigured = true;
+        console.warn(
+          '[security] POST /api/argo/webhook is unauthenticated by explicit VOW_WEBHOOK_ALLOW_UNCONFIGURED opt-in.'
+        );
+      }
     }
   }
 
