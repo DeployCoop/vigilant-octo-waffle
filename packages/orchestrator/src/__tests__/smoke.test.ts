@@ -34,10 +34,10 @@ describe('Orchestrator Security & Smoke Tests', () => {
     });
 
     it('allows project scripts (up and src/*.sh)', () => {
-      const upRes = validateCommand('up', [], projectRoot);
+      const upRes = validateCommand('up', [], projectRoot, 'internal');
       assert.equal(upRes.allowed, true, 'Expected "up" to be allowed');
 
-      const hostrRes = validateCommand('bash', ['src/hostr.sh'], projectRoot);
+      const hostrRes = validateCommand('bash', ['src/hostr.sh'], projectRoot, 'internal');
       assert.equal(hostrRes.allowed, true, 'Expected "bash src/hostr.sh" to be allowed');
     });
 
@@ -51,16 +51,16 @@ describe('Orchestrator Security & Smoke Tests', () => {
     });
 
     it('strictly rejects bash -c and evaluation flags', () => {
-      const cRes = validateCommand('bash', ['-c', 'rm -rf /'], projectRoot);
+      const cRes = validateCommand('bash', ['-c', 'rm -rf /'], projectRoot, 'internal');
       assert.equal(cRes.allowed, false);
       assert.match(cRes.reason || '', /forbidden/i);
 
-      const sRes = validateCommand('bash', ['-s'], projectRoot);
+      const sRes = validateCommand('bash', ['-s'], projectRoot, 'internal');
       assert.equal(sRes.allowed, false);
     });
 
     it('rejects directory traversal in script execution', () => {
-      const travRes = validateCommand('bash', ['../../etc/shadow'], projectRoot);
+      const travRes = validateCommand('bash', ['../../etc/shadow'], projectRoot, 'internal');
       assert.equal(travRes.allowed, false);
       assert.match(travRes.reason || '', /repository root/i);
     });

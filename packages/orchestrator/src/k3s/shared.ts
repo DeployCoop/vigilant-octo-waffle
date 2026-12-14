@@ -2,10 +2,7 @@
  * Shared helpers for the k3s modules (WS6 split of k3s.ts).
  * Behavior-preserving file motion only — see the WS6 decomposition PR.
  */
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
+import { execFileAsync } from '../exec-argv.js';
 
 /**
  * Extracts the first parseable JSON value from command output. The old
@@ -33,7 +30,7 @@ export async function runSilentJsonQuery<T>(cmd: string, args: string[], cwd: st
   try {
     // Was the only k3s helper without a timeout: a hung kubectl blocked
     // the caller forever.
-    const { stdout } = await execFileAsync(cmd, args, { cwd, maxBuffer: 10 * 1024 * 1024, timeout: 30000 });
+    const { stdout } = await execFileAsync(cmd, args, { cwd, maxBuffer: 10 * 1024 * 1024, timeoutMs: 30000 });
     const parsed = extractJson<T>(stdout || '');
     if (parsed !== undefined) return parsed;
   } catch (err) {

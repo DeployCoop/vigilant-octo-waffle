@@ -239,9 +239,11 @@ export async function executePostgresQuery(
   // a shell on this host — the old string form only escaped double quotes,
   // so $(...) / backticks in the query executed locally.
   assertK8sLabel(podName, 'pod name');
-  const { stdout } = await execFileAsync('kubectl', [
-    'exec', '-n', ns, podName, '--', 'psql', '-U', user, '-d', db, '-c', trimmed, '-A', '-F', '\t',
-  ]);
+  const { stdout } = await execFileAsync(
+    'kubectl',
+    ['exec', '-n', ns, podName, '--', 'psql', '-U', user, '-d', db, '-c', trimmed, '-A', '-F', '\t'],
+    { exemption: 'kubectl-exec-data' }
+  );
   const executionTimeMs = Date.now() - start;
 
   const lines = stdout.trim().split('\n').filter(Boolean);

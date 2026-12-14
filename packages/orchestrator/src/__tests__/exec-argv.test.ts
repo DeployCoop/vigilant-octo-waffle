@@ -5,7 +5,10 @@
  * quoting) must reach the binary literally — `$(...)`, backticks, `;`
  * and friends are data, never syntax.
  */
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import assert from 'node:assert/strict';
 import {
   execFileAsync,
@@ -18,6 +21,22 @@ import {
 } from '../exec-argv.js';
 
 describe('execFileAsync (argv execution)', () => {
+  // Batch A: execFileAsync validates under the internal policy, so
+  // these mechanics tests run allowlisted shapes only (echo, git, and
+  // project scripts under a temp src/).
+  let proj: string;
+  before(() => {
+    proj = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-execargv-'));
+    fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(proj, 'src', 'cat.sh'), '#!/bin/bash\nexec cat\n');
+    fs.writeFileSync(path.join(proj, 'src', 'sleep.sh'), '#!/bin/bash\nexec sleep 5\n');
+    fs.writeFileSync(
+      path.join(proj, 'src', 'fail.sh'),
+      '#!/bin/bash\necho out; echo err 1>&2; exit 3\n'
+    );
+  });
+  after(() => fs.rmSync(proj, { recursive: true, force: true }));
+
   it('passes shell metacharacters literally', async () => {
     const payload = '$(echo PWNED) `echo PWNED` ; echo PWNED | cat #';
     const { stdout } = await execFileAsync('echo', [payload]);
@@ -26,7 +45,7 @@ describe('execFileAsync (argv execution)', () => {
 
   it('rejects on non-zero exit and carries stderr', async () => {
     await assert.rejects(
-      execFileAsync('sh', ['-c', 'echo out; echo err 1>&2; exit 3']),
+      execFileAsync('bash', ['src/fail.sh'], { cwd: proj }),
       (err: ExecArgvError) => {
         assert.equal(err.code, 3);
         assert.match(err.stderr, /err/);
@@ -36,51 +55,91 @@ describe('execFileAsync (argv execution)', () => {
   });
 
   it('feeds stdin input', async () => {
-    const { stdout } = await execFileAsync('cat', [], { input: 'hello-stdin' });
+    const { stdout } = await execFileAsync('bash', ['src/cat.sh'], {
+      cwd: proj,
+      input: 'hello-stdin',
+    });
     assert.equal(stdout, 'hello-stdin');
   });
 
   it('enforces timeoutMs', async () => {
     await assert.rejects(
-      execFileAsync('sleep', ['5'], { timeoutMs: 150 }),
+      execFileAsync('bash', ['src/sleep.sh'], { cwd: proj, timeoutMs: 150 }),
       /timed out/
     );
+  });
+
+  it('validates under the internal policy (Batch A choke point)', async () => {
+    await assert.rejects(
+      execFileAsync('kubectl', ['exec', 'pod', '--', 'sh']),
+      /allowlist/
+    );
+    await assert.rejects(
+      execFileAsync('kubectl', ['--kubeconfig', '/tmp/k', 'get', 'pods']),
+      /allowlist/
+    );
+    await assert.rejects(execFileAsync('sh', ['-c', 'id']), /allowlist/);
   });
 });
 
 describe('pipeExecs', () => {
+  let proj: string;
+  before(() => {
+    proj = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-pipe-'));
+    fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(proj, 'src', 'cat.sh'), '#!/bin/bash\nexec cat\n');
+  });
+  after(() => fs.rmSync(proj, { recursive: true, force: true }));
+
   it('streams producer stdout into consumer stdin', async () => {
     const { stdout } = await pipeExecs(
-      { file: 'printf', args: ['a\\nb\\nc\\n'] },
-      { file: 'grep', args: ['b'] }
+      { file: 'echo', args: ['hello-pipe'] },
+      { file: 'bash', args: ['src/cat.sh'] },
+      { cwd: proj }
     );
-    assert.equal(stdout, 'b\n');
+    assert.equal(stdout, 'hello-pipe\n');
   });
 
   it('rejects when the producer fails', async () => {
     await assert.rejects(
-      pipeExecs({ file: 'false', args: [] }, { file: 'cat', args: [] })
+      pipeExecs(
+        { file: 'git', args: ['rev-parse', 'HEAD'] },
+        { file: 'bash', args: ['src/cat.sh'] },
+        { cwd: proj }
+      )
+    );
+  });
+
+  it('validates both pipe sides (sudo needs its named exemption)', async () => {
+    await assert.rejects(
+      pipeExecs(
+        { file: 'echo', args: ['x'] },
+        { file: 'sudo', args: ['k3s', 'ctr', 'images', 'import', '-'] }
+      ),
+      /allowlist/
     );
   });
 });
 
 describe('error labels redact credentials (bug-hunt Batch A5 follow-up)', () => {
-  it('redacts --token values from spawn-failure messages', async () => {
+  it('never echoes --token values in rejection messages', async () => {
     await assert.rejects(
-      execFileAsync('definitely-not-a-real-binary-xyz', ['--token', 's3cret-value', 'other']),
+      execFileAsync('kubectl', ['--token', 's3cret-value', 'get', 'pods']),
       (err: ExecArgvError) => {
-        assert.match(err.message, /\[redacted\]/);
         assert.doesNotMatch(err.message, /s3cret-value/);
         return true;
       }
     );
   });
 
-  it('redacts URL-embedded credentials from spawn-failure messages', async () => {
+  it('redacts URL-embedded credentials from failure labels', async () => {
+    // git clone of a credentialed URL into a path that cannot be
+    // created fails locally; the label must scrub the userinfo.
     await assert.rejects(
-      execFileAsync('definitely-not-a-real-binary-xyz', [
+      execFileAsync('git', [
         'clone',
         'https://user:s3cret@host.example/repo.git',
+        '/proc/definitely-not-writable/repo',
       ]),
       (err: ExecArgvError) => {
         assert.doesNotMatch(err.message, /s3cret/);

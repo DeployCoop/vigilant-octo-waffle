@@ -15,6 +15,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { redactSensitiveArgs, scrubUrlCredentials } from './redact.js';
+import { validateCommand, type ValidateExemption } from './validate.js';
 
 export { scrubUrlCredentials } from './redact.js';
 
@@ -36,6 +37,12 @@ export interface ExecArgvOptions {
    * for a streaming producer in a pipe, whose stdout is not captured.
    */
   captureStdout?: boolean;
+  /**
+   * Named exemption for an otherwise-banned internal shape
+   * (kubectl exec data/chaos, docker commit, config use-context).
+   * The reason travels with the call site; see validate.ts.
+   */
+  exemption?: ValidateExemption;
 }
 
 export interface ExecArgvResult {
@@ -187,7 +194,19 @@ export function execFileAsync(
   args: string[],
   opts: ExecArgvOptions = {}
 ): Promise<ExecArgvResult> {
-  const child = spawn(file, args, {
+  // Batch A choke point: every execFileAsync call validates under
+  // the internal policy (denylist + identity/endpoint bans). This
+  // path used to bypass validateCommand entirely (68 call sites).
+  const validation = validateCommand(file, args, opts.cwd ?? process.cwd(), 'internal', opts.exemption);
+  if (!validation.allowed) {
+    return Promise.reject(
+      new ExecArgvError(
+        `Command execution rejected by orchestrator allowlist: ${validation.reason}`,
+        { stdout: '', stderr: '', code: null }
+      )
+    );
+  }
+  const child = spawn(validation.normalizedCommand ?? file, validation.normalizedArgs ?? args, {
     cwd: opts.cwd,
     env: opts.env,
     shell: false,
@@ -204,8 +223,32 @@ export function execFileAsync(
 export function pipeExecs(
   producer: { file: string; args: string[] },
   consumer: { file: string; args: string[] },
-  opts: ExecArgvOptions = {}
+  opts: ExecArgvOptions & {
+    /** Named exemptions per pipe side (sudo/ssh k3s ctr consumers). */
+    producerExemption?: ValidateExemption;
+    consumerExemption?: ValidateExemption;
+  } = {}
 ): Promise<ExecArgvResult> {
+  for (const [side, exemption] of [
+    [producer, opts.producerExemption],
+    [consumer, opts.consumerExemption],
+  ] as const) {
+    const validation = validateCommand(
+      side.file,
+      side.args,
+      opts.cwd ?? process.cwd(),
+      'internal',
+      exemption
+    );
+    if (!validation.allowed) {
+      return Promise.reject(
+        new ExecArgvError(
+          `Command execution rejected by orchestrator allowlist: ${validation.reason}`,
+          { stdout: '', stderr: '', code: null }
+        )
+      );
+    }
+  }
   const label = `${producer.file} ${redactLabelArgs(producer.args).join(' ')} | ${consumer.file} ${redactLabelArgs(consumer.args).join(' ')}`;
   const a = spawn(producer.file, producer.args, {
     cwd: opts.cwd,

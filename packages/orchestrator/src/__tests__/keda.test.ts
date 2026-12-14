@@ -713,7 +713,7 @@ describe('kubectl argv policy for the keda studio', () => {
       ['kubectl', ['delete', 'pod', 'vow-keda-load-abc123', '-n', 'nextcloud', '--wait=false']],
     ];
     for (const [binary, args] of allowed) {
-      const verdict = validateCommand(binary, args, '/tmp');
+      const verdict = validateCommand(binary, args, '/tmp', 'internal');
       assert.equal(verdict.allowed, true, `${binary} ${args.join(' ')}: ${verdict.reason}`);
     }
     const banned = validateCommand('kubectl', ['exec', 'pod/x', '-n', 'nextcloud', '--', 'sh'], '/tmp');

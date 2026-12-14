@@ -309,20 +309,15 @@ export async function buildSingleTarget(
     // Push to the in-cluster/local registry when it is reachable (best effort; the
     // containerd import below is what guarantees the cluster can run the image).
     log(`[BUILDS] Pushing image ${fullTag}...`);
-    const pushResult = await processManager.runCommandAndWait(
-      'docker',
-      ['push', '--tls-verify=false', fullTag],
-      { cwd: baseDir }
-    );
+    // --tls-verify is a podman/buildah flag, not docker's (S1-L1):
+    // the old first push always failed on it, then retried plain.
+    const pushResult = await processManager.runCommandAndWait('docker', ['push', fullTag], {
+      cwd: baseDir,
+    });
     if (pushResult.code !== 0) {
-      const retryResult = await processManager.runCommandAndWait('docker', ['push', fullTag], {
-        cwd: baseDir,
-      });
-      if (retryResult.code !== 0) {
-        log(
-          `[BUILDS] Notice: Registry push to "${registry}" skipped or unavailable: ${(retryResult.stderr.trim() || `exit code ${retryResult.code}`).split('\n')[0]}`
-        );
-      }
+      log(
+        `[BUILDS] Notice: Registry push to "${registry}" skipped or unavailable: ${(pushResult.stderr.trim() || `exit code ${pushResult.code}`).split('\n')[0]}`
+      );
     }
 
     // MANDATORY: make the image available to every cluster node's containerd.
@@ -479,7 +474,7 @@ export async function importImageToCluster(
   await pipeExecs(
     { file: 'docker', args: ['save', ...names] },
     { file: 'sudo', args: ['k3s', 'ctr', '-n', 'k8s.io', 'images', 'import', '-'] },
-    { env }
+    { env, consumerExemption: 'pipe-sudo-k3s-ctr' }
   );
   log(`[BUILDS] Imported ${fullTag} into local containerd.`);
 
@@ -514,7 +509,7 @@ export async function importImageToCluster(
           file: 'ssh',
           args: ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', ip, 'sudo k3s ctr -n k8s.io images import -'],
         },
-        { env }
+        { env, consumerExemption: 'pipe-ssh-k3s-ctr' }
       );
       log(`[BUILDS] Imported ${fullTag} into node ${ip}.`);
     } catch (e) {

@@ -59,6 +59,33 @@ describe('validateCommand argument policy', () => {
     ['kubectl', ['--namespace=foo', 'exec', 'pod', '--', 'sh']],
     ['kubectl', ['--', 'exec', 'pod', '--', 'sh']],
     ['parallel', ['--version']],
+    // Batch A: generic policy is read-only diagnostics only.
+    ['kubectl', ['apply', '-f', '-']],
+    ['kubectl', ['delete', 'pod', 'x']],
+    ['kubectl', ['debug', 'node/n1', '--image=alpine']],
+    ['kubectl', ['get', 'secrets', '-A']],
+    ['kubectl', ['-s', 'https://evil.example', 'get', 'pods']],
+    ['kubectl', ['--profile', 'cpu', 'exec', 'pod', '--', 'sh']],
+    ['kubectl', ['--v', '2', 'exec', 'pod', '--', 'sh']],
+    ['kubectl', ['--vmodule', 'x=2', 'exec', 'pod', '--', 'sh']],
+    ['kubectl', ['--log-flush-frequency', '1s', 'exec', 'pod', '--', 'sh']],
+    ['kubectl', ['--proxy-url', 'http://evil.example', 'get', 'pods']],
+    ['kubectl', ['--kuberc', '/tmp/evil', 'get', 'pods']],
+    ['kubectl', ['--as', 'system:admin', 'get', 'pods']],
+    ['kubectl', ['--as-group', 'system:masters', 'get', 'pods']],
+    ['kubectl', ['--kubeconfig', '/tmp/k', 'get', 'pods']],
+    ['kubectl', ['config', 'set', 'clusters.evil.server', 'https://evil.example']],
+    ['kubectl', ['config', 'view', '--flatten']],
+    ['helm', ['upgrade', '--install', 'rel', 'chart']],
+    ['helm', ['get', 'values', 'rel']],
+    ['helm', ['--kube-apiserver', 'https://evil.example', 'list']],
+    ['helm', ['--kube-token', 'x', 'list']],
+    ['docker', ['build', '-t', 'img:tag', '.']],
+    ['docker', ['--host', 'tcp://evil.example:2375', 'ps']],
+    ['docker', ['--config', '/tmp/docker', 'ps']],
+    ['git', ['clone', '-uid', 'https://example.com/r.git']],
+    ['git', ['clone', 'https://example.com/x.git', 'dir']],
+    ['ssh', ['-p', '22', 'ubuntu@192.168.1.50']],
   ];
   for (const [cmd, args] of rejected) {
     it(`rejects ${cmd} ${args.join(' ')}`, () => {
@@ -69,24 +96,16 @@ describe('validateCommand argument policy', () => {
 
   const allowed: Array<[string, string[]]> = [
     ['git', ['status']],
-    ['git', ['clone', 'https://example.com/x.git', 'dir']],
-    ['ssh', ['-p', '22', 'ubuntu@192.168.1.50']],
-    ['ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', 'host']],
-    ['scp', ['file.txt', 'root@192.168.1.50:/tmp/']],
-    ['docker', ['build', '-t', 'img:tag', '.']],
+    ['git', ['log', '--oneline', '-5']],
     ['docker', ['images']],
-    ['docker', ['push', 'localhost:5001/img:tag']],
     // Batch A2 controls: value flags before an allowed subcommand, and
     // value flags after the subcommand, must still pass.
     ['docker', ['ps']],
-    ['docker', ['--tlskey', '/path', 'images']],
-    ['docker', ['--config', '/tmp/docker', 'ps']],
     ['helm', ['list', '-A']],
     ['kubectl', ['get', 'pods', '-A']],
     ['kubectl', ['rollout', 'status', 'deployment/x', '-n', 'default']],
     ['kubectl', ['get', 'pods', '-n', 'foo']],
     ['kubectl', ['-n', 'foo', 'get', 'pods']],
-    ['kubectl', ['--kubeconfig', '/tmp/k', 'get', 'pods']],
     ['kubectl', ['logs', 'pod', '--tail', '5']],
   ];
   for (const [cmd, args] of allowed) {
@@ -225,7 +244,7 @@ describe('token redaction and task principal (bug-hunt Batch A5)', () => {
     throw new Error(`timed out waiting for ${what}`);
   }
 
-  it('redacts --token values from the Executing log line and the persisted record', async () => {
+  it('redacts --set password values from the Executing log line and the persisted record', async () => {
     const pm = new ProcessManager();
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-redact-'));
     const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-redact-bin-'));
@@ -234,29 +253,29 @@ describe('token redaction and task principal (bug-hunt Batch A5)', () => {
       // could appear in the logs is the Executing line itself. (A real
       // echo would print its args to stdout, which is the child's own
       // output, not a recorded argv surface.)
-      fs.writeFileSync(path.join(binDir, 'kubectl'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
-      const task = pm.runCommand('kubectl', ['--token', 'SECRET-ABC-123', 'get', 'pods'], {
+      fs.writeFileSync(path.join(binDir, 'helm'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
+      const task = pm.runCommand('helm', ['upgrade', '--install', 'rel', 'chart', '--set', 'password=SECRET-ABC-123'], {
         cwd: workDir,
         env: { PATH: `${binDir}:${process.env.PATH ?? ''}` },
       });
-      await waitFor(() => task.status !== 'running', 5000, 'kubectl task to finish');
+      await waitFor(() => task.status !== 'running', 5000, 'helm task to finish');
       const line = task.logs.find((l) => l.message.startsWith('Executing:'));
       assert.ok(line, 'expected an Executing log line');
-      assert.match(line.message, /--token \[redacted\]/);
+      assert.match(line.message, /password=\[redacted\]/);
       assert.equal(line.message.includes('SECRET-ABC-123'), false, 'log line must not carry the token');
       // The persisted record (label + meta.args + logTail) is what the
       // tasks API serves, so it must be redacted too.
       const record = taskToRecord(task);
       assert.equal(record.label.includes('SECRET-ABC-123'), false, 'record label must not carry the token');
-      assert.match(record.label, /--token \[redacted\]/);
-      assert.deepEqual(record.meta.args, ['--token', '[redacted]', 'get', 'pods']);
+      assert.match(record.label, /password=\[redacted\]/);
+      assert.deepEqual(record.meta.args, ['upgrade', '--install', 'rel', 'chart', '--set', 'password=[redacted]']);
       assert.equal(
         (record.logTail as Array<{ message: string }>).some((l) => l.message.includes('SECRET-ABC-123')),
         false,
         'stored log must not carry the token'
       );
       // The spawn itself still used the real args: task.args is untouched.
-      assert.deepEqual(task.args, ['--token', 'SECRET-ABC-123', 'get', 'pods']);
+      assert.deepEqual(task.args, ['upgrade', '--install', 'rel', 'chart', '--set', 'password=SECRET-ABC-123']);
     } finally {
       fs.rmSync(workDir, { recursive: true, force: true });
       fs.rmSync(binDir, { recursive: true, force: true });
@@ -450,7 +469,6 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
       ['git', ['-C', '/tmp/x', 'checkout', 'abc123'], process.cwd()],
       ['git', ['-C', '/tmp/x', 'pull', 'origin', 'main'], process.cwd()],
       ['docker', ['build', '-t', 'img:tag', '-f', '/tmp/Dockerfile', '/tmp/ctx'], process.cwd()],
-      ['docker', ['push', '--tls-verify=false', 'img:tag'], process.cwd()],
       ['docker', ['push', 'img:tag'], process.cwd()],
       ['docker', ['tag', 'img:tag', 'other:tag'], process.cwd()],
       ['kubectl', ['apply', '-f', '-'], process.cwd()],
@@ -464,7 +482,7 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
       ['kubectl', ['top', 'nodes', '--no-headers'], process.cwd()],
     ];
     for (const [binary, args, cwd] of allowed) {
-      const result = validateCommand(binary, args, cwd);
+      const result = validateCommand(binary, args, cwd, 'internal');
       assert.equal(result.allowed, true, `${binary} ${args.join(' ')}: ${result.reason ?? 'ok'}`);
     }
     // Negative controls: the validator must still refuse these.

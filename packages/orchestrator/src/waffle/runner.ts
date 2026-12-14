@@ -6,6 +6,7 @@
  * below, so its surface — and every call site — is unchanged.
  */
 import * as fs from 'node:fs';
+import { redactSensitiveArgs } from '../redact.js';
 import * as path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { checkOpenEbsStatus } from '../storage.js';
@@ -97,43 +98,13 @@ export interface WaffleRunProgress {
   dryRun?: boolean;
 }
 
-const SENSITIVE_HELM_KEY =
-  /(password|passwd|secret|token|api[-_]?key|private[-_]?key|access[-_]?key|client[-_]?secret)/i;
-
-function scrubHelmSetValue(entry: string): string {
-  const eq = entry.indexOf('=');
-  if (eq <= 0) return entry;
-  return SENSITIVE_HELM_KEY.test(entry.slice(0, eq))
-    ? `${entry.slice(0, eq + 1)}[redacted]`
-    : entry;
-}
-
 /**
- * Redact sensitive --set values from a helm argv list for display in run
- * logs (bug-hunt Batch A5 follow-up): pipeline --set entries can carry
- * credentials, and the run log prints the full helm command. Execution
- * args are untouched; only the logged copy is scrubbed.
+ * Redact sensitive values from a helm argv list for display in run
+ * logs. Delegates to the one shared redaction (redact.ts) so the
+ * run log, task log, labels, and route echoes cannot drift apart.
  */
 export function redactHelmDisplayArgs(args: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--set' || arg === '--set-string' || arg === '--set-file') {
-      out.push(arg);
-      if (i + 1 < args.length) {
-        out.push(scrubHelmSetValue(args[i + 1]));
-        i++;
-      }
-      continue;
-    }
-    const m = /^(--set(?:-string|-file)?)=(.*)$/.exec(arg);
-    if (m) {
-      out.push(`${m[1]}=${scrubHelmSetValue(m[2])}`);
-      continue;
-    }
-    out.push(arg);
-  }
-  return out;
+  return redactSensitiveArgs(args);
 }
 
 export class WaffleRunner extends EventEmitter {

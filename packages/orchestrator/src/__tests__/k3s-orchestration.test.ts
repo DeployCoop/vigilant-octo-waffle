@@ -149,10 +149,10 @@ spec:
       const k3sRes = validateCommand('k3s', ['--version'], projectRoot);
       assert.equal(k3sRes.allowed, true);
 
-      const sshRes = validateCommand('ssh', ['-p', '22', 'ubuntu@192.168.1.50'], projectRoot);
+      const sshRes = validateCommand('ssh', ['-p', '22', 'ubuntu@192.168.1.50'], projectRoot, 'internal');
       assert.equal(sshRes.allowed, true);
 
-      const scpRes = validateCommand('scp', ['file.txt', 'root@192.168.1.50:/tmp/'], projectRoot);
+      const scpRes = validateCommand('scp', ['file.txt', 'root@192.168.1.50:/tmp/'], projectRoot, 'internal');
       assert.equal(scpRes.allowed, true);
 
       const parRes = validateCommand('parallel', ['--version'], projectRoot);
@@ -194,7 +194,7 @@ spec:
       ];
 
       for (const scr of scripts) {
-        const res = validateCommand('bash', [scr, '--help'], projectRoot);
+        const res = validateCommand('bash', [scr, '--help'], projectRoot, 'internal');
         assert.equal(res.allowed, true, `Expected ${scr} to be allowed`);
         assert.equal(res.normalizedCommand, 'bash');
       }

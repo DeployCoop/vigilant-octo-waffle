@@ -496,7 +496,7 @@ describe('drift command shapes pass the executor validator', () => {
       ['helm', ['template', 'examplenc', '/proj/charts/nextcloud', '--namespace', 'nextcloud']],
       ['git', ['rev-parse', 'HEAD']],
     ] as const) {
-      const validation = validateCommand(command, [...args], fixtureRoot);
+      const validation = validateCommand(command, [...args], fixtureRoot, 'internal');
       assert.equal(validation.allowed, true, `${command} ${args.join(' ')}: ${validation.reason}`);
     }
   });
