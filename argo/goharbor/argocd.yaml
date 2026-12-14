@@ -57,7 +57,7 @@ spec:
             trivy:
               storageClass: ${THIS_STORAGECLASS}
               size: ${THIS_HARBOR_TRIVY_STORAGE_SIZE}
-        existingSecretAdminPassword: ${THIS_SECRET}
+        harborAdminPassword: ${THIS_HARBOR_PASSWORD}
         nginx:
           image:
             repository: goharbor/nginx-photon
@@ -79,7 +79,7 @@ spec:
               repository: goharbor/harbor-registryctl
           credentials:
             username: goharbor
-            password: gh829p12PhWnvC7ttfmxvQuGF8o
+            password: ${THIS_HARBOR_REGISTRY_PASSWORD}
         trivy:
           image:
             repository: goharbor/trivy-adapter-photon
@@ -87,7 +87,7 @@ spec:
           internal:
             image:
               repository: goharbor/harbor-db
-            password: cZaJhXfw_yr@rRHvoVmzGr3R8Wa
+            password: ${THIS_HARBOR_DB_PASSWORD}
         redis:
           internal:
             image:

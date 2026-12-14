@@ -148,7 +148,7 @@ spec:
             email: admin@example.com
             firstName: admin
             lastName: user
-            password: admin
+            password: ${THIS_AIRFLOW_ADMIN_PASSWORD}
         triggerer:
           persistence:
             size: ${THIS_AIRFLOW_TRIGGERER_STORAGE_SIZE}
