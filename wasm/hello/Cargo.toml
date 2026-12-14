@@ -3,7 +3,8 @@
 # Follows the stock `http-rust` template of Spin 2.7.0 verbatim
 # except for the SDK pin: the template says `spin-sdk = "3.0.1"`
 # (a caret requirement, which would resolve to the latest 3.x);
-# this crate pins it exactly so the build is reproducible.
+# this crate pins it exactly (currently "=3.1.1", after the
+# Dependabot bump in PR #176) so the build is reproducible.
 # spin-sdk 3.x is the SDK line for Spin CLI 2.x — the major
 # versions are deliberately decoupled upstream.
 [package]
