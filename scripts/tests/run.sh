@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh alert_dispatcher.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1467,6 +1467,31 @@ check_rc "installer: k3ai without pin refuses" 1 "${rc}"
 reset_logs
 out=$(p2env YQ_VERSION=v9.9.9 -- install-yq-go.sh 2>&1); rc=$?
 check_rc "installer: yq unpinned version without sha refuses" 1 "${rc}"
+
+echo
+echo "== L5: alert_dispatcher.sh honest dispatch =="
+reset_logs
+out=$(p2env -- alert_dispatcher.sh send --title T --message M --json 2>&1); rc=$?
+check_rc "alert: no channels exits nonzero" 1 "${rc}"
+check_contains "alert: no channels success false" '"success": false' "${out}"
+reset_logs
+out=$(p2env ALERT_WEBHOOK_SLACK=https://hooks.example.test/abc \
+  -- alert_dispatcher.sh send --title 'T "quoted"' --message 'M \"x\"' --json 2>&1); rc=$?
+check_rc "alert: configured channel succeeds" 0 "${rc}"
+check_contains "alert: success true" '"success": true' "${out}"
+reset_logs
+echo 22 > "${WORK}/stubs/curl.rc"
+out=$(p2env ALERT_WEBHOOK_SLACK=https://hooks.example.test/abc \
+  -- alert_dispatcher.sh send --title T --message M --json 2>&1); rc=$?
+check_rc "alert: webhook failure exits nonzero" 1 "${rc}"
+check_contains "alert: webhook failure success false" '"success": false' "${out}"
+check_contains "alert: failure counted" '"channelsFailed": 1' "${out}"
+reset_logs
+out=$(p2env -- alert_dispatcher.sh send --severity bogus 2>&1); rc=$?
+check_rc "alert: bogus severity rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- alert_dispatcher.sh bogus-action 2>&1); rc=$?
+check_rc "alert: unknown action exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
