@@ -14,75 +14,10 @@
  * compile-time constants.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { redactSensitiveArgs } from './taskStore.js';
+import { redactSensitiveArgs, scrubUrlCredentials } from './redact.js';
+import { spawnableCommand, validateCommand, type ValidateExemption } from './validate.js';
 
-/**
- * Redact credential-bearing values from an argv list for display in error
- * labels (bug-hunt Batch A5 follow-up): --token forms via the shared helper,
- * plus credentials embedded in URLs (e.g. git clone URLs with a token, which
- * otherwise surface verbatim in spawn-failure error messages). The spawn
- * itself always uses the real args; only the label is scrubbed.
- */
-/**
- * Scrub credentials from one argv value for display, without a regular
- * expression. The previous regex was quadratic on hostile input (CodeQL
- * js/polynomial-redos on this line: a 120KB crafted argv took 5.3s in
- * V8, 30KB took 400ms). This is a linear indexOf scan with identical
- * redaction behavior: `scheme://user:password@host` becomes
- * `scheme://user:[redacted]@host`. Values with no userinfo, a port
- * instead of credentials, or whitespace in the credentials pass through
- * unchanged; a '/' in the password is still redacted, matching the old
- * pattern, while a '/' before the ':' means the ':' belongs to a
- * path/port rather than credentials.
- */
-export function scrubUrlCredentials(arg: string): string {
-  let out = '';
-  let rest = arg;
-  for (;;) {
-    const scheme = rest.indexOf('://');
-    if (scheme === -1) {
-      out += rest;
-      break;
-    }
-    const userStart = scheme + 3;
-    const colon = rest.indexOf(':', userStart);
-    if (colon === -1) {
-      out += rest;
-      break;
-    }
-    const at = rest.indexOf('@', colon + 1);
-    if (at === -1) {
-      out += rest;
-      break;
-    }
-    const user = rest.slice(userStart, colon);
-    // Named for its position, not its meaning: this is the substring
-    // between the first ':' and the '@'. (A previous name for this
-    // local tripped CodeQL's insecure-randomness query, which treats a
-    // variable called `password` as a security-sensitive sink; the value
-    // here is never used as a credential — it is only length- and
-    // whitespace-checked, then discarded in favor of '[redacted]'.)
-    const afterColon = rest.slice(colon + 1, at);
-    // Note: '@' is allowed in the user part (the old pattern's user
-    // class excluded only ':' '/' and whitespace), so `us@er:pass@host`
-    // redacts to `us@er:[redacted]@host`.
-    if (
-      user.length === 0 ||
-      afterColon.length === 0 ||
-      user.includes('/') ||
-      /\s/.test(user) ||
-      /\s/.test(afterColon)
-    ) {
-      // Not credentials: keep the scheme and keep scanning past it.
-      out += rest.slice(0, userStart);
-      rest = rest.slice(userStart);
-      continue;
-    }
-    out += rest.slice(0, colon + 1) + '[redacted]';
-    rest = rest.slice(at);
-  }
-  return out;
-}
+export { scrubUrlCredentials } from './redact.js';
 
 function redactLabelArgs(args: string[]): string[] {
   return redactSensitiveArgs(args).map(scrubUrlCredentials);
@@ -102,6 +37,12 @@ export interface ExecArgvOptions {
    * for a streaming producer in a pipe, whose stdout is not captured.
    */
   captureStdout?: boolean;
+  /**
+   * Named exemption for an otherwise-banned internal shape
+   * (kubectl exec data/chaos, docker commit, config use-context).
+   * The reason travels with the call site; see validate.ts.
+   */
+  exemption?: ValidateExemption;
 }
 
 export interface ExecArgvResult {
@@ -253,7 +194,27 @@ export function execFileAsync(
   args: string[],
   opts: ExecArgvOptions = {}
 ): Promise<ExecArgvResult> {
-  const child = spawn(file, args, {
+  // Batch A choke point: every execFileAsync call validates under
+  // the internal policy (denylist + identity/endpoint bans). This
+  // path used to bypass validateCommand entirely (68 call sites).
+  const validation = validateCommand(file, args, opts.cwd ?? process.cwd(), 'internal', opts.exemption);
+  // Spawn exactly what the validator normalized: the command name is
+  // drawn from the constant spawnable table by lookup, and the argv
+  // is the validator's normalized argv. There is deliberately no
+  // fallback to the caller's raw file/args — a validation result
+  // without a spawnable normalization fails closed (CodeQL
+  // js/command-line-injection family #292/#313/#320 tracked the raw
+  // fallback into this spawn).
+  const command = spawnableCommand(validation.normalizedCommand);
+  if (!validation.allowed || command === undefined || validation.normalizedArgs === undefined) {
+    return Promise.reject(
+      new ExecArgvError(
+        `Command execution rejected by orchestrator allowlist: ${validation.reason ?? 'no spawnable normalization'}`,
+        { stdout: '', stderr: '', code: null }
+      )
+    );
+  }
+  const child = spawn(command, validation.normalizedArgs, {
     cwd: opts.cwd,
     env: opts.env,
     shell: false,
@@ -270,16 +231,47 @@ export function execFileAsync(
 export function pipeExecs(
   producer: { file: string; args: string[] },
   consumer: { file: string; args: string[] },
-  opts: ExecArgvOptions = {}
+  opts: ExecArgvOptions & {
+    /** Named exemptions per pipe side (sudo/ssh k3s ctr consumers). */
+    producerExemption?: ValidateExemption;
+    consumerExemption?: ValidateExemption;
+  } = {}
 ): Promise<ExecArgvResult> {
+  // Validate both sides, then spawn exactly the normalized shapes
+  // (command from the constant spawnable table, normalized argv) —
+  // never the caller's raw file/args. Same choke point as
+  // execFileAsync; this path used to validate and then spawn raw.
+  const sides: { command: string; args: string[] }[] = [];
+  for (const [side, exemption] of [
+    [producer, opts.producerExemption],
+    [consumer, opts.consumerExemption],
+  ] as const) {
+    const validation = validateCommand(
+      side.file,
+      side.args,
+      opts.cwd ?? process.cwd(),
+      'internal',
+      exemption
+    );
+    const command = spawnableCommand(validation.normalizedCommand);
+    if (!validation.allowed || command === undefined || validation.normalizedArgs === undefined) {
+      return Promise.reject(
+        new ExecArgvError(
+          `Command execution rejected by orchestrator allowlist: ${validation.reason ?? 'no spawnable normalization'}`,
+          { stdout: '', stderr: '', code: null }
+        )
+      );
+    }
+    sides.push({ command, args: validation.normalizedArgs });
+  }
   const label = `${producer.file} ${redactLabelArgs(producer.args).join(' ')} | ${consumer.file} ${redactLabelArgs(consumer.args).join(' ')}`;
-  const a = spawn(producer.file, producer.args, {
+  const a = spawn(sides[0].command, sides[0].args, {
     cwd: opts.cwd,
     env: opts.env,
     shell: false,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const b = spawn(consumer.file, consumer.args, {
+  const b = spawn(sides[1].command, sides[1].args, {
     cwd: opts.cwd,
     env: opts.env,
     shell: false,

@@ -49,7 +49,7 @@ describe('SpinKube runtime install (wasm follow-up)', () => {
   it('registers spin-operator and runtime-class-manager in the catalog', () => {
     const spin = APP_CATALOG.find((a) => a.id === 'spin-operator');
     assert.ok(spin, 'spin-operator must be in APP_CATALOG');
-    assert.equal(spin.enablerVar, 'SPIN_OPERATOR_ENABLED');
+    assert.equal(spin.enablerVar, 'THIS_SPIN_OPERATOR_ENABLED');
     assert.equal(spin.argoPath, 'argo/spin-operator');
     assert.equal(spin.initPath, 'init/spin-operator');
     assert.deepEqual(spin.dependencies, ['certmanager', 'runtime-class-manager']);
@@ -64,7 +64,7 @@ describe('SpinKube runtime install (wasm follow-up)', () => {
 
     const rcm = APP_CATALOG.find((a) => a.id === 'runtime-class-manager');
     assert.ok(rcm, 'runtime-class-manager must be in APP_CATALOG');
-    assert.equal(rcm.enablerVar, 'RUNTIME_CLASS_MANAGER_ENABLED');
+    assert.equal(rcm.enablerVar, 'THIS_RUNTIME_CLASS_MANAGER_ENABLED');
     assert.equal(rcm.argoPath, 'argo/runtime-class-manager');
     assert.equal(rcm.initPath, 'init/runtime-class-manager');
     assert.ok(

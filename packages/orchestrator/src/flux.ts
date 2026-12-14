@@ -6,6 +6,7 @@ import { processManager, type TaskRun } from './executor.js';
 import { assertK8sLabel, assertK8sObjectName } from './exec-argv.js';
 import { substituteVariables } from './template.js';
 import { deepMergeYaml } from './yaml.js';
+import { resolveArgoDir } from './app-aliases.js';
 
 // The Argo CD Application fields the Argo-to-Flux conversion reads.
 interface ArgoApplicationYaml {
@@ -49,7 +50,7 @@ export class FluxManager {
       baseManifest = fs.readFileSync(baseFluxPath, 'utf-8');
     } else {
       // Fallback: Synthesize Flux HelmRelease / Kustomization from ArgoCD Application manifest
-      const baseArgoPath = path.join(this.projectRoot, 'argo', appName, 'argocd.yaml');
+      const baseArgoPath = path.join(this.projectRoot, 'argo', resolveArgoDir(appName), 'argocd.yaml');
       if (fs.existsSync(baseArgoPath)) {
         const argoRaw = fs.readFileSync(baseArgoPath, 'utf-8');
         baseManifest = this.synthesizeFluxFromArgo(argoRaw, appName, fluxNs, {
@@ -125,6 +126,18 @@ export class FluxManager {
     const isHelmRepo = Boolean(chartName);
     const isHelm = Boolean(source.helm);
 
+    // Git-source apps honor their targetRevision pin: a full SHA is
+    // a commit, a version-shaped revision is a tag, HEAD/empty uses
+    // the configured branch, anything else is a branch name. The old
+    // synthesis always emitted the configured branch, silently
+    // unpinning every git-source app on the Flux side.
+    const gitRef = !chartVersion || chartVersion === 'HEAD'
+      ? { branch }
+      : /^[0-9a-f]{40}$/i.test(chartVersion)
+        ? { commit: chartVersion }
+        : /^v?\d+\.\d+(\.\d+)?([-.+].*)?$/.test(chartVersion)
+          ? { tag: chartVersion }
+          : { branch: chartVersion };
     const gitRepoDoc = {
       apiVersion: 'source.toolkit.fluxcd.io/v1',
       kind: 'GitRepository',
@@ -135,9 +148,7 @@ export class FluxManager {
       spec: {
         interval,
         url: repoUrl,
-        ref: {
-          branch,
-        },
+        ref: gitRef,
       },
     };
 
@@ -165,6 +176,9 @@ export class FluxManager {
           spec: {
             interval,
             url: repoUrl,
+            // OCI chart repos need spec.type: oci or Flux treats the
+            // URL as a classic HTTP index and never resolves.
+            ...(repoUrl.startsWith('oci://') ? { type: 'oci' } : {}),
           },
         };
 
@@ -255,11 +269,15 @@ export class FluxManager {
 
     const tmpDir = path.join(this.projectRoot, '.vow-cache', 'flux');
     if (!fs.existsSync(tmpDir)) {
-      fs.mkdirSync(tmpDir, { recursive: true });
+      fs.mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
     }
 
     const tmpFile = path.join(tmpDir, `${appName}.yaml`);
-    fs.writeFileSync(tmpFile, templatedYaml, 'utf-8');
+    // Templated manifests carry substituted secrets: private file
+    // mode, enforced with chmod because writeFileSync's mode only
+    // applies when the file is first created (S2-H1).
+    fs.writeFileSync(tmpFile, templatedYaml, { encoding: 'utf-8', mode: 0o600 });
+    fs.chmodSync(tmpFile, 0o600);
 
     return processManager.runCommand(
       'kubectl',

@@ -13,8 +13,11 @@ check_enabler () {
   if [[ "${VERBOSITY}" -gt "99" ]] ; then
     set -x
   fi
-  varname=$(echo ${THIS_THING}_ENABLED | tr '[:lower:]' '[:upper:]' | tr '-' '_' )
-  if [[ ! ${!varname} == 'true' ]]; then
+  # Canonical enabler is THIS_<THING>_ENABLED; legacy bare
+  # <THING>_ENABLED in an existing .env.enabler still counts.
+  varname=$(echo THIS_${THIS_THING}_ENABLED | tr '[:lower:]' '[:upper:]' | tr '-' '_' )
+  legacy_varname=$(echo ${THIS_THING}_ENABLED | tr '[:lower:]' '[:upper:]' | tr '-' '_' )
+  if [[ ! ${!varname} == 'true' && ! ${!legacy_varname} == 'true' ]]; then
     echo "${varname} is not enabled check ${ENABLER}"
     exit 0
     THIS_ENABLED=false

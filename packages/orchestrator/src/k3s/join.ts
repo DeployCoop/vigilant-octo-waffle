@@ -153,6 +153,8 @@ export interface K3sJoinInfo {
 }
 
 export interface K3sSshProvisionOptions {
+  /** Launching principal for task scoping (S1-H1); null = system task. */
+  principalId?: string | null;
   targetHost: string; // e.g. "ubuntu@192.168.1.50"
   role?: K3sNodeRole;
   port?: number;
@@ -469,10 +471,13 @@ export function provisionK3sNodeViaSsh(projectRoot: string, options: K3sSshProvi
 
   return processManager.runCommand('bash', args, {
     cwd: projectRoot,
+    principalId: options.principalId ?? null,
   });
 }
 
 export interface K3sBatchProvisionOptions {
+  /** Launching principal for task scoping (S1-H1); null = system task. */
+  principalId?: string | null;
   targetsFile?: string;
   targets?: string[];
   role?: K3sNodeRole;
@@ -531,6 +536,18 @@ export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchPro
     }
   }
 
+  // S1-H1: a target-less batch-join ran the script's default summary
+  // path, which printed the join token into a persisted system task.
+  // Batch provisioning without targets is meaningless — refuse before
+  // spawning anything. (After the assertNotFlag validation above, so
+  // dash-led option values keep their specific rejection.)
+  const hasTargets =
+    (options.targetsFile && options.targetsFile.trim() !== '') ||
+    (options.targets && options.targets.some((target) => target && target.trim() !== ''));
+  if (!hasTargets) {
+    throw new Error('batch-join requires targets or targetsFile: refusing to run a target-less join');
+  }
+
   // Precedence: an explicitly configured SERVER_URL in the process env
   // wins; the server_url file (written by install_k3s.sh) is the
   // fallback. Previously a stale file silently overrode a correct env
@@ -548,8 +565,9 @@ export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchPro
     }
   }
 
-  return processManager.runCommand('bash', args, { 
+  return processManager.runCommand('bash', args, {
     cwd: projectRoot,
+    principalId: options.principalId ?? null,
     env: { ...process.env, ...(serverUrlEnv ? { SERVER_URL: serverUrlEnv } : {}) }
   });
 }

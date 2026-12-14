@@ -168,11 +168,11 @@ export function discoverTargetNamespaces(projectRoot: string): string[] {
   set.add('nfs-server');
   set.add('cert-manager');
 
-  if (config.enablers['AIRFLOW_ENABLED']) set.add('airflow');
-  if (config.enablers['HARBOR_ENABLED']) set.add('harbor');
-  if (config.enablers['OPENSEARCH_ENABLED']) set.add('opensearch');
-  if (config.enablers['VELERO_ENABLED']) set.add('velero');
-  if (config.enablers['VAULT_ENABLED'] || config.enablers['BAO_ENABLED']) set.add('vault');
+  if (config.enablers['THIS_AIRFLOW_ENABLED']) set.add('airflow');
+  if ((config.enablers['THIS_GOHARBOR_ENABLED'] || config.enablers['THIS_HARBOR_ENABLED'])) set.add('harbor');
+  if (config.enablers['THIS_OPENSEARCH_ENABLED']) set.add('opensearch');
+  if (config.enablers['THIS_VELERO_ENABLED']) set.add('velero');
+  if (config.enablers['THIS_VAULT_ENABLED'] || config.enablers['THIS_BAO_ENABLED']) set.add('vault');
   if (config.cluster.cdRunner === 'argocd' || config.cluster.cdRunner === 'both') set.add('argocd');
   if (config.cluster.cdRunner === 'flux' || config.cluster.cdRunner === 'both') set.add(config.cluster.fluxNamespace || 'flux-system');
 

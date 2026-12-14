@@ -2,10 +2,7 @@
  * Shared helpers for the k3s modules (WS6 split of k3s.ts).
  * Behavior-preserving file motion only — see the WS6 decomposition PR.
  */
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
+import { execFileAsync } from '../exec-argv.js';
 
 /**
  * Extracts the first parseable JSON value from command output. The old
@@ -29,11 +26,20 @@ function extractJson<T>(text: string): T | undefined {
   return undefined;
 }
 
+/**
+ * Callers pass project scripts as constant relative paths
+ * ('src/k3s_health.sh') with the project root as cwd, never as
+ * path.join(projectRoot, ...): the script identity is a compile-time
+ * constant, and validateCommand confines the relative path under cwd
+ * (lexically and through symlinks) before bash ever sees it. Building
+ * the script path by concatenating the root parameter is what CodeQL
+ * js/shell-command-constructed-from-input flags (#293-#309).
+ */
 export async function runSilentJsonQuery<T>(cmd: string, args: string[], cwd: string, fallback: T): Promise<T> {
   try {
     // Was the only k3s helper without a timeout: a hung kubectl blocked
     // the caller forever.
-    const { stdout } = await execFileAsync(cmd, args, { cwd, maxBuffer: 10 * 1024 * 1024, timeout: 30000 });
+    const { stdout } = await execFileAsync(cmd, args, { cwd, maxBuffer: 10 * 1024 * 1024, timeoutMs: 30000 });
     const parsed = extractJson<T>(stdout || '');
     if (parsed !== undefined) return parsed;
   } catch (err) {

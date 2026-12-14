@@ -205,12 +205,12 @@ test('validateCommand rejects bash scripts that are symlinks escaping the projec
   fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
   fs.writeFileSync(path.join(outside, 'evil.sh'), '#!/bin/bash\necho hi\n');
   fs.symlinkSync(path.join(outside, 'evil.sh'), path.join(proj, 'src', 'link.sh'));
-  const res = validateCommand('bash', ['src/link.sh'], proj);
+  const res = validateCommand('bash', ['src/link.sh'], proj, 'internal');
   assert.equal(res.allowed, false, res.reason ?? 'expected rejection');
   assert.match(res.reason ?? '', /symlink escape/);
   // Positive control: a regular in-project script still passes.
   fs.writeFileSync(path.join(proj, 'src', 'real.sh'), '#!/bin/bash\necho hi\n');
-  assert.equal(validateCommand('bash', ['src/real.sh'], proj).allowed, true);
+  assert.equal(validateCommand('bash', ['src/real.sh'], proj, 'internal').allowed, true);
 });
 
 test('assertSafeGitValue rejects git option smuggling and accepts real refs', () => {

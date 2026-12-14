@@ -602,7 +602,9 @@ export class K8sClient {
   }
 
   public async switchContext(contextName: string): Promise<void> {
-    await execFileAsync('kubectl', ['config', 'use-context', contextName]);
+    await execFileAsync('kubectl', ['config', 'use-context', contextName], {
+      exemption: 'kubectl-config-use-context',
+    });
     // Reload kubeconfig
     this.kc.loadFromDefault();
     this.applyContext();

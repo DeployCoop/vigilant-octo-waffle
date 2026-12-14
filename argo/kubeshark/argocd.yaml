@@ -163,7 +163,6 @@ spec:
               nginx.ingress.kubernetes.io/rewrite-target: /
               traefik.ingress.kubernetes.io/router.middlewares: tekromancy-mw-stripper@kubernetescrd
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-              spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
             tls:
               - secretName: ${THIS_NAME}-kubeshark-ingress-tls
                 hosts:

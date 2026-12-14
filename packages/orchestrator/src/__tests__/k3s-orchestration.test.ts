@@ -130,6 +130,30 @@ spec:
       assert.ok(synthesized.includes('replicaCount: 1'));
     });
 
+    it('synthesizes OCI HelmRepository with spec.type oci and honors git pins', () => {
+      const flux = new FluxManager(projectRoot);
+      const oci = flux.synthesizeFluxFromArgo(
+        `apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: oci-app\nspec:\n  source:\n    repoURL: oci://ghcr.io/example/charts/app\n    targetRevision: 1.0.0\n    chart: app\n    helm:\n      values: |\n        replicas: 1\n  destination:\n    namespace: demo\n`,
+        'oci-app',
+        'flux-system'
+      );
+      assert.ok(oci.includes('kind: HelmRepository'));
+      assert.ok(oci.includes('type: oci'));
+      const sha = 'a'.repeat(40);
+      const git = flux.synthesizeFluxFromArgo(
+        `apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: git-app\nspec:\n  source:\n    repoURL: https://github.com/example/charts.git\n    targetRevision: ${sha}\n    path: charts/app\n    helm:\n      values: |\n        replicas: 1\n  destination:\n    namespace: demo\n`,
+        'git-app',
+        'flux-system'
+      );
+      assert.ok(git.includes(`commit: ${sha}`));
+      const tagged = flux.synthesizeFluxFromArgo(
+        `apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: git-app\nspec:\n  source:\n    repoURL: https://github.com/example/charts.git\n    targetRevision: v2.85.0\n    path: charts/app\n  destination:\n    namespace: demo\n`,
+        'git-app',
+        'flux-system'
+      );
+      assert.ok(tagged.includes('tag: v2.85.0'));
+    });
+
     it('supports THIS_CD_RUNNER configuration mapping in config parser', () => {
       const config = loadProjectConfig(projectRoot);
       assert.ok(['argocd', 'flux', 'both'].includes(config.cluster.cdRunner));
@@ -149,10 +173,10 @@ spec:
       const k3sRes = validateCommand('k3s', ['--version'], projectRoot);
       assert.equal(k3sRes.allowed, true);
 
-      const sshRes = validateCommand('ssh', ['-p', '22', 'ubuntu@192.168.1.50'], projectRoot);
+      const sshRes = validateCommand('ssh', ['-p', '22', 'ubuntu@192.168.1.50'], projectRoot, 'internal');
       assert.equal(sshRes.allowed, true);
 
-      const scpRes = validateCommand('scp', ['file.txt', 'root@192.168.1.50:/tmp/'], projectRoot);
+      const scpRes = validateCommand('scp', ['file.txt', 'root@192.168.1.50:/tmp/'], projectRoot, 'internal');
       assert.equal(scpRes.allowed, true);
 
       const parRes = validateCommand('parallel', ['--version'], projectRoot);
@@ -194,7 +218,7 @@ spec:
       ];
 
       for (const scr of scripts) {
-        const res = validateCommand('bash', [scr, '--help'], projectRoot);
+        const res = validateCommand('bash', [scr, '--help'], projectRoot, 'internal');
         assert.equal(res.allowed, true, `Expected ${scr} to be allowed`);
         assert.equal(res.normalizedCommand, 'bash');
       }

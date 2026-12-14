@@ -74,7 +74,7 @@ describe('WasmEdge runtime install (wasm follow-up)', () => {
   it('registers wasmedge in the catalog, depending on runtime-class-manager, with no second chart', () => {
     const wasmedge = APP_CATALOG.find((a) => a.id === 'wasmedge');
     assert.ok(wasmedge, 'wasmedge must be in APP_CATALOG');
-    assert.equal(wasmedge.enablerVar, 'WASMEDGE_ENABLED');
+    assert.equal(wasmedge.enablerVar, 'THIS_WASMEDGE_ENABLED');
     assert.equal(wasmedge.initPath, 'init/runtime-class-manager');
     // No argoPath on purpose: runtime-class-manager is the shared
     // install — its chart + init dir carry both Shims, so a second
@@ -252,6 +252,6 @@ describe('WasmEdge runtime install (wasm follow-up)', () => {
 
   it('enables the wasmedge runtime in example.env.enabler', () => {
     const enabler = fs.readFileSync(path.join(repoRoot, 'src/example.env.enabler'), 'utf-8');
-    assert.match(enabler, /^WASMEDGE_ENABLED=true$/m);
+    assert.match(enabler, /^THIS_WASMEDGE_ENABLED=true$/m);
   });
 });

@@ -162,7 +162,17 @@ export function parseEnablerFile(content: string): Record<string, boolean> {
     if (!trimmed || trimmed.startsWith('#')) continue;
     const match = trimmed.match(/^([A-Za-z0-9_]+)=(true|false)$/i);
     if (match) {
-      enablers[match[1].toUpperCase()] = match[2].toLowerCase() === 'true';
+      const key = match[1].toUpperCase();
+      const value = match[2].toLowerCase() === 'true';
+      enablers[key] = value;
+      // Single enabler standard is THIS_FOO_ENABLED (Batch H).
+      // Mirror legacy bare FOO_ENABLED entries (and vice versa) so
+      // existing .env.enabler files keep working whichever form a
+      // reader asks for; saveEnablerFile writes only the THIS_ form.
+      if (key.endsWith('_ENABLED')) {
+        const mirror = key.startsWith('THIS_') ? key.slice(5) : `THIS_${key}`;
+        if (!(mirror in enablers)) enablers[mirror] = value;
+      }
     }
   }
   return enablers;
@@ -417,9 +427,15 @@ export function isValidEnablerName(name: string): boolean {
 export function saveEnablerFile(projectRoot: string, enablers: Record<string, boolean>): void {
   const enablerPath = path.join(projectRoot, '.env.enabler');
   const lines: string[] = ['# Application toggles for Vigilant Octo Waffle', ''];
+  const written = new Set<string>();
   for (const [k, v] of Object.entries(enablers)) {
     if (!ENABLER_NAME_PATTERN.test(k)) continue;
-    lines.push(`${k}=${Boolean(v)}`);
+    // Write only the canonical THIS_FOO_ENABLED form; parseEnablerFile
+    // mirrors bare/THIS_ pairs, so writing both would duplicate.
+    const canonical = k.endsWith('_ENABLED') && !k.startsWith('THIS_') ? `THIS_${k}` : k;
+    if (written.has(canonical)) continue;
+    written.add(canonical);
+    lines.push(`${canonical}=${Boolean(v)}`);
   }
   fs.writeFileSync(enablerPath, lines.join('\n') + '\n', 'utf-8');
 }

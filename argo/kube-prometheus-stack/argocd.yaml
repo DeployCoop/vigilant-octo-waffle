@@ -34,7 +34,6 @@ spec:
               nginx.ingress.kubernetes.io/rewrite-target: /
               traefik.ingress.kubernetes.io/router.middlewares: monitoring-redirect-https@kubernetescrd,monitoring-prometheus-auth@kubernetescrd
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-              spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
             hosts:
             - ${THIS_KUBE_PROMETHEUS_STACK_ALERTMANAGER_HOST}.${THIS_DOMAIN}
             tls:
@@ -50,7 +49,6 @@ spec:
               nginx.ingress.kubernetes.io/rewrite-target: /
               traefik.ingress.kubernetes.io/router.middlewares: monitoring-redirect-https@kubernetescrd,monitoring-prometheus-auth@kubernetescrd
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-              spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
             hosts:
             - ${THIS_KUBE_PROMETHEUS_STACK_GRAFANA_HOST}.${THIS_DOMAIN}
             tls:
@@ -88,7 +86,6 @@ spec:
               nginx.ingress.kubernetes.io/rewrite-target: /
               traefik.ingress.kubernetes.io/router.middlewares: monitoring-redirect-https@kubernetescrd
               cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
-              spec.ingressClassName: ${THIS_CLUSTER_INGRESS}
             hosts:
             - ${THIS_KUBE_PROMETHEUS_STACK_PROMETHEUS_HOST}.${THIS_DOMAIN}
             tls:

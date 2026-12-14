@@ -8,6 +8,7 @@ import {
   getLocalChartDetail,
   installLocalChart,
   templateLocalChart,
+  redactManifestText,
 } from '@vow/orchestrator';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -33,6 +34,11 @@ export async function GET(
     const config = loadProjectConfig(root);
     const catalog = getCombinedAppCatalog(root);
     const runner = (searchParams.get('runner') || config.cluster.cdRunner || 'argocd').toLowerCase();
+    // S2-H1: templated manifests carry substituted THIS_* secrets.
+    // Value-based scrubbing for everyone (default) — the preview is
+    // not a secret-delivery channel, even for secrets:read holders.
+    const scrub = (yaml: string | null): string | null =>
+      yaml === null ? null : redactManifestText(yaml, config.raw);
 
     const appDef = catalog.find((a) => a.id === id);
 
@@ -57,8 +63,8 @@ export async function GET(
         runner: 'helm',
         chart: chartDetail,
         baseManifest: chartDetail?.rawValuesYaml || '',
-        overrideManifest,
-        templatedYaml,
+        overrideManifest: scrub(overrideManifest),
+        templatedYaml: scrub(templatedYaml) ?? '',
         manifestSource: 'local-helm-chart',
         hasOverride: Boolean(overrideManifest),
       });
@@ -85,16 +91,17 @@ export async function GET(
         app: appDef,
         runner: 'flux',
         baseManifest,
-        overrideManifest,
-        templatedYaml,
+        overrideManifest: scrub(overrideManifest),
+        templatedYaml: scrub(templatedYaml) ?? '',
         manifestSource: source,
         hasOverride: Boolean(overrideManifest),
       });
     }
 
     // Default to ArgoCD
-    const baseArgoPath = path.join(root, 'argo', id, 'argocd.yaml');
-    const overrideArgoPath = path.join(root, '.argo_overrides', id, 'argocd.yaml');
+    const argoDir = appDef.argoPath ? path.basename(appDef.argoPath) : id;
+    const baseArgoPath = path.join(root, 'argo', argoDir, 'argocd.yaml');
+    const overrideArgoPath = path.join(root, '.argo_overrides', argoDir, 'argocd.yaml');
 
     const baseManifest = fs.existsSync(baseArgoPath)
       ? fs.readFileSync(baseArgoPath, 'utf-8')
@@ -118,8 +125,8 @@ export async function GET(
       app: appDef,
       runner: 'argocd',
       baseManifest,
-      overrideManifest,
-      templatedYaml,
+      overrideManifest: scrub(overrideManifest),
+      templatedYaml: scrub(templatedYaml) ?? '',
       hasOverride: Boolean(overrideManifest),
     });
   } catch (err) {

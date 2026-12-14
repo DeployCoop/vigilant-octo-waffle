@@ -10,7 +10,7 @@ import { parseYaml } from '../yaml.js';
 
 /**
  * Multica catalog app (argo/multica + init/pre-multica):
- * - listed under AI / ML Platforms with an ArgoCD manifest and pre-step
+ * - listed under AI, ML & GPU with an ArgoCD manifest and pre-step
  * - OCI chart pinned to 0.12.1, telemetry off, no secret values in git
  * - rendered manifest + embedded Helm values parse as YAML with the
  *   expected hosts, ingress, storage class, and backend config
@@ -30,11 +30,11 @@ function asList(value: unknown): unknown[] {
 describe('Multica catalog app', () => {
   const projectRoot = findProjectRoot();
 
-  it('lists multica under AI / ML Platforms with manifest and pre-step', () => {
+  it('lists multica under AI, ML & GPU with manifest and pre-step', () => {
     const apps = listCatalogApps(projectRoot);
     const multica = apps.find((a) => a.appId === 'multica');
     assert.ok(multica, 'Should find multica in catalog');
-    assert.strictEqual(multica.category, 'AI / ML Platforms');
+    assert.strictEqual(multica.category, 'AI, ML & GPU');
     assert.strictEqual(multica.hasArgoManifest, true);
     assert.strictEqual(multica.hasInit, true);
     assert.strictEqual(multica.defaultNamespace, 'multica');

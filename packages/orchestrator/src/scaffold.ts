@@ -56,7 +56,7 @@ export function scaffoldCustomApp(
     throw new Error('Invalid application identifier');
   }
 
-  const enablerVar = `${id.toUpperCase().replace(/-/g, '_')}_ENABLED`;
+  const enablerVar = `THIS_${id.toUpperCase().replace(/-/g, '_')}_ENABLED`;
   const argoDir = path.join(projectRoot, 'argo', id);
 
   if (fs.existsSync(argoDir)) {
@@ -141,7 +141,7 @@ export function deleteCustomApp(id: string, projectRoot: string): void {
     fs.rmSync(argoDir, { recursive: true, force: true });
   }
 
-  const enablerVar = `${id.toUpperCase().replace(/-/g, '_')}_ENABLED`;
+  const enablerVar = `THIS_${id.toUpperCase().replace(/-/g, '_')}_ENABLED`;
   const config = loadProjectConfig(projectRoot);
   const updatedEnablers = { ...config.enablers };
   delete updatedEnablers[enablerVar];

@@ -16,6 +16,9 @@ import { DatabaseSync } from 'node:sqlite';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { TaskLogEntry, TaskRun } from './executor.js';
+import { redactSensitiveArgs, redactText } from './redact.js';
+
+export { redactSensitiveArgs } from './redact.js';
 
 export type TaskStatus = TaskRun['status'];
 
@@ -227,35 +230,6 @@ export function taskStorePath(projectRoot: string): string {
   return path.join(projectRoot, '.vow', 'state.db');
 }
 
-/**
- * Redacts credential-bearing flag values from an argv list for display
- * (bug-hunt Batch A5): `--token <value>` and `--token=<value>` become
- * `--token [redacted]`. Lives here (not executor.ts) so taskStore can
- * use it without an executor↔taskStore import cycle; executor imports
- * it from here. The spawn itself always uses the real args; only
- * recorded/logged/surfaced copies go through this helper.
- */
-export function redactSensitiveArgs(args: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--token') {
-      out.push(arg);
-      if (i + 1 < args.length) {
-        out.push('[redacted]');
-        i++;
-      }
-      continue;
-    }
-    if (arg.startsWith('--token=')) {
-      out.push('--token=[redacted]');
-      continue;
-    }
-    out.push(arg);
-  }
-  return out;
-}
-
 /** Build the persisted record for a live task. */
 export function taskToRecord(task: TaskRun): TaskRecord {
   // The label and meta.args are surfaced via the tasks API (label is
@@ -275,7 +249,10 @@ export function taskToRecord(task: TaskRun): TaskRecord {
     startedAt: task.startedAt,
     endedAt: task.finishedAt ?? null,
     exitCode: task.exitCode ?? null,
-    logTail: task.logs,
+    // Captured output is scrubbed before persistence (S1-H1): a script
+    // that prints a join token must not land it in state.db, where any
+    // tasks:read viewer could read it back.
+    logTail: task.logs.map((entry) => ({ ...entry, message: redactText(entry.message) })),
     meta: {
       cwd: task.cwd,
       command: task.command,

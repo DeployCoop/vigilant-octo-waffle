@@ -52,7 +52,7 @@ describe('loadProjectConfig with a fresh-checkout .env shape', () => {
     fs.writeFileSync(path.join(root, '.env.enabler'), 'FOO_ENABLED=true\n', 'utf-8');
     const config = loadProjectConfig(root);
     assert.equal(config.cluster.domain, 'default.test');
-    assert.deepEqual(config.enablers, { FOO_ENABLED: true });
+    assert.deepEqual(config.enablers, { FOO_ENABLED: true, THIS_FOO_ENABLED: true });
   });
 
   it('a real .env file still overrides defaults', () => {
