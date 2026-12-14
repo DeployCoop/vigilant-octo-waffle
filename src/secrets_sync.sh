@@ -7,12 +7,10 @@ set -euo pipefail
 GREEN='\033[0;32m'
 RED='\033[0;31m'
 YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
 CYAN='\033[0;36m'
 BOLD='\033[1m'
 NC='\033[0m'
 
-THIS_CWD="$(pwd)"
 DRY_RUN="false"
 GENERATE_MODULAR="false"
 CUSTOM_NAMESPACES=""
@@ -85,7 +83,7 @@ load_sync_env() {
       val="${val%\"}"
       val="${val#\"}"
       printf -v "${key}" '%s' "${val}"
-      export "${key}"
+      export "${key?}"
     fi
   done < "${file}"
 }
@@ -150,7 +148,7 @@ echo -e "${BOLD}Dry Run Mode:${NC}      ${CYAN}${DRY_RUN}${NC}"
 echo ""
 
 SYNC_TEMP_DIR=$(mktemp -d --suffix .vow-sync.d)
-trap "rm -rf '${SYNC_TEMP_DIR}'" EXIT
+trap 'rm -rf \"${SYNC_TEMP_DIR}\"' EXIT
 
 # Generate modular bundles if requested
 if [[ "${GENERATE_MODULAR}" == "true" ]]; then

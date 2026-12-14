@@ -32,7 +32,7 @@ if [[ ! "${EXPECTED}" =~ ^[0-9a-f]{64}$ ]]; then
   exit 1
 fi
 TMP_DIR="$(mktemp -d)"
-trap "rm -rf '${TMP_DIR}'" EXIT
+trap 'rm -rf \"${TMP_DIR}\"' EXIT
 ARTIFACT="yq_linux_${ARCH}"
 echo "Downloading ${ARTIFACT} (${VERSION})..."
 curl -fsSL "https://github.com/mikefarah/yq/releases/download/${VERSION}/${ARTIFACT}" -o "${TMP_DIR}/yq"

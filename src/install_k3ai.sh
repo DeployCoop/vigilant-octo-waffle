@@ -29,7 +29,7 @@ case "$(uname -m)" in
 esac
 ARTIFACT="k3ai-core_${VERSION}_linux_${ARCH}.tar.gz"
 TMP_DIR="$(mktemp -d)"
-trap "rm -rf '${TMP_DIR}'" EXIT
+trap 'rm -rf \"${TMP_DIR}\"' EXIT
 echo "Downloading ${ARTIFACT}..."
 curl -fsSL "https://github.com/kf5i/k3ai-core/releases/download/v${VERSION}/${ARTIFACT}" -o "${TMP_DIR}/${ARTIFACT}"
 ACTUAL="$(sha256sum "${TMP_DIR}/${ARTIFACT}" | awk '{print $1}')"

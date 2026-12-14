@@ -304,7 +304,7 @@ EOF
 p2() {
   local script="$1"; shift
   (cd "${P2}" && /usr/bin/env -i PATH="${WORK}/stubs:/usr/bin:/bin" \
-    bash "src/${script}" "$@")
+    VOW_NO_PATH_PREFIX=1 bash "src/${script}" "$@")
 }
 
 # p2cwd <cwd> <script> [args...] — same, from an explicit working dir
@@ -312,7 +312,7 @@ p2() {
 p2cwd() {
   local cwd="$1" script="$2"; shift 2
   (cd "${cwd}" && /usr/bin/env -i PATH="${WORK}/stubs:/usr/bin:/bin" \
-    bash "${P2}/src/${script}" "$@")
+    VOW_NO_PATH_PREFIX=1 bash "${P2}/src/${script}" "$@")
 }
 
 # p2ssh <script> [args...] — like p2, but with ssh as an exported function

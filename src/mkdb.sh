@@ -19,7 +19,7 @@ if [[ -f ./.env ]]; then
       val="${val%\"}"
       val="${val#\"}"
       printf -v "${key}" '%s' "${val}"
-      export "${key}"
+      export "${key?}"
     fi
   done < ./.env
 fi

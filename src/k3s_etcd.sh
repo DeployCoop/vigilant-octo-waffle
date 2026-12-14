@@ -7,8 +7,6 @@
 # ==============================================================================
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 # Ensure system paths are in PATH (test seam: VOW_NO_PATH_PREFIX=1
 # keeps the caller's PATH so the stub harness wins).
@@ -92,9 +90,12 @@ cmd_snapshot_list() {
       if [[ -d "${SNAPSHOT_DIR}" ]]; then
         for snap in "${SNAPSHOT_DIR}"/*; do
           if [[ -f "${snap}" ]]; then
-            local fname=$(basename "${snap}")
-            local size=$(stat -c%s "${snap}" 2>/dev/null || stat -f%z "${snap}" 2>/dev/null || echo "0")
-            local mtime=$(date -d "@$(stat -c%Y "${snap}" 2>/dev/null || stat -f%m "${snap}" 2>/dev/null || echo "0")" -Iseconds 2>/dev/null || date -Iseconds)
+            local fname
+            fname=$(basename "${snap}")
+            local size
+            size=$(stat -c%s "${snap}" 2>/dev/null || stat -f%z "${snap}" 2>/dev/null || echo "0")
+            local mtime
+            mtime=$(date -d "@$(stat -c%Y "${snap}" 2>/dev/null || stat -f%m "${snap}" 2>/dev/null || echo "0")" -Iseconds 2>/dev/null || date -Iseconds)
             if [[ "${first}" == "true" ]]; then
               first=false
             else

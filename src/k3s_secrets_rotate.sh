@@ -194,7 +194,8 @@ cmd_rotate() {
 
   local new_key
   new_key=$(generate_key)
-  local key_id="key-$(date +%s)"
+  local key_id
+  key_id="key-$(date +%s)"
 
   if [[ "${dry_run}" == "true" ]]; then
     echo "--- [Dry-Run] New Key Generated ---"

@@ -310,8 +310,8 @@ runbook_crash_loop() {
   fi
 
   local failures=0
-  local ns pod ready status restarts rest
-  while read -r ns pod ready status restarts rest; do
+  local ns pod _ready _status restarts rest
+  while read -r ns pod _ready _status restarts rest; do
     [[ -n "${ns}" && -n "${pod}" ]] || continue
     restarts="${restarts%%[^0-9]*}"
     [[ "${restarts}" =~ ^[0-9]+$ ]] || restarts=0

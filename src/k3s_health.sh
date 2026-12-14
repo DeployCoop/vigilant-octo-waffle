@@ -84,7 +84,6 @@ fi
 TOTAL_NODES=0
 READY_NODES=0
 NOT_READY_NODES=0
-PRESSURE_NODES=0
 declare -a NODE_ISSUES=()
 
 if ! NODES_OUT=$(kubectl get nodes --no-headers 2>/dev/null); then
@@ -113,7 +112,6 @@ done <<< "${NODES_OUT}"
 # 3. Pod Health in core namespaces
 TOTAL_PODS=0
 FAILED_PODS=0
-CRASHING_PODS=0
 if ! PODS_OUT=$(kubectl get pods -A --no-headers 2>/dev/null); then
   if [[ "${AS_JSON}" == "true" ]]; then
     echo '{"score": 0, "status": "UNKNOWN", "issues": ["kubectl get pods failed; pod health unknown"]}'
@@ -127,7 +125,6 @@ while IFS= read -r line; do
     TOTAL_PODS=$((TOTAL_PODS + 1))
     pod_name=$(echo "${line}" | awk '{print $2}')
     pod_status=$(echo "${line}" | awk '{print $4}')
-    restarts=$(echo "${line}" | awk '{print $5}')
     if [[ "${pod_status}" =~ "CrashLoop" || "${pod_status}" =~ "Error" || "${pod_status}" =~ "ImagePull" ]]; then
       FAILED_PODS=$((FAILED_PODS + 1))
       NODE_ISSUES+=("Pod '${pod_name}' in failing state: ${pod_status}")

@@ -19,7 +19,7 @@ esac
 ARTIFACT="argocd-linux-${ARCH}"
 CHECKSUM_FILE="argocd-checksums.txt"
 TMP_DIR="$(mktemp -d)"
-trap "rm -rf '${TMP_DIR}'" EXIT
+trap 'rm -rf \"${TMP_DIR}\"' EXIT
 echo "Downloading ${ARTIFACT} (${VERSION})..."
 curl -fsSL "https://github.com/argoproj/argo-cd/releases/download/${VERSION}/${ARTIFACT}" -o "${TMP_DIR}/${ARTIFACT}"
 curl -fsSL "https://github.com/argoproj/argo-cd/releases/download/${VERSION}/${CHECKSUM_FILE}" -o "${TMP_DIR}/${CHECKSUM_FILE}"

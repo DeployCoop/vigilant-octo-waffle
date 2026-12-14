@@ -7,7 +7,6 @@
 # ==============================================================================
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
   export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${HOME}/.local/bin:${PATH}"
 fi
@@ -66,10 +65,6 @@ Examples:
   ./src/k3s_security_scan.sh scan --image rancher/mirrored-coredns-coredns:1.10.1
 EOF
       exit 0
-      ;;
-    --image|--namespace|-n|--severity)
-      echo "Error: $1 requires a value." >&2
-      exit 1
       ;;
     *)
       # Positional image for `scan <image>`.
@@ -181,7 +176,7 @@ cmd_install_cli() {
   local tar_url="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-${arch}.tar.gz"
   local tmp_dir
   tmp_dir=$(mktemp -d)
-  trap "rm -rf '${tmp_dir}'" EXIT
+  trap 'rm -rf \"${tmp_dir}\"' EXIT
 
   local checksum_url="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt"
   if command -v curl >/dev/null 2>&1; then

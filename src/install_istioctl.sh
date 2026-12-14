@@ -19,7 +19,7 @@ esac
 ARTIFACT="istioctl-${VERSION}-linux-${ARCH}.tar.gz"
 CHECKSUM_FILE="${ARTIFACT}.sha256"
 TMP_DIR="$(mktemp -d)"
-trap "rm -rf '${TMP_DIR}'" EXIT
+trap 'rm -rf \"${TMP_DIR}\"' EXIT
 echo "Downloading ${ARTIFACT} (${VERSION})..."
 curl -fsSL "https://github.com/istio/istio/releases/download/${VERSION}/${ARTIFACT}" -o "${TMP_DIR}/${ARTIFACT}"
 curl -fsSL "https://github.com/istio/istio/releases/download/${VERSION}/${CHECKSUM_FILE}" -o "${TMP_DIR}/${CHECKSUM_FILE}"

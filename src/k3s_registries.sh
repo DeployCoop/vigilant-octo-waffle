@@ -124,7 +124,7 @@ EOF_REG
   )
 
   # Only append auth config if non-empty, non-variable credentials are provided
-  if [[ -n "${DOCKER_USERNAME:-}" && -n "${DOCKER_PASSWORD:-}" && "${DOCKER_USERNAME}" != \${* && "${DOCKER_PASSWORD}" != \${* ]]; then
+  if [[ -n "${DOCKER_USERNAME:-}" && -n "${DOCKER_PASSWORD:-}" && "${DOCKER_USERNAME}" != \$* && "${DOCKER_PASSWORD}" != \$* ]]; then
     if [[ "${DOCKER_USERNAME}" == *$'\n'* || "${DOCKER_PASSWORD}" == *$'\n'* ]]; then
       echo "Error: registry credentials must not contain newlines." >&2
       return 1

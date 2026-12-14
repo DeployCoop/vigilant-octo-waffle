@@ -7,7 +7,6 @@
 # ==============================================================================
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
   export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
 fi
@@ -200,7 +199,8 @@ cmd_setup() {
     return 0
   fi
 
-  local containerd_dir="$(dirname "${CONTAINERD_TMPL}")"
+  local containerd_dir
+  containerd_dir="$(dirname "${CONTAINERD_TMPL}")"
   ${SUDO} mkdir -p "${containerd_dir}"
 
   if [[ ! -f "${CONTAINERD_TMPL}" ]]; then

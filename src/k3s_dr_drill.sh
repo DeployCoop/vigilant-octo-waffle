@@ -309,7 +309,8 @@ cmd_run() {
     checks_json+="\"${c}\""
   done
 
-  local cert_id="dr_cert_$(date +%Y%m%d_%H%M%S)"
+  local cert_id
+  cert_id="dr_cert_$(date +%Y%m%d_%H%M%S)"
   local snapshot_json="null"
   [[ -n "${snap_path}" ]] && snapshot_json="\"$(json_escape "${snap_path}")\""
   local checksum_json="null"

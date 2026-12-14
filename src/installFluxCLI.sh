@@ -19,7 +19,7 @@ esac
 ARTIFACT="flux_${VERSION}_linux_${ARCH}.tar.gz"
 CHECKSUM_FILE="flux_${VERSION}_checksums.txt"
 TMP_DIR="$(mktemp -d)"
-trap "rm -rf '${TMP_DIR}'" EXIT
+trap 'rm -rf \"${TMP_DIR}\"' EXIT
 echo "Downloading ${ARTIFACT} (${VERSION})..."
 curl -fsSL "https://github.com/fluxcd/flux2/releases/download/v${VERSION}/${ARTIFACT}" -o "${TMP_DIR}/${ARTIFACT}"
 curl -fsSL "https://github.com/fluxcd/flux2/releases/download/v${VERSION}/${CHECKSUM_FILE}" -o "${TMP_DIR}/${CHECKSUM_FILE}"

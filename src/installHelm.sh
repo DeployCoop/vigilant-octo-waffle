@@ -19,7 +19,7 @@ esac
 ARTIFACT="helm-${VERSION}-linux-${ARCH}.tar.gz"
 CHECKSUM_FILE="${ARTIFACT}.sha256sum"
 TMP_DIR="$(mktemp -d)"
-trap "rm -rf '${TMP_DIR}'" EXIT
+trap 'rm -rf \"${TMP_DIR}\"' EXIT
 echo "Downloading ${ARTIFACT} (${VERSION})..."
 curl -fsSL "https://get.helm.sh/${ARTIFACT}" -o "${TMP_DIR}/${ARTIFACT}"
 curl -fsSL "https://get.helm.sh/${CHECKSUM_FILE}" -o "${TMP_DIR}/${CHECKSUM_FILE}"

@@ -42,7 +42,7 @@ load_env_file_safe() {
     # Real environment wins over files.
     if [[ -z "${!key:-}" ]]; then
       printf -v "${key}" '%s' "${val}"
-      export "${key}"
+      export "${key?}"
     fi
   done < "${file}"
 }
@@ -715,7 +715,8 @@ cmd_benchmark() {
     fi
   fi
 
-  local run_id="bench-$(date +%s)"
+  local run_id
+  run_id="bench-$(date +%s)"
   local pvc_bench="storage-bench-pvc-${run_id}"
   local pod_bench="storage-bench-pod-${run_id}"
 
