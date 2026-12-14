@@ -153,10 +153,11 @@ describe('wasm-hello module source', () => {
     const cargoToml = read('Cargo.toml');
     assert.match(cargoToml, /^name = "wasm-hello"$/m);
     assert.match(cargoToml, /^crate-type = \["cdylib"\]$/m);
-    // Template-exact pin: the 2.7.0 http-rust template pins
-    // spin-sdk 3.0.1 (the SDK line for Spin CLI 2.x; majors are
-    // decoupled upstream). Pinned exactly, not a caret range.
-    assert.match(cargoToml, /^spin-sdk = "=3\.0\.1"$/m);
+    // Exact pin: Dependabot bumped spin-sdk 3.0.1 -> 3.1.1
+    // (PR #176; spin-sdk 3.x is the SDK line for Spin CLI 2.x,
+    // majors are decoupled upstream). Pinned exactly, not a
+    // caret range.
+    assert.match(cargoToml, /^spin-sdk = "=3\.1\.1"$/m);
 
     const libRs = read('src/lib.rs');
     assert.match(libRs, /#\[http_component\]/);
