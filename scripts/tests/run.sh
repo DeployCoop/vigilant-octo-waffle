@@ -122,6 +122,17 @@ chmod +x "${WORK}/stubs/systemctl"
 rm -f "${WORK}/stubs/systemctl.rc" "${WORK}/stubs/systemctl.fail"
 : > "${WORK}/systemctl.log"
 
+# k3s stub: logs argv, exit code from k3s.rc when present.
+cat > "${WORK}/stubs/k3s" <<EOF
+#!/bin/bash
+echo "k3s \$*" >> "${WORK}/k3s.log"
+if [[ -f "${WORK}/stubs/k3s.rc" ]]; then exit "\$(cat "${WORK}/stubs/k3s.rc")"; fi
+exit 0
+EOF
+chmod +x "${WORK}/stubs/k3s"
+rm -f "${WORK}/stubs/k3s.rc"
+: > "${WORK}/k3s.log"
+
 cat > "${WORK}/stubs/uptime" <<EOF
 #!/bin/bash
 cat "${WORK}/stubs/uptime.out"
@@ -235,6 +246,8 @@ reset_logs() {
   : > "${WORK}/kubectl.stdin.log"
   : > "${WORK}/systemctl.log"
   : > "${WORK}/curl.log"
+  : > "${WORK}/k3s.log"
+  rm -f "${WORK}/stubs/k3s.rc"
   rm -f "${WORK}/stubs/ssh.failhosts" "${WORK}/stubs/kubectl.fail" \
     "${WORK}/stubs/systemctl.rc" "${WORK}/stubs/systemctl.fail" \
     "${WORK}/stubs/curl.rc" "${WORK}/stubs/kubectl.pods.out" \
@@ -595,6 +608,38 @@ check_not_contains "upgrade: failed worker is not uncordoned" \
   "uncordon 192.0.2.5" "$(cat "${WORK}/kubectl.log")"
 check_not_contains "upgrade: worker failure prints no success banner" \
   "Completed Successfully" "${out}"
+
+echo
+echo "== D2: k3s_etcd.sh snapshot restore =="
+mkdir -p "${WORK}/snapshots"
+printf 'fake-etcd-snapshot-bytes' > "${WORK}/snapshots/good-snap"
+reset_logs
+out=$(printf 'y\n' | p2env "VOW_K3S_SNAPSHOT_DIR=${WORK}/snapshots" -- \
+  k3s_etcd.sh snapshot restore no-such-snap 2>&1); rc=$?
+check_rc "etcd restore: unknown snapshot exits 1" 1 "${rc}"
+check "etcd restore: unknown snapshot never stops k3s" "" "$(cat "${WORK}/systemctl.log")"
+check_contains "etcd restore: unknown snapshot says k3s not stopped" \
+  "k3s was NOT stopped" "${out}"
+reset_logs
+out=$(p2env "VOW_K3S_SNAPSHOT_DIR=${WORK}/snapshots" -- \
+  k3s_etcd.sh snapshot restore good-snap < /dev/null 2>&1); rc=$?
+check_rc "etcd restore: stdin EOF aborts nonzero" 1 "${rc}"
+check "etcd restore: stdin EOF never stops k3s" "" "$(cat "${WORK}/systemctl.log")"
+reset_logs
+out=$(printf 'y\n' | p2env "VOW_K3S_SNAPSHOT_DIR=${WORK}/snapshots" -- \
+  k3s_etcd.sh snapshot restore good-snap 2>&1); rc=$?
+check_rc "etcd restore: good snapshot succeeds" 0 "${rc}"
+check "etcd restore: stop precedes start" \
+  "$(printf 'systemctl stop k3s\nsystemctl start k3s')" "$(cat "${WORK}/systemctl.log")"
+check_contains "etcd restore: resolved path reaches k3s" \
+  "--cluster-reset-restore-path=${WORK}/snapshots/good-snap" "$(cat "${WORK}/k3s.log")"
+reset_logs
+printf '1\n' > "${WORK}/stubs/k3s.rc"
+out=$(printf 'y\n' | p2env "VOW_K3S_SNAPSHOT_DIR=${WORK}/snapshots" -- \
+  k3s_etcd.sh snapshot restore good-snap 2>&1); rc=$?
+check_rc "etcd restore: failed restore exits nonzero" 1 "${rc}"
+check_contains "etcd restore: failed restore restarts k3s (trap)" \
+  "systemctl start k3s" "$(cat "${WORK}/systemctl.log")"
 
 echo
 echo "== k3s_registries.sh: registries.yaml resolution/generation =="

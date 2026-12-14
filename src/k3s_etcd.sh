@@ -10,10 +10,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-# Ensure system paths are in PATH
-export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+# Ensure system paths are in PATH (test seam: VOW_NO_PATH_PREFIX=1
+# keeps the caller's PATH so the stub harness wins).
+if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
+  export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${PATH}"
+fi
 
-SNAPSHOT_DIR="/var/lib/rancher/k3s/server/db/snapshots"
+SNAPSHOT_DIR="${VOW_K3S_SNAPSHOT_DIR:-/var/lib/rancher/k3s/server/db/snapshots}"
 
 usage() {
   cat << 'EOF'
@@ -144,31 +147,63 @@ cmd_snapshot_restore() {
     usage
     exit 1
   fi
-  
+
+  # D2: resolve and verify the snapshot BEFORE stopping k3s. A bad
+  # name must never leave the cluster stopped.
+  local snap_path=""
+  if [[ -f "${target}" ]]; then
+    snap_path="${target}"
+  elif [[ "${target}" != */* && -f "${SNAPSHOT_DIR}/${target}" ]]; then
+    snap_path="${SNAPSHOT_DIR}/${target}"
+  fi
+  if [[ -z "${snap_path}" ]]; then
+    echo "Error: Snapshot '${target}' not found (looked for a file at that path and in ${SNAPSHOT_DIR})." >&2
+    echo "k3s was NOT stopped." >&2
+    exit 1
+  fi
+  if [[ ! -s "${snap_path}" ]]; then
+    echo "Error: Snapshot '${snap_path}' is empty; refusing to restore from it. k3s was NOT stopped." >&2
+    exit 1
+  fi
+
   echo "============================================================"
   echo "WARNING: Restoring etcd will reset cluster quorum to this snapshot!"
-  echo "Target Snapshot: ${target}"
+  echo "Target Snapshot: ${snap_path}"
   echo "============================================================"
-  read -r -p "Are you sure you want to proceed with cluster reset and restore? [y/N] " confirm
+  local confirm=""
+  if ! read -r -p "Are you sure you want to proceed with cluster reset and restore? [y/N] " confirm; then
+    echo "Error: no confirmation received (stdin EOF); restore aborted, k3s was NOT stopped." >&2
+    exit 1
+  fi
   if [[ "${confirm}" != "y" && "${confirm}" != "Y" ]]; then
     echo "Restore aborted by user."
     exit 0
   fi
-  
+
   check_root
+  # From here on, any failure must restart k3s: never exit with the
+  # cluster left stopped.
+  local k3s_stopped=false
+  restart_k3s_on_failure() {
+    if [[ "${k3s_stopped}" == "true" ]]; then
+      echo "Restarting k3s service after restore failure..." >&2
+      ${SUDO} systemctl start k3s || \
+        echo "ERROR: failed to restart k3s; start it manually: systemctl start k3s" >&2
+    fi
+  }
+  trap restart_k3s_on_failure ERR
+
   echo "1. Stopping k3s service..."
-  ${SUDO} systemctl stop k3s 2>/dev/null || true
-  
+  ${SUDO} systemctl stop k3s
+  k3s_stopped=true
+
   echo "2. Restoring etcd snapshot..."
-  local snap_path="${target}"
-  if [[ ! -f "${snap_path}" && -f "${SNAPSHOT_DIR}/${target}" ]]; then
-    snap_path="${SNAPSHOT_DIR}/${target}"
-  fi
-  
   ${SUDO} k3s server --cluster-reset --cluster-reset-restore-path="${snap_path}"
-  
+
   echo "3. Restarting k3s service..."
   ${SUDO} systemctl start k3s
+  k3s_stopped=false
+  trap - ERR
   echo "✓ etcd cluster restored successfully from: ${snap_path}"
 }
 
