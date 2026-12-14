@@ -8,6 +8,8 @@ import { ensureNamespaceWithSecurity } from './namespaces.js';
 
 import * as k8s from '@kubernetes/client-node';
 import { execFileAsync } from './exec-argv.js';
+import { APP_CATALOG } from './registry.js';
+import { catalogIdForArgoDir, resolveArgoDir } from './app-aliases.js';
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -106,25 +108,37 @@ export function listCatalogApps(projectRoot: string = findProjectRoot()): Catalo
     const hasLocalChart = fs.existsSync(path.join(chartsDir, appId, 'Chart.yaml')) || fs.existsSync(path.join(chartsDir, appId, 'Chart.yml'));
     const hasInit = fs.existsSync(path.join(initDir, appId)) || fs.existsSync(path.join(initDir, `pre-${appId}`));
 
+    // Catalog row wins for category/enabler (single THIS_FOO_ENABLED
+    // standard; dir-derived names disagreed for argo-cd/seaweedFS).
+    const catalogDef = APP_CATALOG.find(
+      (a) => a.id === catalogIdForArgoDir(appId) || a.argoPath === `argo/${appId}`
+    );
     // Determine category based on app name conventions
-    let category = 'Application';
+    let category = catalogDef?.category ?? 'Application';
     if (['openebs', 'seaweedfs', 'rook-ceph', 'csi-driver-nfs'].some((s) => appId.includes(s))) {
       category = 'Storage Fabric';
     } else if (['nginx', 'traefik', 'haproxy', 'certmanager', 'mkcert', 'letsencrypt'].some((s) => appId.includes(s))) {
       category = 'Ingress & Network';
-    } else if (['prometheus', 'fluent', 'opensearch', 'sloth', 'vigil', 'metrics'].some((s) => appId.includes(s))) {
+    } else if (['prometheus', 'fluent', 'opensearch', 'sloth', 'vigil', 'metrics', 'tempo', 'grafana', 'loki'].some((s) => appId.includes(s))) {
       category = 'Monitoring & Observability';
     } else if (['mariadb', 'supabase', 'redis', 'postgresql', 'kubegres'].some((s) => appId.includes(s))) {
       category = 'Database & State';
-    } else if (['gpu-operator', 'nfd-operator', 'operator', 'olm', 'k3ai'].some((s) => appId.includes(s))) {
+    } else if (['gpu-operator', 'nfd-operator', 'operator', 'olm', 'k3ai', 'keda', 'spin', 'wasmedge', 'runtime-class'].some((s) => appId.includes(s))) {
       category = 'Operators & Hardware';
-    } else if (['keycloak', 'freeipa', 'bao', 'openbao'].some((s) => appId.includes(s))) {
+    } else if (['freeipa', 'bao', 'openbao', 'vault'].some((s) => appId.includes(s))) {
       category = 'Identity & Security';
     } else if (['ollama', 'vllm', 'cvat', 'kubeflow', 'multica'].some((s) => appId.includes(s))) {
       category = 'AI / ML Platforms';
+    } else if (['argocd', 'argo-cd', 'flux', 'goharbor', 'harbor', 'rancher'].some((s) => appId.includes(s))) {
+      category = 'DevOps & GitOps';
+    } else if (['nextcloud', 'openproject', 'drupal', 'airflow', 'kasm', 'fossbilling', 'resourcespace', 'nextjs'].some((s) => appId.includes(s))) {
+      category = 'Collaboration & Business';
+    } else if (['mosquitto', 'trino'].some((s) => appId.includes(s))) {
+      category = 'Messaging & IoT';
     }
+    if (catalogDef) category = catalogDef.category;
 
-    const enablerVar = `THIS_${appId.toUpperCase().replace(/-/g, '_')}_ENABLED`;
+    const enablerVar = catalogDef?.enablerVar ?? `THIS_${appId.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_ENABLED`;
     const defaultNamespace = appId.replace(/_/g, '-');
 
     result.push({
@@ -159,8 +173,8 @@ export function renderAppManifest(
     ...envOverrides,
   };
 
-  const baseManifestPath = path.join(root, 'argo', appId, 'argocd.yaml');
-  const overridePath = path.join(root, '.argo_overrides', appId, 'argocd.yaml');
+  const baseManifestPath = path.join(root, 'argo', resolveArgoDir(appId), 'argocd.yaml');
+  const overridePath = path.join(root, '.argo_overrides', resolveArgoDir(appId), 'argocd.yaml');
 
   let rawYaml: string;
   if (fs.existsSync(overridePath)) {

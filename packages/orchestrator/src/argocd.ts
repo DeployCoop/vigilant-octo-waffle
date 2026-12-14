@@ -11,6 +11,7 @@ import {
 } from './executor.js';
 import { loadProjectConfig } from './config.js';
 import { assertK8sObjectName } from './exec-argv.js';
+import { resolveArgoDir } from './app-aliases.js';
 
 export interface ArgoAppManifestResult {
   appName: string;
@@ -160,8 +161,8 @@ export class ArgoManager {
    */
   public prepareAppManifest(appName: string): ArgoAppManifestResult {
     const config = loadProjectConfig(this.projectRoot);
-    const baseArgoPath = path.join(this.projectRoot, 'argo', appName, 'argocd.yaml');
-    const overrideArgoPath = path.join(this.projectRoot, '.argo_overrides', appName, 'argocd.yaml');
+    const baseArgoPath = path.join(this.projectRoot, 'argo', resolveArgoDir(appName), 'argocd.yaml');
+    const overrideArgoPath = path.join(this.projectRoot, '.argo_overrides', resolveArgoDir(appName), 'argocd.yaml');
 
     if (!fs.existsSync(baseArgoPath)) {
       throw new Error(`Base Argo manifest not found at ${baseArgoPath}`);

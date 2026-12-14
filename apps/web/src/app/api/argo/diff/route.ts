@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getProjectRoot } from '@/lib/project';
-import { ArgoManager, loadProjectConfig, redactManifestText } from '@vow/orchestrator';
+import { ArgoManager, loadProjectConfig, redactManifestText, resolveArgoDir } from '@vow/orchestrator';
 import { authorizeRequest } from '@/lib/authz';
 import { apiError, routeError } from '@/lib/route-error';
 
@@ -33,8 +33,8 @@ export async function GET(req: Request) {
     if (denied) return denied;
 
     const argoManager = new ArgoManager(root);
-    const basePath = path.join(root, 'argo', app, 'argocd.yaml');
-    const overridePath = path.join(root, '.argo_overrides', app, 'argocd.yaml');
+    const basePath = path.join(root, 'argo', resolveArgoDir(app), 'argocd.yaml');
+    const overridePath = path.join(root, '.argo_overrides', resolveArgoDir(app), 'argocd.yaml');
 
     if (!fs.existsSync(basePath)) {
       return apiError(404, `Manifest not found for ${app}`);

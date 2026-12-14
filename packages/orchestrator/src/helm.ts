@@ -144,7 +144,7 @@ function parseChartDirectory(chartDir: string, projectRoot: string): LocalChartD
     }
 
     const relPath = path.relative(projectRoot, chartDir);
-    const enablerVar = `${id.toUpperCase().replace(/-/g, '_')}_ENABLED`;
+    const enablerVar = `THIS_${id.toUpperCase().replace(/-/g, '_')}_ENABLED`;
 
     return {
       id,
@@ -184,7 +184,7 @@ function parseChartDirectory(chartDir: string, projectRoot: string): LocalChartD
       templateCount: 0,
       valid: false,
       error: errorMessage(err),
-      enablerVar: `${folderName.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_ENABLED`,
+      enablerVar: `THIS_${folderName.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_ENABLED`,
       isLocalChart: true,
     };
   }

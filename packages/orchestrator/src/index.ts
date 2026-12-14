@@ -4,6 +4,7 @@ export * from './secrets.js';
 export * from './config.js';
 export * from './hosts.js';
 export * from './registry.js';
+export * from './app-aliases.js';
 export * from './redact.js';
 export * from './validate.js';
 export * from './executor.js';

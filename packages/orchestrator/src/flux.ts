@@ -6,6 +6,7 @@ import { processManager, type TaskRun } from './executor.js';
 import { assertK8sLabel, assertK8sObjectName } from './exec-argv.js';
 import { substituteVariables } from './template.js';
 import { deepMergeYaml } from './yaml.js';
+import { resolveArgoDir } from './app-aliases.js';
 
 // The Argo CD Application fields the Argo-to-Flux conversion reads.
 interface ArgoApplicationYaml {
@@ -49,7 +50,7 @@ export class FluxManager {
       baseManifest = fs.readFileSync(baseFluxPath, 'utf-8');
     } else {
       // Fallback: Synthesize Flux HelmRelease / Kustomization from ArgoCD Application manifest
-      const baseArgoPath = path.join(this.projectRoot, 'argo', appName, 'argocd.yaml');
+      const baseArgoPath = path.join(this.projectRoot, 'argo', resolveArgoDir(appName), 'argocd.yaml');
       if (fs.existsSync(baseArgoPath)) {
         const argoRaw = fs.readFileSync(baseArgoPath, 'utf-8');
         baseManifest = this.synthesizeFluxFromArgo(argoRaw, appName, fluxNs, {

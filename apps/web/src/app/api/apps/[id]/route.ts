@@ -99,8 +99,9 @@ export async function GET(
     }
 
     // Default to ArgoCD
-    const baseArgoPath = path.join(root, 'argo', id, 'argocd.yaml');
-    const overrideArgoPath = path.join(root, '.argo_overrides', id, 'argocd.yaml');
+    const argoDir = appDef.argoPath ? path.basename(appDef.argoPath) : id;
+    const baseArgoPath = path.join(root, 'argo', argoDir, 'argocd.yaml');
+    const overrideArgoPath = path.join(root, '.argo_overrides', argoDir, 'argocd.yaml');
 
     const baseManifest = fs.existsSync(baseArgoPath)
       ? fs.readFileSync(baseArgoPath, 'utf-8')
