@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1339,6 +1339,33 @@ check_rc "config-doctor: unknown option exits 1" 1 "${rc}"
 reset_logs
 out=$(p2 config_doctor.sh --json 2>&1); rc=$?
 check_rc "config-doctor: json without compiled engine fails" 1 "${rc}"
+
+echo
+echo "== M11: k3s_health.sh unknown is not healthy =="
+reset_logs
+printf 'node1 Ready control-plane 1d v1.32.0\n' > "${WORK}/stubs/kubectl.nodes.out"
+printf 'default web-abc 1/1 Running 0 5m\n' > "${WORK}/stubs/kubectl.pods.out"
+out=$(p2env -- k3s_health.sh --json 2>&1); rc=$?
+check_rc "health: healthy cluster succeeds" 0 "${rc}"
+check_contains "health: healthy status" '"status": "HEALTHY"' "${out}"
+reset_logs
+printf 'node1 NotReady control-plane 1d v1.32.0\nnode2 NotReady worker 1d v1.32.0\nnode3 NotReady worker 1d v1.32.0\n' \
+  > "${WORK}/stubs/kubectl.nodes.out"
+printf 'default web-abc 0/1 CrashLoopBackOff 9 5m\n' > "${WORK}/stubs/kubectl.pods.out"
+out=$(p2env -- k3s_health.sh --json 2>&1); rc=$?
+check_contains "health: low score is CRITICAL not DEGRADED" \
+  '"status": "CRITICAL"' "${out}"
+check_contains "health: crashing pod counted via STATUS column" \
+  '"failed": 1' "${out}"
+reset_logs
+echo "get nodes" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env -- k3s_health.sh --json 2>&1); rc=$?
+check_rc "health: kubectl nodes failure exits nonzero" 1 "${rc}"
+check_contains "health: kubectl failure is UNKNOWN" '"status": "UNKNOWN"' "${out}"
+check_not_contains "health: unknown never scores 100" '"score": 100' "${out}"
+reset_logs
+out=$(p2env -- k3s_health.sh --bogus-opt 2>&1); rc=$?
+check_rc "health: unknown option exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
