@@ -49,6 +49,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --namespaces)
+      [[ $# -ge 2 ]] || { echo "Error: --namespaces requires a value." >&2; exit 1; }
       CUSTOM_NAMESPACES="$2"
       shift 2
       ;;
@@ -65,19 +66,31 @@ while [[ $# -gt 0 ]]; do
       ;;
     *)
       echo -e "${RED}Unknown option:${NC} $1" >&2
-      usage
+      exit 1
       ;;
   esac
 done
 
-export PATH="/root/.nvm/versions/node/v26.15.0/bin:${PATH}"
 
-set +u
-if [[ -f .env ]]; then
-  set -a && source .env && set +a
-fi
-set -a && source ./src/default.env && set +a
-set -u
+# .env/default.env are parsed for THIS_*/*_ENABLED keys, never
+# sourced (sourcing executes $(...) in values). Env > .env > default.
+load_sync_env() {
+  local file="$1" line key val
+  [[ -f "${file}" ]] || return 0
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line#export }"
+    if [[ "${line}" =~ ^(THIS_[A-Z0-9_]+|[A-Z0-9_]+_ENABLED|SECRET_FILE)=(.*)$ && -z "${!BASH_REMATCH[1]:-}" ]]; then
+      key="${BASH_REMATCH[1]}"
+      val="${BASH_REMATCH[2]}"
+      val="${val%\"}"
+      val="${val#\"}"
+      printf -v "${key}" '%s' "${val}"
+      export "${key}"
+    fi
+  done < "${file}"
+}
+load_sync_env .env
+load_sync_env ./src/default.env
 
 SECRET_FILE_NAME="${SECRET_FILE:-./.secrets/${THIS_SECRETS:-vow-secrets}.yaml}"
 
@@ -117,8 +130,19 @@ else
   if [[ "${VAULT_ENABLED:-false}" == "true" || "${BAO_ENABLED:-false}" == "true" ]]; then TARGET_NAMESPACES+=("vault"); fi
 fi
 
-# De-duplicate namespaces
-UNIQUE_NAMESPACES=($(echo "${TARGET_NAMESPACES[@]}" | tr ' ' '\n' | sort -u | tr '\n' ' '))
+# Validate + de-duplicate namespaces. Validation kills sed/awk
+# injection through a crafted namespace name.
+UNIQUE_NAMESPACES=()
+for ns in "${TARGET_NAMESPACES[@]}"; do
+  if [[ ! "${ns}" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]; then
+    echo -e "${RED}Error: namespace '${ns}' is not a valid DNS-1123 label.${NC}" >&2
+    exit 1
+  fi
+  case " ${UNIQUE_NAMESPACES[*]} " in
+    *" ${ns} "*) ;;
+    *) UNIQUE_NAMESPACES+=("${ns}") ;;
+  esac
+done
 
 echo -e "${BOLD}Source Secret:${NC}     ${CYAN}${SECRET_FILE_NAME}${NC}"
 echo -e "${BOLD}Target Namespaces:${NC} ${CYAN}${UNIQUE_NAMESPACES[*]}${NC}"
@@ -126,12 +150,12 @@ echo -e "${BOLD}Dry Run Mode:${NC}      ${CYAN}${DRY_RUN}${NC}"
 echo ""
 
 SYNC_TEMP_DIR=$(mktemp -d --suffix .vow-sync.d)
-trap 'rm -rf ${SYNC_TEMP_DIR}' EXIT
+trap "rm -rf '${SYNC_TEMP_DIR}'" EXIT
 
 # Generate modular bundles if requested
 if [[ "${GENERATE_MODULAR}" == "true" ]]; then
   echo -e "${BOLD}Generating modular secret bundles in .secrets/:${NC}"
-  node -e "
+  node --input-type=module -e "
     import { generateModularSecretBundles } from './packages/orchestrator/dist/index.js';
     import * as fs from 'node:fs';
     import * as path from 'node:path';
@@ -154,26 +178,39 @@ if kubectl get nodes >/dev/null 2>&1; then
   CLUSTER_REACHABLE="true"
 fi
 
+SYNC_FAILURES=0
 for ns in "${UNIQUE_NAMESPACES[@]}"; do
-  # Template a target-specific secret YAML
-  sed "s/namespace: .*/namespace: ${ns}/g" "${SECRET_FILE_NAME}" > "${SYNC_TEMP_DIR}/${ns}-secret.yaml"
+  # Rewrite only the metadata namespace line (first indented
+  # namespace: under metadata), never namespace: inside data values.
+  awk -v ns="${ns}" '
+    !done && /^  namespace:/ {print "  namespace: " ns; done=1; next}
+    {print}
+  ' "${SECRET_FILE_NAME}" > "${SYNC_TEMP_DIR}/${ns}-secret.yaml"
 
   if [[ "${DRY_RUN}" == "true" ]]; then
     echo -e "  [DRY-RUN] Would apply ${THIS_SECRETS:-vow-secrets} to namespace: ${BOLD}${ns}${NC}"
   elif [[ "${CLUSTER_REACHABLE}" == "true" ]]; then
-    # Ensure namespace exists
     if ! kubectl get namespace "${ns}" >/dev/null 2>&1; then
-      kubectl create namespace "${ns}" >/dev/null 2>&1 || true
+      if ! kubectl create namespace "${ns}" >/dev/null; then
+        echo -e "  ${RED}✗${NC} Failed to create namespace: ${BOLD}${ns}${NC}" >&2
+        SYNC_FAILURES=$((SYNC_FAILURES + 1))
+        continue
+      fi
     fi
-    # Apply secret
-    if kubectl apply -f "${SYNC_TEMP_DIR}/${ns}-secret.yaml" >/dev/null 2>&1; then
+    if kubectl apply -f "${SYNC_TEMP_DIR}/${ns}-secret.yaml" >/dev/null; then
       echo -e "  ${GREEN}✓${NC} Synced secret to namespace: ${BOLD}${ns}${NC}"
     else
-      echo -e "  ${RED}✗${NC} Failed to sync secret to namespace: ${BOLD}${ns}${NC}"
+      echo -e "  ${RED}✗${NC} Failed to sync secret to namespace: ${BOLD}${ns}${NC}" >&2
+      SYNC_FAILURES=$((SYNC_FAILURES + 1))
     fi
   else
-    echo -e "  ${YELLOW}•${NC} Prepared secret manifest for namespace: ${BOLD}${ns}${NC} (Cluster currently offline)"
+    echo -e "  ${RED}✗${NC} Cluster offline; secret NOT synced to namespace: ${BOLD}${ns}${NC}" >&2
+    SYNC_FAILURES=$((SYNC_FAILURES + 1))
   fi
 done
 
+if [[ ${SYNC_FAILURES} -gt 0 ]]; then
+  echo -e "\n${RED}${BOLD}✗ Secrets distribution FAILED for ${SYNC_FAILURES} namespace(s).${NC}\n" >&2
+  exit 1
+fi
 echo -e "\n${GREEN}${BOLD}✓ Secrets distribution complete across ${#UNIQUE_NAMESPACES[@]} namespace(s).${NC}\n"

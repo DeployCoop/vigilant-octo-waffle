@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh alert_dispatcher.sh dockerCreds.sh mksecret.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh alert_dispatcher.sh dockerCreds.sh mksecret.sh secrets_sync.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1530,6 +1530,40 @@ check_not_contains "mksecret: content never in argv" \
 reset_logs
 out=$(p2env THIS_NAMESPACE=prod -- mksecret.sh 'bad;name' token x 2>&1); rc=$?
 check_rc "mksecret: hostile name rejected" 1 "${rc}"
+
+echo
+echo "== L7: secrets_sync.sh honest sync =="
+printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: vow-secrets\n  namespace: old\nstringData:\n  namespace: keepme\n' \
+  > "${WORK}/master-secret.yaml"
+reset_logs
+out=$(p2env SECRET_FILE="${WORK}/master-secret.yaml" \
+  -- secrets_sync.sh --namespaces=prod --dry-run 2>&1); rc=$?
+check_rc "secrets-sync: dry-run succeeds" 0 "${rc}"
+reset_logs
+out=$(p2env SECRET_FILE="${WORK}/master-secret.yaml" \
+  -- secrets_sync.sh --namespaces='prod;evil' 2>&1); rc=$?
+check_rc "secrets-sync: hostile namespace rejected" 1 "${rc}"
+reset_logs
+echo "get nodes" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env SECRET_FILE="${WORK}/master-secret.yaml" \
+  -- secrets_sync.sh --namespaces=prod 2>&1); rc=$?
+check_rc "secrets-sync: offline cluster fails" 1 "${rc}"
+check_not_contains "secrets-sync: no complete banner offline" \
+  "distribution complete" "${out}"
+reset_logs
+echo "apply -f" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env SECRET_FILE="${WORK}/master-secret.yaml" \
+  -- secrets_sync.sh --namespaces=prod 2>&1); rc=$?
+check_rc "secrets-sync: apply failure exits nonzero" 1 "${rc}"
+reset_logs
+out=$(p2env SECRET_FILE="${WORK}/master-secret.yaml" \
+  -- secrets_sync.sh --namespaces=prod 2>&1); rc=$?
+check_rc "secrets-sync: reachable sync succeeds" 0 "${rc}"
+check_contains "secrets-sync: complete banner on success" \
+  "distribution complete" "${out}"
+reset_logs
+out=$(p2env -- secrets_sync.sh --bogus-opt 2>&1); rc=$?
+check_rc "secrets-sync: unknown option exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
