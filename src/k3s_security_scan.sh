@@ -8,14 +8,11 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${HOME}/.local/bin:${PATH}"
-
-if [[ -f "${SCRIPT_DIR}/default.env" ]]; then
-  set +u
-  # shellcheck source=/dev/null
-  source "${SCRIPT_DIR}/default.env"
-  set -u
+if [[ "${VOW_NO_PATH_PREFIX:-}" != "1" ]]; then
+  export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:${HOME}/.local/bin:${PATH}"
 fi
+
+# default.env is never sourced: sourcing executes $(...) in values.
 
 TRIVY_VERSION="${TRIVY_VERSION:-0.77.0}"
 SEVERITY="${SEVERITY:-CRITICAL,HIGH}"
@@ -70,11 +67,48 @@ Examples:
 EOF
       exit 0
       ;;
+    --image|--namespace|-n|--severity)
+      echo "Error: $1 requires a value." >&2
+      exit 1
+      ;;
     *)
-      shift
+      # Positional image for `scan <image>`.
+      if [[ -z "${TARGET_IMAGE}" && "$1" != -* ]]; then
+        TARGET_IMAGE="$1"
+        shift
+      else
+        echo "Unknown option: $1" >&2
+        exit 1
+      fi
       ;;
   esac
 done
+
+json_escape() {
+  local v="$1"
+  v=${v//\\/\\\\}
+  v=${v//\"/\\\"}
+  v=${v//$'\n'/\\n}
+  v=${v//$'\r'/\\r}
+  v=${v//$'\t'/\\t}
+  printf '%s' "${v}"
+}
+
+validate_inputs() {
+  if [[ ! "${SEVERITY}" =~ ^(CRITICAL|HIGH|MEDIUM|LOW|UNKNOWN)(,(CRITICAL|HIGH|MEDIUM|LOW|UNKNOWN))*$ ]]; then
+    echo "Error: --severity '${SEVERITY}' must be a comma list of CRITICAL,HIGH,MEDIUM,LOW,UNKNOWN." >&2
+    exit 1
+  fi
+  if [[ -n "${TARGET_NAMESPACE}" && ! "${TARGET_NAMESPACE}" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]; then
+    echo "Error: namespace '${TARGET_NAMESPACE}' is not a valid DNS-1123 label." >&2
+    exit 1
+  fi
+  if [[ -n "${TARGET_IMAGE}" && ! "${TARGET_IMAGE}" =~ ^[A-Za-z0-9][A-Za-z0-9._:/@-]*$ ]]; then
+    echo "Error: image '${TARGET_IMAGE}' contains characters outside an image reference." >&2
+    exit 1
+  fi
+}
+validate_inputs
 
 check_root() {
   if [[ $(id -u) -ne 0 ]]; then
@@ -105,9 +139,9 @@ cmd_status() {
     cat << EOF
 {
   "trivyInstalled": ${trivy_cli},
-  "trivyVersion": "${trivy_version}",
+  "trivyVersion": "$(json_escape "${trivy_version}")",
   "operatorInstalled": ${operator_running},
-  "defaultSeverity": "${SEVERITY}",
+  "defaultSeverity": "$(json_escape "${SEVERITY}")",
   "clusterAuditingReady": $( [[ "${trivy_cli}" == "true" || "${operator_running}" == "true" ]] && echo "true" || echo "false" )
 }
 EOF
@@ -124,6 +158,10 @@ EOF
 }
 
 cmd_install_cli() {
+  if [[ ! "${TRIVY_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Error: TRIVY_VERSION '${TRIVY_VERSION}' is not a pinned release version." >&2
+    exit 1
+  fi
   echo "--> Installing Trivy CLI v${TRIVY_VERSION}..."
   local arch
   arch=$(uname -m)
@@ -133,7 +171,7 @@ cmd_install_cli() {
     *) echo "Unsupported architecture: ${arch}"; exit 1 ;;
   esac
 
-  local dest_dir="/usr/local/bin"
+  local dest_dir="${VOW_INSTALL_DIR:-/usr/local/bin}"
   check_root
   if [[ ! -w "${dest_dir}" && -z "${SUDO}" ]]; then
     dest_dir="${HOME}/.local/bin"
@@ -143,16 +181,35 @@ cmd_install_cli() {
   local tar_url="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-${arch}.tar.gz"
   local tmp_dir
   tmp_dir=$(mktemp -d)
-  trap 'rm -rf "${tmp_dir}"' EXIT
+  trap "rm -rf '${tmp_dir}'" EXIT
 
+  local checksum_url="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt"
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL "${tar_url}" -o "${tmp_dir}/trivy.tar.gz"
+    curl -fsSL "${checksum_url}" -o "${tmp_dir}/checksums.txt"
   elif command -v wget >/dev/null 2>&1; then
     wget -qO "${tmp_dir}/trivy.tar.gz" "${tar_url}"
+    wget -qO "${tmp_dir}/checksums.txt" "${checksum_url}"
   else
-    echo "Error: curl or wget is required to install Trivy."
+    echo "Error: curl or wget is required to install Trivy." >&2
     exit 1
   fi
+
+  # H1: verify the tarball against the release checksums before
+  # installing it; missing entry or mismatch fails closed.
+  local tar_name="trivy_${TRIVY_VERSION}_Linux-${arch}.tar.gz"
+  local expected actual
+  expected=$(awk -v n="${tar_name}" '$2 == n || $2 == "*" n {print $1}' "${tmp_dir}/checksums.txt" | head -n 1)
+  if [[ -z "${expected}" ]]; then
+    echo "Error: no checksum entry for '${tar_name}'; refusing to install unverified Trivy." >&2
+    exit 1
+  fi
+  actual=$(sha256sum "${tmp_dir}/trivy.tar.gz" | awk '{print $1}')
+  if [[ "${actual}" != "${expected}" ]]; then
+    echo "Error: Trivy checksum mismatch: expected ${expected}, got ${actual}. Refusing to install." >&2
+    exit 1
+  fi
+  echo "Verified ${tar_name} (sha256 ${actual})"
 
   tar -xzf "${tmp_dir}/trivy.tar.gz" -C "${tmp_dir}"
   if [[ -w "${dest_dir}" ]]; then
@@ -173,8 +230,8 @@ cmd_install_operator() {
   fi
 
   echo "--> Adding Aqua Security Helm repository..."
-  helm repo add aqua https://aquasecurity.github.io/helm-charts/ >/dev/null 2>&1 || true
-  helm repo update aqua >/dev/null 2>&1 || true
+  helm repo add aqua https://aquasecurity.github.io/helm-charts/ --force-update
+  helm repo update aqua
 
   echo "--> Deploying Trivy Operator into trivy-system namespace..."
   helm upgrade --install trivy-operator aqua/trivy-operator \
@@ -187,85 +244,96 @@ cmd_install_operator() {
 }
 
 cmd_scan() {
+  # M2 fail-closed: without Trivy there is no scan and no CLEAN.
+  if ! command -v trivy >/dev/null 2>&1; then
+    if [[ "${JSON_OUTPUT}" == "true" ]]; then
+      echo '{"scannerUnavailable": true, "status": "UNKNOWN", "error": "trivy CLI not installed; images were NOT scanned", "totalImagesScanned": 0, "scannedImages": []}'
+    else
+      echo "Error: trivy CLI not installed; images were NOT scanned (status UNKNOWN, not CLEAN)." >&2
+    fi
+    return 1
+  fi
+
   local images=()
   if [[ -n "${TARGET_IMAGE}" ]]; then
     images+=("${TARGET_IMAGE}")
   elif command -v kubectl >/dev/null 2>&1; then
-    local ns_filter=""
-    if [[ -n "${TARGET_NAMESPACE}" ]]; then
-      ns_filter="-n ${TARGET_NAMESPACE}"
-    else
-      ns_filter="-A"
-    fi
-    # shellcheck disable=SC2086
     local cluster_imgs
-    cluster_imgs=$(kubectl get pods ${ns_filter} -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' 2>/dev/null | sort -u || true)
-    while IFS= read -r img; do
-      if [[ -n "${img}" ]]; then
-        images+=("${img}")
+    if [[ -n "${TARGET_NAMESPACE}" ]]; then
+      if ! cluster_imgs=$(kubectl get pods -n "${TARGET_NAMESPACE}" -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' 2>/dev/null); then
+        echo "Error: kubectl get pods failed; image list unknown, nothing scanned." >&2
+        return 1
       fi
-    done <<< "${cluster_imgs}"
+    else
+      if ! cluster_imgs=$(kubectl get pods -A -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' 2>/dev/null); then
+        echo "Error: kubectl get pods failed; image list unknown, nothing scanned." >&2
+        return 1
+      fi
+    fi
+    while IFS= read -r img; do
+      [[ -n "${img}" ]] && images+=("${img}")
+    done <<< "$(printf '%s\n' "${cluster_imgs}" | sort -u)"
+  else
+    echo "Error: kubectl unavailable and no --image given; nothing scanned." >&2
+    return 1
   fi
 
   if [[ ${#images[@]} -eq 0 ]]; then
-    images=("rancher/mirrored-coredns-coredns:1.10.1" "rancher/k3s:v1.32.13-k3s1")
+    if [[ "${JSON_OUTPUT}" == "true" ]]; then
+      echo '{"status": "UNKNOWN", "error": "no workload images discovered; nothing scanned", "totalImagesScanned": 0, "scannedImages": []}'
+    else
+      echo "Error: no workload images discovered; nothing scanned (status UNKNOWN, not CLEAN)." >&2
+    fi
+    return 1
   fi
 
-  local crit_total=0
-  local high_total=0
-  local med_total=0
-  local low_total=0
-  local scanned_count=0
+  local crit_total=0 high_total=0 med_total=0 low_total=0
+  local scanned_count=0 unknown_count=0
   local scanned_json_entries=()
 
+  local img
   for img in "${images[@]}"; do
     scanned_count=$((scanned_count + 1))
-    local crit=0
-    local high=0
-    local med=0
-    local low=0
+    local crit=0 high=0 med=0 low=0
     local status="CLEAN"
-
-    if command -v trivy >/dev/null 2>&1; then
-      local trivy_out
-      trivy_out=$(trivy image --severity "${SEVERITY}" --format json --quiet "${img}" 2>/dev/null || echo "{}")
-      crit=$(echo "${trivy_out}" | grep -c '"Severity": "CRITICAL"' 2>/dev/null || echo 0)
-      high=$(echo "${trivy_out}" | grep -c '"Severity": "HIGH"' 2>/dev/null || echo 0)
-      med=$(echo "${trivy_out}" | grep -c '"Severity": "MEDIUM"' 2>/dev/null || echo 0)
-      low=$(echo "${trivy_out}" | grep -c '"Severity": "LOW"' 2>/dev/null || echo 0)
+    local trivy_out
+    if ! trivy_out=$(trivy image --severity "${SEVERITY}" --format json --quiet "${img}" 2>/dev/null); then
+      status="UNKNOWN"
+      unknown_count=$((unknown_count + 1))
     else
-      # Baseline audit without standalone Trivy binary
-      crit=0
-      high=0
-      med=0
-      low=0
+      # grep -c prints the count even when it exits 1 on zero matches;
+      # never append a fallback 0 (that produced "0\n0").
+      crit=$(printf '%s' "${trivy_out}" | grep -c '"Severity": "CRITICAL"' || true)
+      high=$(printf '%s' "${trivy_out}" | grep -c '"Severity": "HIGH"' || true)
+      med=$(printf '%s' "${trivy_out}" | grep -c '"Severity": "MEDIUM"' || true)
+      low=$(printf '%s' "${trivy_out}" | grep -c '"Severity": "LOW"' || true)
+      if [[ ${crit} -gt 0 || ${high} -gt 0 ]]; then
+        status="VULNERABLE"
+      fi
     fi
-
-    if [[ ${crit} -gt 0 || ${high} -gt 0 ]]; then
-      status="VULNERABLE"
-    fi
-
     crit_total=$((crit_total + crit))
     high_total=$((high_total + high))
     med_total=$((med_total + med))
     low_total=$((low_total + low))
-
-    scanned_json_entries+=("{\"image\":\"${img}\",\"status\":\"${status}\",\"critical\":${crit},\"high\":${high},\"medium\":${med},\"low\":${low}}")
+    scanned_json_entries+=("{\"image\":\"$(json_escape "${img}")\",\"status\":\"${status}\",\"critical\":${crit},\"high\":${high},\"medium\":${med},\"low\":${low}}")
   done
+
+  local overall="CLEAN"
+  [[ ${crit_total} -gt 0 || ${high_total} -gt 0 ]] && overall="VULNERABLE"
+  [[ ${unknown_count} -gt 0 ]] && overall="UNKNOWN"
 
   if [[ "${JSON_OUTPUT}" == "true" ]]; then
     local entries_joined=""
+    local e
     for e in "${scanned_json_entries[@]}"; do
-      if [[ -z "${entries_joined}" ]]; then
-        entries_joined="${e}"
-      else
-        entries_joined="${entries_joined},${e}"
-      fi
+      [[ -n "${entries_joined}" ]] && entries_joined+=","
+      entries_joined+="${e}"
     done
-
     cat << EOF
 {
+  "status": "${overall}",
   "totalImagesScanned": ${scanned_count},
+  "unknownImages": ${unknown_count},
   "vulnerabilities": {
     "critical": ${crit_total},
     "high": ${high_total},
@@ -277,22 +345,21 @@ cmd_scan() {
   ]
 }
 EOF
-    return 0
+  else
+    echo "============================================================"
+    echo "Security Vulnerability Scan Results: ${overall}"
+    echo "============================================================"
+    echo "Total Images Scanned : ${scanned_count} (unknown: ${unknown_count})"
+    echo "CRITICAL Vulnerabilities: ${crit_total}"
+    echo "HIGH Vulnerabilities    : ${high_total}"
+    echo "MEDIUM Vulnerabilities  : ${med_total}"
+    echo "LOW Vulnerabilities     : ${low_total}"
+    echo "============================================================"
   fi
 
-  echo "============================================================"
-  echo "Security Vulnerability Scan Results"
-  echo "============================================================"
-  echo "Total Images Scanned : ${scanned_count}"
-  echo "CRITICAL Vulnerabilities: ${crit_total}"
-  echo "HIGH Vulnerabilities    : ${high_total}"
-  echo "MEDIUM Vulnerabilities  : ${med_total}"
-  echo "LOW Vulnerabilities     : ${low_total}"
-  echo "------------------------------------------------------------"
-  for img in "${images[@]}"; do
-    echo "  * ${img}"
-  done
-  echo "============================================================"
+  # Unknown means the scan did not prove cleanliness.
+  [[ "${overall}" == "UNKNOWN" ]] && return 1
+  return 0
 }
 
 case "${ACTION}" in
@@ -312,7 +379,7 @@ case "${ACTION}" in
     cmd_scan
     ;;
   *)
-    usage
+    echo "Unknown action: ${ACTION} (expected status|scan|install|install-operator|report)" >&2
     exit 1
     ;;
 esac

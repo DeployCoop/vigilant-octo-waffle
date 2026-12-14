@@ -264,7 +264,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -990,6 +990,49 @@ check_not_contains "gpu test: no pass banner on failure" "smoke test passed" "${
 reset_logs
 out=$(p2env -- k3s_gpu.sh bogus-action 2>&1); rc=$?
 check_rc "gpu: unknown action exits 1" 1 "${rc}"
+
+echo
+echo "== M2: k3s_security_scan.sh never CLEAN without trivy =="
+reset_logs
+out=$(p2env -- k3s_security_scan.sh scan --image example/app:1 --json 2>&1); rc=$?
+check_rc "security scan: no trivy exits nonzero" 1 "${rc}"
+check_contains "security scan: no trivy is UNKNOWN" '"status": "UNKNOWN"' "${out}"
+check_not_contains "security scan: no trivy is never CLEAN" "CLEAN" "${out}"
+mkdir -p "${WORK}/trivy-stubs"
+cat > "${WORK}/trivy-stubs/trivy" <<'EOF'
+#!/bin/bash
+if [[ "$1" == "--version" ]]; then echo "Version: 0.77.0"; exit 0; fi
+for a in "$@"; do
+  case "$a" in
+    *vuln*) printf '{"Results":[{"Vulnerabilities":[{"Severity": "CRITICAL"},{"Severity": "HIGH"}]}]}\n'; exit 0 ;;
+    *failimg*) echo "trivy failed" >&2; exit 1 ;;
+  esac
+done
+echo '{"Results":[]}'
+EOF
+chmod +x "${WORK}/trivy-stubs/trivy"
+reset_logs
+out=$(cd "${P2}" && /usr/bin/env -i PATH="${WORK}/trivy-stubs:${WORK}/stubs:/usr/bin:/bin" \
+  HOME="${WORK}/home" VOW_NO_PATH_PREFIX=1 \
+  bash src/k3s_security_scan.sh scan --image example/app:1 --json 2>&1); rc=$?
+check_rc "security scan: clean image with trivy succeeds" 0 "${rc}"
+check_contains "security scan: clean only after real scan" '"status": "CLEAN"' "${out}"
+reset_logs
+out=$(cd "${P2}" && /usr/bin/env -i PATH="${WORK}/trivy-stubs:${WORK}/stubs:/usr/bin:/bin" \
+  HOME="${WORK}/home" VOW_NO_PATH_PREFIX=1 \
+  bash src/k3s_security_scan.sh scan --image example/vuln:1 --json 2>&1); rc=$?
+check_rc "security scan: vulnerable image scan succeeds" 0 "${rc}"
+check_contains "security scan: critical counted once" '"critical": 1' "${out}"
+check_contains "security scan: vulnerable status" '"status": "VULNERABLE"' "${out}"
+reset_logs
+out=$(cd "${P2}" && /usr/bin/env -i PATH="${WORK}/trivy-stubs:${WORK}/stubs:/usr/bin:/bin" \
+  HOME="${WORK}/home" VOW_NO_PATH_PREFIX=1 \
+  bash src/k3s_security_scan.sh scan --image example/failimg:1 --json 2>&1); rc=$?
+check_rc "security scan: trivy failure exits nonzero" 1 "${rc}"
+check_contains "security scan: trivy failure is UNKNOWN" '"status": "UNKNOWN"' "${out}"
+reset_logs
+out=$(p2env -- k3s_security_scan.sh bogus-action 2>&1); rc=$?
+check_rc "security scan: unknown action exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
