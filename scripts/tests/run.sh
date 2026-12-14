@@ -264,7 +264,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1134,6 +1134,64 @@ check_contains "healer status: kubectl failure is UNKNOWN" \
 reset_logs
 out=$(p2env -- k3s_healer.sh bogus-action 2>&1); rc=$?
 check_rc "healer: unknown action exits 1" 1 "${rc}"
+
+echo
+echo "== M5: k3s_cis.sh PASS only on evidence =="
+mkdir -p "${WORK}/cis-stubs" "${WORK}/cis-systemd" "${WORK}/cis-config"
+cat > "${WORK}/cis-stubs/sysctl" <<'EOF'
+#!/bin/bash
+case "$*" in
+  *ip_forward*) echo 1 ;;
+  *max_user_watches*) echo 524288 ;;
+  *file-max*) echo 1048576 ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "${WORK}/cis-stubs/sysctl"
+run_cis() {
+  (cd "${P2}" && /usr/bin/env -i PATH="${WORK}/cis-stubs:${WORK}/stubs:/usr/bin:/bin" \
+    HOME="${WORK}/home" VOW_NO_PATH_PREFIX=1 \
+    VOW_CIS_KUBECONFIG="${WORK}/cis-config/absent.yaml" \
+    VOW_CIS_TOKEN_FILE="${WORK}/cis-config/absent-token" \
+    VOW_CIS_SYSTEMD_DIR="${WORK}/cis-systemd" \
+    VOW_CIS_CONFIG_DIR="${WORK}/cis-config" \
+    "$@" bash src/k3s_cis.sh --json 2>&1)
+}
+reset_logs
+out=$(run_cis); rc=$?
+check_rc "cis: audit succeeds" 0 "${rc}"
+check_contains "cis: absent kubeconfig is UNKNOWN not PASS" \
+  '"id": "CIS-1.1.1", "description": "Kubeconfig permissions", "status": "UNKNOWN"' "${out}"
+check_contains "cis: absent token is UNKNOWN not PASS" \
+  '"id": "CIS-1.1.2", "description": "Cluster join token permissions", "status": "UNKNOWN"' "${out}"
+check_contains "cis: score excludes UNKNOWN from denominator" '"score": 75' "${out}"
+check_contains "cis: unknown count reported" '"unknownChecks": 2' "${out}"
+printf '# TODO enable secrets-encryption later\n[Service]\nExecStart=/usr/local/bin/k3s server\n' \
+  > "${WORK}/cis-systemd/k3s.service"
+reset_logs
+out=$(run_cis)
+check_contains "cis: comment mention is not encryption evidence" \
+  '"id": "CIS-1.2.1", "description": "Kubernetes secrets encryption at rest", "status": "WARN"' "${out}"
+printf '[Service]\nExecStart=/usr/local/bin/k3s server --secrets-encryption\n' \
+  > "${WORK}/cis-systemd/k3s.service"
+reset_logs
+out=$(run_cis)
+check_contains "cis: ExecStart flag is encryption evidence" \
+  '"id": "CIS-1.2.1", "description": "Kubernetes secrets encryption at rest", "status": "PASS"' "${out}"
+rm -f "${WORK}/cis-systemd/k3s.service"
+printf 'providers:\n  - identity: {}\n' > "${WORK}/cis-config/secrets-encryption.yaml"
+reset_logs
+out=$(run_cis)
+check_contains "cis: identity-only config FAILs" \
+  '"id": "CIS-1.2.1", "description": "Kubernetes secrets encryption at rest", "status": "FAIL"' "${out}"
+printf 'providers:\n  - aescbc:\n      keys:\n        - name: key-1\n          secret: %s\n' \
+  "$(printf 'dGVzdGtleXRlc3RrZXl0ZXN0' )$(printf 'a2V5dGVzdGtleQ==')" \
+  > "${WORK}/cis-config/secrets-encryption.yaml"
+reset_logs
+out=$(run_cis)
+check_contains "cis: aescbc config with key PASSes" \
+  '"id": "CIS-1.2.1", "description": "Kubernetes secrets encryption at rest", "status": "PASS"' "${out}"
+rm -f "${WORK}/cis-config/secrets-encryption.yaml"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
