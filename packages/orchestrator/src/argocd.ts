@@ -216,6 +216,12 @@ export class ArgoManager {
     const extraArgs = (extraArgsRaw ? extraArgsRaw : '')
       .split(/\s+/)
       .filter(Boolean);
+    // Parity with src/argoRunner.bash: THIS_ARGOCD_INSECURE=1/true is
+    // the explicit opt-in for a self-signed local ArgoCD.
+    const insecureOptIn = config.raw['THIS_ARGOCD_INSECURE'];
+    if ((insecureOptIn === '1' || insecureOptIn === 'true') && !extraArgs.includes('--insecure')) {
+      extraArgs.push('--insecure');
+    }
     const logLevel = config.raw['THIS_ARGO_LOG_LEVEL'] || 'info';
 
     return processManager.runCommand(

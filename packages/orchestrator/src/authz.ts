@@ -420,8 +420,17 @@ export function loadAuthzStore(
   let text: string | null = null;
   let readError: string | null = null;
   try {
-    const stat = fs.statSync(file);
-    text = fs.readFileSync(file, 'utf-8');
+    // Open once and fstat the descriptor: stat-then-read by path is a
+    // TOCTOU race (CodeQL js/file-system-race) — the file could be
+    // swapped between the check and the read.
+    const fd = fs.openSync(file, 'r');
+    let stat: fs.Stats;
+    try {
+      stat = fs.fstatSync(fd);
+      text = fs.readFileSync(fd, 'utf-8');
+    } finally {
+      fs.closeSync(fd);
+    }
     const hash = createHash('sha256').update(text).digest('hex');
     fingerprint = `${stat.mtimeMs}:${stat.size}:${stat.ino}:${hash}`;
   } catch (err) {

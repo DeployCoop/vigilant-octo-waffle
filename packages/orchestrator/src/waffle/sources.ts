@@ -17,7 +17,28 @@ import { type WafflePipelineMetadata, type WafflePipeline, loadWafflePipeline, v
 
 /** Redacts any `scheme://userinfo@` credential from a URL for display/storage in errors. */
 export function redactGitUrl(url: string): string {
-  return url.replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^/@\s]+@/g, '$1***@');
+  // Manual scan (no regex): a credential pattern over uncontrolled
+  // input is a polynomial-backtracking risk (CodeQL js/polynomial-redos).
+  let out = '';
+  let rest = url;
+  for (;;) {
+    const schemeEnd = rest.indexOf('://');
+    if (schemeEnd <= 0) return out + rest;
+    const authorityStart = schemeEnd + 3;
+    const at = rest.indexOf('@', authorityStart);
+    if (at === -1) return out + rest;
+    const slash = rest.indexOf('/', authorityStart);
+    const spaceAt = rest.slice(authorityStart, at).search(/\s/);
+    if ((slash !== -1 && slash < at) || spaceAt !== -1) {
+      // '@' is in the path or after whitespace, not userinfo; emit
+      // through the scheme and keep scanning the remainder.
+      out += rest.slice(0, authorityStart);
+      rest = rest.slice(authorityStart);
+      continue;
+    }
+    out += rest.slice(0, authorityStart) + '***@';
+    rest = rest.slice(at + 1);
+  }
 }
 
 /** Redacts embedded URL credentials anywhere in an error message. */
@@ -246,7 +267,8 @@ export class WaffleSourceManager {
       const backup = await this.backupCorruptSourcesFile();
       throw new Error(
         `Waffle sources file ${this.sourcesFile} is corrupt JSON (${err instanceof Error ? err.message : String(err)}); ` +
-          `backed up to ${backup} and refusing to treat it as empty`
+          `backed up to ${backup} and refusing to treat it as empty`,
+        { cause: err }
       );
     }
     if (!Array.isArray(parsed)) {

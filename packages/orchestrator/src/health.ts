@@ -12,12 +12,6 @@ export interface EndpointHealth {
 }
 
 export interface ProbeOptions {
-  /**
-   * Explicit opt-in for endpoints with a self-signed/mkcert certificate
-   * that Node cannot verify. Default false: TLS verification is ON.
-   * Prefer trusting the local CA (NODE_EXTRA_CA_CERTS) over this flag.
-   */
-  allowInsecureTls?: boolean;
   /** Max redirects to follow (same-host only). Default 5. */
   maxRedirects?: number;
 }
@@ -25,9 +19,9 @@ export interface ProbeOptions {
 const DEFAULT_MAX_REDIRECTS = 5;
 
 /**
- * One HEAD request chain. TLS verification is on unless the caller
- * explicitly opts in via ProbeOptions.allowInsecureTls (per-request
- * option only; never the process-wide NODE_TLS_REJECT_UNAUTHORIZED).
+ * One HEAD request chain. TLS verification is always on; for
+ * self-signed/mkcert endpoints, trust the local CA via
+ * NODE_EXTRA_CA_CERTS instead of disabling verification.
  * Redirects are capped, followed only to the same hostname (a
  * cross-host redirect is reported as its 3xx status instead of being
  * chased to an arbitrary host), and `deadline` bounds the WHOLE chain,
@@ -36,8 +30,7 @@ const DEFAULT_MAX_REDIRECTS = 5;
 function headStatus(
   url: string,
   deadline: number,
-  redirectsLeft: number,
-  allowInsecureTls: boolean
+  redirectsLeft: number
 ): Promise<number> {
   return new Promise((resolve, reject) => {
     let parsed: URL;
@@ -64,7 +57,6 @@ function headStatus(
       {
         method: 'HEAD',
         headers: { 'User-Agent': 'Vow-HealthProber/1.0' },
-        ...(isHttps && allowInsecureTls ? { rejectUnauthorized: false } : {}),
       },
       (res) => {
         const code = res.statusCode ?? 0;
@@ -83,7 +75,7 @@ function headStatus(
             resolve(code);
             return;
           }
-          resolve(headStatus(next.toString(), deadline, redirectsLeft - 1, allowInsecureTls));
+          resolve(headStatus(next.toString(), deadline, redirectsLeft - 1));
         } else {
           resolve(code);
         }
@@ -109,7 +101,7 @@ export async function probeEndpoint(
   const start = Date.now();
   try {
     const maxRedirects = Math.max(0, Math.min(options.maxRedirects ?? DEFAULT_MAX_REDIRECTS, 10));
-    const code = await headStatus(url, start + timeoutMs, maxRedirects, options.allowInsecureTls ?? false);
+    const code = await headStatus(url, start + timeoutMs, maxRedirects);
     const latencyMs = Date.now() - start;
 
     // Only 2xx/3xx are healthy. A 404 (misrouted ingress), 401/403

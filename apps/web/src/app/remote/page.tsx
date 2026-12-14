@@ -8,11 +8,8 @@ import {
   Copy,
   Check,
   RefreshCw,
-  Power,
   RotateCw,
   Zap,
-  Activity,
-  Shield,
   Wifi,
   Radio,
   CheckCircle2,
@@ -87,13 +84,13 @@ export default function RemotePairingPage() {
         const data = await res.json();
         setActionNotice(data.message || 'Hard refresh initiated via mobile!');
       } else if (action === 'battery') {
-        const res = await fetch('/api/finops?batterySaver=true');
+        await fetch('/api/finops?batterySaver=true');
         setActionNotice('Battery Saver profile applied: Scaled idle dev workloads.');
       } else {
         setActionNotice('Dispatched pod reconciliation request.');
       }
-    } catch (err: any) {
-      setActionNotice(`Action failed: ${err.message}`);
+    } catch (err) {
+      setActionNotice(`Action failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
