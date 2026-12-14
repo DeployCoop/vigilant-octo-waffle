@@ -189,7 +189,10 @@ export async function provisionSecrets(
         assertCommandSuccess(secretApply, `kubectl apply -f - (secret ${sec.name})`);
         log(`[KEYS] Secret "${sec.name}" synchronized in namespace "${ns}".`);
       } catch (err) {
-        log(`[KEYS] Notice: Secret sync encountered: ${errMessage(err)}`);
+        // D4 fail-closed: deploying with a missing/stale secret is
+        // worse than failing the run; surface the failure.
+        log(`[KEYS] ERROR: Secret "${sec.name}" sync failed: ${errMessage(err)}`);
+        throw new Error(`Secret "${sec.name}" sync failed: ${errMessage(err)}`, { cause: err });
       }
     }
   }
