@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1291,6 +1291,32 @@ check_rc "gateway: unknown action exits 1" 1 "${rc}"
 reset_logs
 out=$(p2env -- k3s_gateway.sh status --bogus-opt 2>&1); rc=$?
 check_rc "gateway: unknown option exits 1" 1 "${rc}"
+
+echo
+echo "== M7: k3s_model_cache.sh validation =="
+reset_logs
+out=$(p2env -- k3s_model_cache.sh preload --model 'llama;id' 2>&1); rc=$?
+check_rc "model-cache: hostile model rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_model_cache.sh setup --namespace 'bad;ns' 2>&1); rc=$?
+check_rc "model-cache: hostile namespace rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_model_cache.sh setup --size '50Gi;evil' 2>&1); rc=$?
+check_rc "model-cache: hostile size rejected" 1 "${rc}"
+reset_logs
+out=$(p2env -- k3s_model_cache.sh preload --model llama3.2:3b 2>&1); rc=$?
+check_rc "model-cache: valid preload succeeds" 0 "${rc}"
+check_contains "model-cache: model passed via env" \
+  'value: "llama3.2:3b"' "$(cat "${WORK}/kubectl.stdin.log")"
+check_contains "model-cache: pull uses quoted env var" \
+  'ollama pull "$MODEL_NAME"' "$(cat "${WORK}/kubectl.stdin.log")"
+reset_logs
+out=$(p2env -- k3s_model_cache.sh status --json 2>&1); rc=$?
+check_contains "model-cache: cached count unknown not zero" \
+  '"cachedModelsCount": null' "${out}"
+reset_logs
+out=$(p2env -- k3s_model_cache.sh list 2>&1); rc=$?
+check_rc "model-cache: unimplemented list exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
