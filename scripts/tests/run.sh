@@ -265,7 +265,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh alert_dispatcher.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh k3s_cis.sh k3s_storage.sh k3s_vip.sh k3s_gateway.sh k3s_model_cache.sh config_doctor.sh k3s_health.sh set_harbor_admin_pass.sh harbor_pass.py k3s_certs.sh installHelm.sh installFluxCLI.sh install_k3ai.sh install-yq-go.sh alert_dispatcher.sh dockerCreds.sh mksecret.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1492,6 +1492,44 @@ check_rc "alert: bogus severity rejected" 1 "${rc}"
 reset_logs
 out=$(p2env -- alert_dispatcher.sh bogus-action 2>&1); rc=$?
 check_rc "alert: unknown action exits 1" 1 "${rc}"
+
+echo
+echo "== L6: dockerCreds/mksecret credentials via stdin =="
+reset_logs
+out=$(p2env THIS_NAMESPACE=prod THIS_EXTERNAL_REGISTRY_SECRET=reg-secret \
+  THIS_EXTERNAL_REGISTRY_HOST=registry.example.test \
+  THIS_EXTERNAL_REGISTRY_USERNAME=robot \
+  THIS_EXTERNAL_REGISTRY_PASSWORD=canary-registry-pw \
+  -- dockerCreds.sh 2>&1); rc=$?
+check_rc "dockerCreds: existing secret succeeds" 0 "${rc}"
+check_contains "dockerCreds: existing secret reported by name" \
+  "already exists" "${out}"
+check_not_contains "dockerCreds: existing secret never dumped" \
+  "s3cr3t" "${out}"
+reset_logs
+echo "get secret" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env THIS_NAMESPACE=prod THIS_EXTERNAL_REGISTRY_SECRET=reg-secret \
+  THIS_EXTERNAL_REGISTRY_HOST=registry.example.test \
+  THIS_EXTERNAL_REGISTRY_USERNAME=robot \
+  THIS_EXTERNAL_REGISTRY_PASSWORD=canary-registry-pw \
+  -- dockerCreds.sh 2>&1); rc=$?
+# get-secret failure injection also blocks apply? apply argv has no
+# 'get secret', so creation proceeds via stdin manifest.
+check_rc "dockerCreds: creation succeeds" 0 "${rc}"
+check_contains "dockerCreds: dockerconfigjson via stdin" \
+  "dockerconfigjson" "$(cat "${WORK}/kubectl.stdin.log")"
+check_not_contains "dockerCreds: password never in argv" \
+  "canary-registry-pw" "$(cat "${WORK}/kubectl.log")"
+reset_logs
+out=$(p2env THIS_NAMESPACE=prod -- mksecret.sh my-secret token canary-content 2>&1); rc=$?
+check_rc "mksecret: creation succeeds" 0 "${rc}"
+check_contains "mksecret: content via stdin stringData" \
+  "canary-content" "$(cat "${WORK}/kubectl.stdin.log")"
+check_not_contains "mksecret: content never in argv" \
+  "canary-content" "$(cat "${WORK}/kubectl.log")"
+reset_logs
+out=$(p2env THIS_NAMESPACE=prod -- mksecret.sh 'bad;name' token x 2>&1); rc=$?
+check_rc "mksecret: hostile name rejected" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
