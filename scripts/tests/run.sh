@@ -481,6 +481,20 @@ fi
 reset_logs
 out=$(p2cwd "${WORK}/emptycwd" k3s_kill.sh -y --targets "${WORK}/ping-targets.txt" 2>&1)
 check "kill: targets file drives one ssh per host" "2" "$(grep -c '^ssh ' "${WORK}/ssh.log")"
+# D12: a stray ./targets in the CWD is ignored; the project-root
+# targets file is the only implicit source.
+printf 'root@10.9.9.9\n' > "${WORK}/emptycwd/targets"
+rm -f "${P2}/targets"
+reset_logs
+out=$(p2cwd "${WORK}/emptycwd" k3s_kill.sh -y 2>&1); rc=$?
+check_rc "kill: stray CWD targets file is ignored" 1 "${rc}"
+check "kill: stray CWD targets dispatch nothing" "" "$(cat "${WORK}/ssh.log")"
+printf 'root@10.0.0.7\n' > "${P2}/targets"
+reset_logs
+out=$(p2cwd "${WORK}/emptycwd" k3s_kill.sh -y 2>&1); rc=$?
+check_rc "kill: project-root targets file is used" 0 "${rc}"
+check_contains "kill: project-root target is dispatched" "root@10.0.0.7" "$(cat "${WORK}/ssh.log")"
+rm -f "${P2}/targets" "${WORK}/emptycwd/targets"
 
 echo
 echo "== k3s_kmod.sh / k3s_tune.sh: remote command composition =="
