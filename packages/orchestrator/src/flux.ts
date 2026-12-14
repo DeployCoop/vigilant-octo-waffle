@@ -125,6 +125,18 @@ export class FluxManager {
     const isHelmRepo = Boolean(chartName);
     const isHelm = Boolean(source.helm);
 
+    // Git-source apps honor their targetRevision pin: a full SHA is
+    // a commit, a version-shaped revision is a tag, HEAD/empty uses
+    // the configured branch, anything else is a branch name. The old
+    // synthesis always emitted the configured branch, silently
+    // unpinning every git-source app on the Flux side.
+    const gitRef = !chartVersion || chartVersion === 'HEAD'
+      ? { branch }
+      : /^[0-9a-f]{40}$/i.test(chartVersion)
+        ? { commit: chartVersion }
+        : /^v?\d+\.\d+(\.\d+)?([-.+].*)?$/.test(chartVersion)
+          ? { tag: chartVersion }
+          : { branch: chartVersion };
     const gitRepoDoc = {
       apiVersion: 'source.toolkit.fluxcd.io/v1',
       kind: 'GitRepository',
@@ -135,9 +147,7 @@ export class FluxManager {
       spec: {
         interval,
         url: repoUrl,
-        ref: {
-          branch,
-        },
+        ref: gitRef,
       },
     };
 
@@ -165,6 +175,9 @@ export class FluxManager {
           spec: {
             interval,
             url: repoUrl,
+            // OCI chart repos need spec.type: oci or Flux treats the
+            // URL as a classic HTTP index and never resolves.
+            ...(repoUrl.startsWith('oci://') ? { type: 'oci' } : {}),
           },
         };
 

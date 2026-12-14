@@ -50,15 +50,82 @@ fluxRunner () {
       argo_src="${FLUXRUNNER_TMP}/${THIS_THING}/argo_merged.yaml"
     fi
 
-    local target_ns repo_url chart_path is_helm
+    local target_ns repo_url chart_path chart_name chart_version is_helm
     target_ns=$(yq '.spec.destination.namespace // "${THIS_NAMESPACE}"' "${argo_src}")
     repo_url=$(yq '.spec.source.repoURL // "${THIS_REPO_URL}"' "${argo_src}")
     chart_path=$(yq '.spec.source.path // ""' "${argo_src}")
+    chart_name=$(yq '.spec.source.chart // ""' "${argo_src}")
+    chart_version=$(yq '.spec.source.targetRevision // ""' "${argo_src}")
     is_helm=$(yq '.spec.source.helm != null' "${argo_src}")
 
     local synth_file="${FLUXRUNNER_TMP}/${THIS_THING}/flux.yaml"
 
-    if [[ "${is_helm}" == "true" ]]; then
+    # Git ref from the Argo targetRevision pin, matching the TS
+    # synthesis (flux.ts): SHA -> commit, version -> tag, HEAD/empty
+    # -> configured branch, anything else -> branch name.
+    local git_ref_key="branch" git_ref_value="${THIS_FLUX_BRANCH:-main}"
+    if [[ -n "${chart_version}" && "${chart_version}" != "HEAD" ]]; then
+      if [[ "${chart_version}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+        git_ref_key="commit"; git_ref_value="${chart_version}"
+      elif [[ "${chart_version}" =~ ^v?[0-9]+\.[0-9]+(\.[0-9]+)?([-.+].*)?$ ]]; then
+        git_ref_key="tag"; git_ref_value="${chart_version}"
+      else
+        git_ref_key="branch"; git_ref_value="${chart_version}"
+      fi
+    fi
+
+    # Helm values: valuesObject (a map) wins over the values string,
+    # matching the TS synthesis.
+    append_helm_values() {
+      if [[ "$(yq '.spec.source.helm.valuesObject != null' "${argo_src}")" == "true" ]]; then
+        yq '.spec.source.helm.valuesObject' "${argo_src}" | sed 's/^/    /' >> "${synth_file}"
+      else
+        yq '.spec.source.helm.values // ""' "${argo_src}" | sed 's/^/    /' >> "${synth_file}"
+      fi
+    }
+
+    if [[ "${is_helm}" == "true" && -n "${chart_name}" ]]; then
+      # Helm-repo source: HelmRepository + HelmRelease naming the
+      # chart and pinned version. The old synthesis emitted a
+      # GitRepository at the Helm index/OCI URL with chart: "" for
+      # every repointed app (~44 of 52) — invalid Flux.
+      local oci_type=""
+      if [[ "${repo_url}" == oci://* ]]; then
+        oci_type=$'\n  type: oci'
+      fi
+      local version_line=""
+      if [[ -n "${chart_version}" ]]; then
+        version_line=$'\n      version: '"${chart_version}"
+      fi
+      cat <<EOF > "${synth_file}"
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: ${THIS_THING}-repo
+  namespace: ${flux_ns}
+spec:
+  interval: ${THIS_FLUX_INTERVAL:-5m}
+  url: ${repo_url}${oci_type}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: ${THIS_THING}
+  namespace: ${target_ns}
+spec:
+  interval: ${THIS_FLUX_INTERVAL:-5m}
+  targetNamespace: ${target_ns}
+  chart:
+    spec:
+      chart: ${chart_name}${version_line}
+      sourceRef:
+        kind: HelmRepository
+        name: ${THIS_THING}-repo
+        namespace: ${flux_ns}
+  values:
+EOF
+      append_helm_values
+    elif [[ "${is_helm}" == "true" ]]; then
       cat <<EOF > "${synth_file}"
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: GitRepository
@@ -69,7 +136,7 @@ spec:
   interval: ${THIS_FLUX_INTERVAL:-5m}
   url: ${repo_url}
   ref:
-    branch: ${THIS_FLUX_BRANCH:-main}
+    ${git_ref_key}: ${git_ref_value}
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -88,8 +155,7 @@ spec:
         namespace: ${flux_ns}
   values:
 EOF
-      # Append Helm values if present
-      yq '.spec.source.helm.values // ""' "${argo_src}" | sed 's/^/    /' >> "${synth_file}"
+      append_helm_values
     else
       cat <<EOF > "${synth_file}"
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -101,7 +167,7 @@ spec:
   interval: ${THIS_FLUX_INTERVAL:-5m}
   url: ${repo_url}
   ref:
-    branch: ${THIS_FLUX_BRANCH:-main}
+    ${git_ref_key}: ${git_ref_value}
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
