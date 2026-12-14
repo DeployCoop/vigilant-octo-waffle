@@ -264,7 +264,7 @@ reset_logs() {
 P2="${WORK}/proj2"
 mkdir -p "${P2}/src" "${P2}/argo/demo" "${P2}/argo/templated" "${P2}/flux/web" "${WORK}/emptycwd"
 for s in k3s_ping.sh k3s_kill.sh k3s_kmod.sh k3s_tune.sh k3s_registries.sh \
-         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh \
+         k3s_add_node.sh k3s_upgrade.sh k3s_drain.sh k3s_etcd.sh k3s_backup_sync.sh install_k3s.sh k3s_airgap.sh k3s_finops.sh k3s_dr_drill.sh k3s_gpu.sh k3s_security_scan.sh k3s_secrets_rotate.sh k3s_healer.sh \
          cluster_namespaces.sh cd_status.sh getRandomNS.sh util.bash; do
   cp "${REPO_ROOT}/src/${s}" "${P2}/src/${s}"
 done
@@ -1092,6 +1092,48 @@ if cmp -s "${WORK}/rotate-before.yaml" "${WORK}/rotate-config/secrets-encryption
 else
   FAIL=$((FAIL + 1)); echo "FAIL - rotate: config not rolled back"
 fi
+
+echo
+echo "== M4: k3s_healer.sh real success, no force-delete =="
+reset_logs
+out=$(p2env -- k3s_healer.sh heal --runbook bogus --json 2>/dev/null); rc=$?
+check_rc "healer: unknown runbook exits nonzero" 1 "${rc}"
+check_contains "healer: unknown runbook success false" '"success": false' "${out}"
+reset_logs
+printf 'default web-abc 0/1 CrashLoopBackOff 3 5m\n' > "${WORK}/stubs/kubectl.pods.out"
+out=$(p2env -- k3s_healer.sh heal --runbook runbook_crash_loop --json 2>/dev/null); rc=$?
+check_rc "healer: below-threshold crashloop succeeds" 0 "${rc}"
+check_not_contains "healer: below-threshold pod not deleted" \
+  "delete pod" "$(cat "${WORK}/kubectl.log")"
+reset_logs
+printf 'default web-abc 0/1 CrashLoopBackOff 9 5m\n' > "${WORK}/stubs/kubectl.pods.out"
+out=$(p2env -- k3s_healer.sh heal --runbook runbook_crash_loop --json 2>/dev/null); rc=$?
+check_rc "healer: above-threshold crashloop succeeds" 0 "${rc}"
+check_contains "healer: pod deleted" "delete pod -n default web-abc" \
+  "$(cat "${WORK}/kubectl.log")"
+check_not_contains "healer: delete is never forced" "--force" \
+  "$(cat "${WORK}/kubectl.log")"
+check_contains "healer: success true in clean JSON" '"success": true' "${out}"
+reset_logs
+printf 'default web-abc 0/1 CrashLoopBackOff 9 5m\n' > "${WORK}/stubs/kubectl.pods.out"
+echo "delete pod" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env -- k3s_healer.sh heal --runbook runbook_crash_loop --json 2>/dev/null); rc=$?
+check_rc "healer: delete failure exits nonzero" 1 "${rc}"
+check_contains "healer: delete failure success false" '"success": false' "${out}"
+reset_logs
+echo "get pod -n supabase" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env -- k3s_healer.sh heal --runbook runbook_supabase_compat --json 2>/dev/null); rc=$?
+check_rc "healer: supabase absent targeted exits nonzero" 1 "${rc}"
+check_contains "healer: supabase absent is skipped not executed" \
+  '"actionsSkipped": ["runbook_supabase_compat"]' "${out}"
+reset_logs
+echo "get pod" > "${WORK}/stubs/kubectl.fail"
+out=$(p2env -- k3s_healer.sh status --json 2>/dev/null); rc=$?
+check_contains "healer status: kubectl failure is UNKNOWN" \
+  '"clusterHealth": "UNKNOWN"' "${out}"
+reset_logs
+out=$(p2env -- k3s_healer.sh bogus-action 2>&1); rc=$?
+check_rc "healer: unknown action exits 1" 1 "${rc}"
 
 echo
 echo "== cluster_namespaces.sh: dry-run manifest generation =="
