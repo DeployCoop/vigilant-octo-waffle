@@ -1,0 +1,19 @@
+apiVersion: v2
+name: boltbooks
+description: BoltBooks small-business accounting with optional Supabase signup and cloud books
+type: application
+version: 0.1.0
+appVersion: "0.3.3"
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/BoltBooks/boltbooks
+sources:
+  - https://github.com/BoltBooks/boltbooks
+maintainers:
+  - name: BoltBooks
+keywords:
+  - accounting
+  - bookkeeping
+  - supabase
+  - nextjs
+annotations:
+  category: Finance

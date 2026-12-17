@@ -1,0 +1,32 @@
+BoltBooks is installed as {{ include "boltbooks.fullname" . }}.
+
+{{- if .Values.supabase.enabled }}
+
+Supabase mode is enabled. Before opening signup:
+  1. Apply the BoltBooks Supabase migration (supabase/migrations/ in the repo).
+  2. In Supabase Auth URL settings, allow:
+       <your BoltBooks URL>/auth/callback
+       <your BoltBooks URL>/auth/reset-password
+  3. Confirm the Supabase URL is reachable from users' browsers.
+  4. Use only the publishable/legacy anon key. Never a service-role/secret key.
+{{- else }}
+
+WARNING: Supabase is disabled. BoltBooks is running in local-only mode:
+books live in each browser's local storage and there is no signup.
+Set supabase.enabled=true plus supabase.url and
+supabase.publishableKey (or supabase.existingSecret) for hosted accounts.
+{{- end }}
+
+{{- if .Values.ingress.enabled }}
+
+BoltBooks URL: {{ if .Values.ingress.tls.enabled }}https{{ else }}http{{ end }}://{{ .Values.ingress.host }}{{ .Values.ingress.path }}
+{{- if eq .Values.ingress.host "boltbooks.example.com" }}
+WARNING: ingress.host is still the example host. Change it (and TLS/issuer
+settings for your cluster) before relying on this install.
+{{- end }}
+{{- else }}
+
+No Ingress is enabled. Port-forward to try it:
+  kubectl port-forward svc/{{ include "boltbooks.fullname" . }} 3000:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+  open http://localhost:3000
+{{- end }}
