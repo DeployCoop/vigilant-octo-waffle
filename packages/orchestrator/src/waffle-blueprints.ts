@@ -137,10 +137,12 @@ function buildSupabaseStep(options: {
       'persistence.deno.storageClassName': 'openebs-hostpath',
       'persistence.pgsodium.storageClassName': 'openebs-hostpath',
       // Liveness probes carried from the VOW ArgoCD values, remapped
-      // to deployment.<component>.livenessProbe.
+      // to deployment.<component>.livenessProbe. Studio's health
+      // endpoint is /api/platform/profile; /api/profile 404s and
+      // CrashLoops the pod (lab-proven 2026-12-16).
       'deployment.db.livenessProbe.exec.command': '{pg_isready,-U,postgres}',
       'deployment.db.livenessProbe.initialDelaySeconds': '3',
-      'deployment.studio.livenessProbe.httpGet.path': '/api/profile',
+      'deployment.studio.livenessProbe.httpGet.path': '/api/platform/profile',
       'deployment.studio.livenessProbe.httpGet.port': '3000',
       'deployment.studio.livenessProbe.initialDelaySeconds': '3',
       'deployment.realtime.livenessProbe.httpGet.path': '/',

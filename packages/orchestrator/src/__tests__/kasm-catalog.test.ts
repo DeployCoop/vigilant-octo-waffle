@@ -100,8 +100,20 @@ describe('Kasm Workspaces catalog app', () => {
     assert.ok(!manifest.includes('${'), 'No variable reference may survive rendering');
 
     const doc = parseYaml<Record<string, unknown>>(manifest);
+    // The manifest must be directly kubectl-appliable (lab-proven
+    // 2026-12-16: without apiVersion/kind it had to be prepended by
+    // hand, and without CreateNamespace sync failed on a fresh
+    // namespace).
+    assert.strictEqual(doc.apiVersion, 'argoproj.io/v1alpha1');
+    assert.strictEqual(doc.kind, 'Application');
     assert.strictEqual(asRecord(doc.metadata).name, 'kasm-demo');
     const spec = asRecord(doc.spec);
+    const syncOptions = asRecord(spec.syncPolicy).syncOptions;
+    assert.ok(Array.isArray(syncOptions));
+    assert.ok(
+      syncOptions.includes('CreateNamespace=true'),
+      'syncOptions must create the destination namespace'
+    );
     assert.strictEqual(asRecord(spec.destination).namespace, 'demo');
     assert.strictEqual(asRecord(spec.destination).server, 'https://kubernetes.default.svc');
     const source = asRecord(spec.source);
@@ -135,5 +147,32 @@ describe('Kasm Workspaces catalog app', () => {
       asRecord(asRecord(values.database).storage).storageClassName,
       'local-path'
     );
+    // Guac recording-data PVC must use the same class, not the
+    // cluster default (lab-proven 2026-12-16: it pended forever on a
+    // default class with no working provisioner).
+    const guac = asRecord(asRecord(values.components).guac);
+    assert.strictEqual(
+      asRecord(guac.recordingData).storageClassName,
+      'local-path'
+    );
+  });
+
+  it('documents the Docker Agent registration requirements', () => {
+    // The chart provides no session capacity; agent registration
+    // against the ingress-fronted deployment needs manager
+    // public_port 443 (not the agent proxy's 8443), extra_hosts in
+    // both agent and proxy compose services, and agent_installed=true
+    // on the server record (lab-proven 2026-12-17). VOW generates no
+    // agent compose, so argo/kasm/README.md is where this lives.
+    const readme = fs.readFileSync(
+      path.join(projectRoot, 'argo', 'kasm', 'README.md'),
+      'utf-8'
+    );
+    assert.ok(readme.includes('public_port: 443'));
+    assert.ok(readme.includes('extra_hosts'));
+    assert.ok(readme.includes('kasm_agent'));
+    assert.ok(readme.includes('kasm_proxy'));
+    assert.ok(readme.includes('agent_installed'));
+    assert.ok(readme.includes('No Agent slots'));
   });
 });

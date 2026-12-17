@@ -1,3 +1,5 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata:
   name: kasm-${THIS_NAMESPACE}
   namespace: argocd
@@ -12,6 +14,11 @@ spec:
       selfHeal: true
     syncOptions:
     - ServerSideApply=false
+    # Without this, applying the Application by hand (outside the
+    # orchestrator, which pre-creates the namespace) fails sync with
+    # "namespaces \"<ns>\" not found" until the namespace is created
+    # manually. Lab-proven 2026-12-16.
+    - CreateNamespace=true
   source:
     # Kasm Workspaces platform (kasmtech/kasm-helm), chart 1.1190.9 /
     # appVersion 1.19.0, pinned to the exact commit carrying that chart
@@ -25,6 +32,12 @@ spec:
     # Role/RoleBinding and the manager gets no pod-creation RBAC.
     # Workspaces run on Docker Agent hosts or server pools registered
     # in the Kasm UI (or preseeded autoscale configs) after install.
+    # Agent registration against this ingress-fronted deployment has
+    # three non-obvious requirements (manager public_port 443, not
+    # the agent proxy's 8443; extra_hosts for the public hostname in
+    # BOTH the agent and proxy compose services; agent_installed=true
+    # on the registered server record) — see argo/kasm/README.md.
+    # Lab-proven 2026-12-17; skipping any one blocks provisioning.
     path: charts/kasm-helm
     repoURL: https://github.com/kasmtech/kasm-helm.git
     targetRevision: b3407f268a710ee140ccb0efcbd29e7ada14f5b4
@@ -75,6 +88,16 @@ spec:
           storage:
             storageClassName: ${THIS_STORAGECLASS}
             pvcSize: 8
+        components:
+          guac:
+            recordingData:
+              # The guac tmp-data PVC (session recording segments)
+              # otherwise lands on the cluster-default StorageClass;
+              # where that default has no working provisioner the PVC
+              # pends forever even though the DB PVC bound fine
+              # (lab-proven 2026-12-16). Pin it to the same class as
+              # the database.
+              storageClassName: ${THIS_STORAGECLASS}
         dbManagement:
           # Required for the first install. Before upgrading Kasm to a
           # new version, flip this to false and set
