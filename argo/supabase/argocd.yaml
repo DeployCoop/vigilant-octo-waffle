@@ -1,3 +1,5 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata:
   name: supabase-${THIS_NAMESPACE}
   namespace: argocd
@@ -12,6 +14,11 @@ spec:
       selfHeal: true
     syncOptions:
     - ServerSideApply=false
+    # Without this, applying the Application by hand (outside the
+    # orchestrator, which pre-creates the namespace) fails sync with
+    # "namespaces \"<ns>\" not found" until the namespace is created
+    # manually. Lab-proven 2026-12-16.
+    - CreateNamespace=true
   source:
     path: charts/supabase
     repoURL: https://github.com/supabase-community/supabase-kubernetes.git
@@ -110,9 +117,13 @@ spec:
                   - postgres
               initialDelaySeconds: 3
           studio:
+            # Studio's health endpoint is /api/platform/profile (the
+            # upstream self-hosted compose healthcheck); /api/profile
+            # 404s on the current studio image and the pod
+            # CrashLoops on liveness (lab-proven 2026-12-16).
             livenessProbe:
               httpGet:
-                path: /api/profile
+                path: /api/platform/profile
                 port: 3000
               initialDelaySeconds: 3
           realtime:
