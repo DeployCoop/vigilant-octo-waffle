@@ -15,6 +15,16 @@ You can change this charts directory to any path on your system:
 
 For a full reference and examples, see [`example.charts/README.md`](../example.charts/README.md).
 
+## Local app charts
+
+- `boltbooks/` — BoltBooks small-business accounting (Next.js) with
+  optional Supabase email/password signup and per-account cloud books.
+  Catalog defaults install in local-only mode with an example
+  nginx/mkcert ingress host; set `supabase.enabled=true` plus a
+  browser-reachable Supabase URL and publishable/anon key (or
+  `supabase.existingSecret`) for hosted accounts, after applying the
+  BoltBooks Supabase migration. See `boltbooks/README.md`.
+
 ## Vendored charts
 
 - `supabase/` — vendored copy of the `supabase` chart from

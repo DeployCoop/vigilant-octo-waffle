@@ -1,0 +1,29 @@
+image:
+  repository: ghcr.io/boltbooks/boltbooks
+  tag: "0.3.3"
+
+supabase:
+  enabled: true
+  requireAuth: true
+  url: https://example.supabase.co
+  publishableKey: sb_publishable_test_only
+
+ingress:
+  enabled: true
+  className: nginx
+  host: boltbooks.example.com
+  tls:
+    enabled: true
+    secretName: boltbooks-tls
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+networkPolicy:
+  enabled: true

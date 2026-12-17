@@ -1,0 +1,147 @@
+# Default values for BoltBooks.
+# This chart runs the stateless Next.js web app. Books live in Supabase
+# (hosted mode) or in each user's browser local storage (local-only mode);
+# the pod itself needs no persistent volume.
+
+replicaCount: 1
+
+image:
+  # Build and push the repo Dockerfile, then point this at your registry.
+  # The default is the expected GHCR location for the BoltBooks org.
+  repository: ghcr.io/boltbooks/boltbooks
+  pullPolicy: IfNotPresent
+  # Empty defaults to Chart.yaml appVersion.
+  tag: ""
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # BoltBooks needs no Kubernetes API access.
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels:
+  app.kubernetes.io/part-of: vigilant-octo-waffle
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  capabilities:
+    drop:
+      - ALL
+
+# Supabase signup/backend configuration.
+# The URL must be reachable from users' browsers, not only from inside the
+# cluster. Use the publishable key, or the legacy anon key on older /
+# self-hosted Supabase. NEVER put a service-role or secret key here.
+# Apply supabase/migrations/ from the BoltBooks repo before opening signup.
+supabase:
+  # Vigilant catalog default: local-only mode so the chart lints/installs
+  # before an operator wires Supabase. For signup, set enabled=true and
+  # provide the browser-reachable public Supabase URL + publishable/anon
+  # key (or existingSecret), and apply the BoltBooks migration first.
+  enabled: false
+  requireAuth: true
+  url: ""
+  publishableKey: ""
+  # Preferred for production: create a Secret yourself and reference it.
+  # It must contain the keys named below.
+  existingSecret: ""
+  existingSecretUrlKey: SUPABASE_URL
+  existingSecretPublishableKeyKey: SUPABASE_PUBLISHABLE_KEY
+
+service:
+  type: ClusterIP
+  port: 3000
+  targetPort: http
+  annotations: {}
+
+ingress:
+  # Enabled following the vigilant local-chart convention, but the host and
+  # issuer are EXAMPLES: change them to your real hostname/issuer before
+  # installing, or disable the ingress. NOTES.txt warns if unchanged.
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "mkcert-issuer"
+  host: "boltbooks.example.com"
+  path: /
+  pathType: Prefix
+  tls:
+    enabled: true
+    secretName: "boltbooks-tls"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+startupProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  periodSeconds: 5
+  failureThreshold: 30
+
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  periodSeconds: 30
+  failureThreshold: 3
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+networkPolicy:
+  enabled: false
+  # When enabled, ingress is allowed only from these namespace/pod selectors
+  # if set; empty selectors allow ingress from any namespace/pod. Egress is
+  # allowed to DNS and TCP 443/80 so the server can verify Supabase sessions
+  # and proxy user-configured AI providers. Tighten for your cluster.
+  ingressFrom: []
+  egressTo: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+
+extraEnv: []
+extraEnvFrom: []
+extraVolumes: []
+extraVolumeMounts: []
