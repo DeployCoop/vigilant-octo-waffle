@@ -583,8 +583,9 @@ export async function scanClusterDrift(deps: DriftDeps = {}): Promise<DriftRepor
     attribute: (obj) => {
       const namespace = (obj.metadata?.namespace as string | undefined) ?? '';
       const owners = appsByNamespace.get(namespace) ?? [];
-      if (owners.length === 1) {
-        return { appName: owners[0].appName, gitFilePath: owners[0].sourcePath };
+      const soleOwner = owners.length === 1 ? owners[0] : undefined;
+      if (soleOwner) {
+        return { appName: soleOwner.appName, gitFilePath: soleOwner.sourcePath };
       }
       // No single owning app (or none): attribute to the namespace
       // itself. Reconcile refuses orphans anyway; reverse-commit works.

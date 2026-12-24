@@ -164,8 +164,8 @@ export function listClusterSecrets(projectRoot: string, domain = '127.0.0.1.ssli
         }
         if (inData && line.startsWith('  ') && line.includes(':')) {
           const parts = line.trim().split(':');
-          const k = parts[0].trim();
-          const b64 = parts[1].trim();
+          const k = (parts[0] ?? '').trim();
+          const b64 = (parts[1] ?? '').trim();
           items[k] = Buffer.from(b64, 'base64').toString('utf-8');
         } else if (inData && !line.startsWith('  ') && line.trim()) {
           inData = false;

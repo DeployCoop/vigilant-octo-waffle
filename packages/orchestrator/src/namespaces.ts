@@ -178,10 +178,9 @@ export function discoverClusterNamespaces(workspaceRoot: string = process.cwd())
   const namespacesList = Array.from(foundNamespaces.values()).sort((a, b) => a.name.localeCompare(b.name));
   const byCategory: Record<string, string[]> = {};
   for (const ns of namespacesList) {
-    if (!byCategory[ns.category]) {
-      byCategory[ns.category] = [];
-    }
-    byCategory[ns.category].push(ns.name);
+    const bucket = byCategory[ns.category] ?? [];
+    bucket.push(ns.name);
+    byCategory[ns.category] = bucket;
   }
 
   return {

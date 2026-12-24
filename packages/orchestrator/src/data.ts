@@ -187,9 +187,11 @@ export async function listS3Buckets(
   }
   const buckets: S3BucketInfo[] = [];
   for (const m of body.matchAll(/<Bucket>([\s\S]*?)<\/Bucket>/g)) {
-    const name = m[1].match(/<Name>([^<]+)<\/Name>/)?.[1];
+    const bucketInner = m[1];
+    if (bucketInner === undefined) continue;
+    const name = bucketInner.match(/<Name>([^<]+)<\/Name>/)?.[1];
     if (!name) continue;
-    const creationDate = m[1].match(/<CreationDate>([^<]+)<\/CreationDate>/)?.[1] ?? '';
+    const creationDate = bucketInner.match(/<CreationDate>([^<]+)<\/CreationDate>/)?.[1] ?? '';
     buckets.push({ name, creationDate });
   }
   return { buckets, status: 'Connected' };
@@ -240,8 +242,8 @@ export async function executePostgresQuery(
     const entry = anyPodOut.trim();
     if (entry && entry.includes('/')) {
       const parts = entry.split('/');
-      ns = parts[0];
-      podName = parts[1];
+      ns = parts[0] ?? ns;
+      podName = parts[1] ?? podName;
     }
   }
 
@@ -277,7 +279,11 @@ export async function executePostgresQuery(
     return { columns: [], rows: [], rowCount: 0, executionTimeMs };
   }
 
-  const columns = lines[0].split('\t');
+  const headerLine = lines[0];
+  if (headerLine === undefined) {
+    return { columns: [], rows: [], rowCount: 0, executionTimeMs };
+  }
+  const columns = headerLine.split('\t');
   const rows = lines.slice(1).map((l) => l.split('\t'));
 
   return {

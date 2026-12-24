@@ -251,7 +251,11 @@ export function parseCoreDnsMetrics(text: string): CoreDnsMetrics | null {
     if (!Number.isFinite(value)) continue;
     const labels: Record<string, string> = {};
     for (const labelMatch of (labelsRaw ?? '').matchAll(labelRe)) {
-      labels[labelMatch[1]] = labelMatch[2];
+      const labelName = labelMatch[1];
+      const labelValue = labelMatch[2];
+      if (labelName !== undefined && labelValue !== undefined) {
+        labels[labelName] = labelValue;
+      }
     }
     if (name === 'coredns_dns_requests_total' || name === 'coredns_dns_request_count_total') {
       const rcode = labels.rcode || 'UNKNOWN';
@@ -494,6 +498,17 @@ export async function simulatePacketDropInspection(
   }
 
   const labelScopedDefaultDeny = ingressPolicies[0];
+  if (!labelScopedDefaultDeny) {
+    // Unreachable: the empty-list case returned default-allow above.
+    return {
+      sourcePod,
+      targetPod,
+      port,
+      canConnect: true,
+      reason: `No Ingress NetworkPolicy selects pods in namespace ${target.namespace}; default-allow. Port ${port} is not evaluated against policy port rules.`,
+      latencyMs: null,
+    };
+  }
   return deny(
     labelScopedDefaultDeny.name,
     `Cannot verify NetworkPolicy ${labelScopedDefaultDeny.name} in namespace ${target.namespace} selects target pod ${targetPod}: label-scoped policies are not evaluated against pod labels, so the connection is denied by default.`
