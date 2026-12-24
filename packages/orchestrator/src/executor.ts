@@ -187,6 +187,14 @@ function resolveBinaryOnPath(binary: string, envPath: string | undefined): strin
   return null;
 }
 
+/** Resolve `cwd` under `root`; null when it escapes (drift.ts shape). */
+function resolveCwdWithinRoot(root: string, cwd: string): string | null {
+  const resolvedRoot = path.resolve(root);
+  const resolved = path.resolve(resolvedRoot, path.relative(resolvedRoot, cwd));
+  if (resolved !== resolvedRoot && !resolved.startsWith(resolvedRoot + path.sep)) return null;
+  return resolved;
+}
+
 export class ProcessManager {
   private tasks: Map<string, TaskRun> = new Map();
   private store: TaskStore | null = null;
@@ -361,11 +369,8 @@ export class ProcessManager {
     // function that spawns, on the resolved path. This also closes
     // the symlink-escape residual lexical confinement left open.
     const confinementRoot = path.resolve(options.cwdRoot ?? findProjectRoot(process.cwd()));
-    const resolvedCwd = path.resolve(
-      confinementRoot,
-      path.relative(confinementRoot, effectiveCwd)
-    );
-    if (resolvedCwd !== confinementRoot && !resolvedCwd.startsWith(confinementRoot + path.sep)) {
+    const resolvedCwd = resolveCwdWithinRoot(confinementRoot, effectiveCwd);
+    if (resolvedCwd === null) {
       throw new Error(
         `Command cwd "${options.cwd}" is outside its confinement root "${confinementRoot}"`
       );

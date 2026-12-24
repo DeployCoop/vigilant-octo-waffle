@@ -219,14 +219,22 @@ function persistedRecord(p: PreviewEnvironment): PreviewEnvironment {
   };
 }
 
+/** Resolve `p` under `cacheDir`; null when it escapes (drift.ts shape). */
+function resolveWithinCache(cacheDir: string, p: string): string | null {
+  const resolvedBase = path.resolve(cacheDir);
+  const resolved = path.resolve(resolvedBase, path.relative(resolvedBase, p));
+  if (resolved !== resolvedBase && !resolved.startsWith(resolvedBase + path.sep)) return null;
+  return resolved;
+}
+
 function persistPreviewStore(): void {
   if (!loadedStorePath || !activeProjectRoot) return;
   // Colocated confinement (CodeQL #332): the store path is derived
   // from the caller-supplied project root; resolve it under the
   // cache dir and refuse anything escaping, in the writing function.
   const cacheDir = path.resolve(activeProjectRoot, '.vow-cache');
-  const storePath = path.resolve(cacheDir, path.relative(cacheDir, loadedStorePath));
-  if (!storePath.startsWith(cacheDir + path.sep)) return;
+  const storePath = resolveWithinCache(cacheDir, loadedStorePath);
+  if (storePath === null) return;
   try {
     fs.mkdirSync(path.dirname(storePath), { recursive: true, mode: 0o700 });
     const tmp = `${storePath}.tmp-${process.pid}`;
