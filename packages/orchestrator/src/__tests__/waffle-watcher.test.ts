@@ -146,8 +146,8 @@ stages:
       const result2 = await watcher.checkOnce();
       assert.equal(result2.changesDetected, 1);
       assert.equal(result2.rebuilds.length, 1);
-      assert.equal(result2.rebuilds[0].target, 'svc-one');
-      assert.equal(result2.rebuilds[0].image, 'localhost:5001/test/svc-one:latest');
+      assert.equal(result2.rebuilds[0]?.target, 'svc-one');
+      assert.equal(result2.rebuilds[0]?.image, 'localhost:5001/test/svc-one:latest');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
