@@ -80,7 +80,8 @@ function routePermissions(source: string): string[] {
   const code = stripImports(stripComments(source));
   const found = new Set<string>();
   for (const match of code.matchAll(PERMISSION_LITERAL_RE)) {
-    found.add(match[1]);
+    const permission = match[1];
+    if (permission) found.add(permission);
   }
   return [...found].sort();
 }
@@ -165,12 +166,16 @@ function parseFunctions(source: string): Map<string, string> {
   const declRe =
     /(?:^|\n)\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g;
   for (const match of source.matchAll(declRe)) {
+    const name = match[1];
+    if (!name) continue;
     const paren = source.indexOf('(', match.index);
-    functions.set(match[1], functionBody(source, paren));
+    functions.set(name, functionBody(source, paren));
   }
   const arrowRe =
     /(?:^|\n)\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:async\s*)?\(/g;
   for (const match of source.matchAll(arrowRe)) {
+    const name = match[1];
+    if (!name) continue;
     const paren = source.indexOf('(', (match.index ?? 0) + match[0].indexOf('='));
     const afterParams = scanMatching(source, paren, '(', ')') + 1;
     const arrow = source.indexOf('=>', afterParams);
@@ -178,9 +183,9 @@ function parseFunctions(source: string): Map<string, string> {
     const brace = source.indexOf('{', arrow);
     const semicolon = source.indexOf(';', arrow);
     if (brace !== -1 && (semicolon === -1 || brace < semicolon)) {
-      functions.set(match[1], source.slice(brace, scanMatching(source, brace, '{', '}') + 1));
+      functions.set(name, source.slice(brace, scanMatching(source, brace, '{', '}') + 1));
     } else if (semicolon !== -1) {
-      functions.set(match[1], source.slice(arrow, semicolon));
+      functions.set(name, source.slice(arrow, semicolon));
     }
   }
   return functions;
@@ -220,7 +225,7 @@ function parseHandlers(source: string): Map<HandlerMethod, string> {
   }
 
   for (const match of code.matchAll(/\bexport\s*\{([^}]*)\}/g)) {
-    for (const name of match[1].split(',').map((part) => part.trim().split(/\s+as\s+/).pop())) {
+    for (const name of (match[1] ?? '').split(',').map((part) => part.trim().split(/\s+as\s+/).pop())) {
       if ((HANDLER_METHODS as readonly string[]).includes(name ?? '')) {
         const method = name as HandlerMethod;
         if (!handlers.has(method)) handlers.set(method, '');
@@ -297,7 +302,7 @@ describe('API route authorization coverage', () => {
 
   it('every route is governed by at least one permission (or is allowlisted)', () => {
     const ungoverned = routes.filter(
-      (rel) => matrix[rel].length === 0 && !NO_PERMISSION_ROUTES.has(rel)
+      (rel) => (matrix[rel] ?? []).length === 0 && !NO_PERMISSION_ROUTES.has(rel)
     );
     expect(ungoverned).toEqual([]);
   });

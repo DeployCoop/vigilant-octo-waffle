@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { must } from '@/test-utils';
 
 const hoisted = vi.hoisted(() => ({
   load: { status: 'disabled' } as import('@vow/orchestrator').AuthzStoreLoad,
@@ -315,7 +316,7 @@ describe('POST /api/cluster/k3s — dispatch', () => {
     readyStore();
     const res = await POST(postReq(body, joinerToken));
     expect(res.status).toBe(200);
-    expect((hoisted as unknown as Record<string, { mock: { calls: unknown[][] } }>)[fnName].mock.calls.length).toBeGreaterThan(0);
+    expect(must((hoisted as unknown as Record<string, { mock: { calls: unknown[][] } }>)[fnName], fnName).mock.calls.length).toBeGreaterThan(0);
   });
 
   it.each([
@@ -352,7 +353,7 @@ describe('POST /api/cluster/k3s — dispatch', () => {
     readyStore();
     const res = await POST(postReq(body, joinerToken));
     expect(res.status).toBe(403);
-    expect((hoisted as unknown as Record<string, { mock: { calls: unknown[][] } }>)[fnName].mock.calls.length).toBe(0);
+    expect(must((hoisted as unknown as Record<string, { mock: { calls: unknown[][] } }>)[fnName], fnName).mock.calls.length).toBe(0);
   });
 
   it('owner may still run a cluster:manage action (kill)', async () => {

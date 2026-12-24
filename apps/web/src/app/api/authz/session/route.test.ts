@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { must } from '@/test-utils';
 
 const hoisted = vi.hoisted(() => ({
   load: { status: 'disabled' } as import('@vow/orchestrator').AuthzStoreLoad,
@@ -124,9 +125,9 @@ describe('/api/authz/session', () => {
     const rawId = /vow_session=([^;]+)/.exec(setCookie)?.[1];
     expect(rawId).toBeTruthy();
     expect(hoisted.saved).toHaveLength(1);
-    const stored = hoisted.saved[0];
+    const stored = must(hoisted.saved[0], 'saved store');
     expect(stored.sessions).toHaveLength(1);
-    expect(stored.sessions?.[0].principalId).toBe('p_alice');
+    expect(must(stored.sessions?.[0], 'stored session').principalId).toBe('p_alice');
     expect(JSON.stringify(stored)).not.toContain(rawId);
     expect(hoisted.events).toContain('session_created');
     const body = await res.json();
@@ -139,10 +140,10 @@ describe('/api/authz/session', () => {
     expect(first.status).toBe(200);
     const rawId1 = /vow_session=([^;]+)/.exec(first.headers.get('set-cookie') ?? '')?.[1];
     expect(rawId1).toBeTruthy();
-    expect(findSession(hoisted.saved[0], rawId1 as string)).not.toBeNull();
+    expect(findSession(must(hoisted.saved[0], 'saved store'), rawId1 as string)).not.toBeNull();
 
     // Present the live session cookie (no token body): re-exchange.
-    hoisted.load = { status: 'ready', store: hoisted.saved[0] };
+    hoisted.load = { status: 'ready', store: must(hoisted.saved[0], 'saved store') };
     hoisted.saved = [];
     hoisted.events = [];
     const second = await POST(
@@ -157,9 +158,9 @@ describe('/api/authz/session', () => {
     expect(rawId2).toBeTruthy();
     expect(rawId2).not.toBe(rawId1);
     expect(hoisted.saved).toHaveLength(1);
-    const stored = hoisted.saved[0];
+    const stored = must(hoisted.saved[0], 'saved store');
     expect(stored.sessions).toHaveLength(1);
-    expect(stored.sessions?.[0].principalId).toBe('p_alice');
+    expect(must(stored.sessions?.[0], 'stored session').principalId).toBe('p_alice');
     // The old session id is dead: it no longer resolves, the new one does.
     expect(findSession(stored, rawId1 as string)).toBeNull();
     expect(findSession(stored, rawId2 as string)).not.toBeNull();
@@ -290,7 +291,7 @@ describe('/api/authz/session', () => {
       hoisted.load = { status: 'ready', store: { version: 1, principals: [alice, bob, olga] } };
       const created = await POST(post(aliceToken));
       const rawId = /vow_session=([^;]+)/.exec(created.headers.get('set-cookie') ?? '')?.[1];
-      hoisted.load = { status: 'ready', store: hoisted.saved[0] };
+      hoisted.load = { status: 'ready', store: must(hoisted.saved[0], 'saved store') };
       const res = await GET(getReq({ cookie: `vow_session=${rawId}` }));
       expect(res.status).toBe(200);
       const body = await res.json();
@@ -327,9 +328,9 @@ describe('/api/authz/session', () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true, revoked: 1 });
       expect(hoisted.saved).toHaveLength(1);
-      const remaining = hoisted.saved[0].sessions ?? [];
+      const remaining = must(hoisted.saved[0], 'saved store').sessions ?? [];
       expect(remaining).toHaveLength(1);
-      expect(remaining[0].principalId).toBe('p_alice');
+      expect(must(remaining[0], 'remaining session').principalId).toBe('p_alice');
       expect(hoisted.events).toContain('session_revoked');
     });
 
@@ -347,7 +348,7 @@ describe('/api/authz/session', () => {
       );
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true, revoked: 1 });
-      expect(hoisted.saved[0].sessions?.map((s) => s.principalId)).toEqual(['p_bob']);
+      expect(must(hoisted.saved[0], 'saved store').sessions?.map((s) => s.principalId)).toEqual(['p_bob']);
     });
 
     it('returns 404 for an unknown principalId', async () => {
@@ -366,7 +367,7 @@ describe('/api/authz/session', () => {
       );
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true, revoked: 1 });
-      expect(hoisted.saved[0].sessions?.map((s) => s.principalId)).toEqual(['p_alice']);
+      expect(must(hoisted.saved[0], 'saved store').sessions?.map((s) => s.principalId)).toEqual(['p_alice']);
       expect(hoisted.events).toContain('session_revoked');
     });
 
@@ -399,7 +400,7 @@ describe('/api/authz/session', () => {
     const created = await POST(post(aliceToken));
     const rawId = /vow_session=([^;]+)/.exec(created.headers.get('set-cookie') ?? '')?.[1];
     expect(rawId).toBeTruthy();
-    hoisted.load = { status: 'ready', store: hoisted.saved[0] };
+    hoisted.load = { status: 'ready', store: must(hoisted.saved[0], 'saved store') };
     hoisted.saved = [];
     const res = await DELETE(
       new Request('http://localhost:3000/api/authz/session', {
@@ -409,7 +410,7 @@ describe('/api/authz/session', () => {
     );
     expect(res.status).toBe(200);
     expect(hoisted.saved).toHaveLength(1);
-    expect(hoisted.saved[0].sessions ?? []).toHaveLength(0);
+    expect(must(hoisted.saved[0], 'saved store').sessions ?? []).toHaveLength(0);
     expect(res.headers.get('set-cookie') ?? '').toContain('Max-Age=0');
     expect(hoisted.events).toContain('session_revoked');
   });
