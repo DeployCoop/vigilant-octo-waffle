@@ -20,9 +20,9 @@ function isSafeMarkdownHref(url: string): boolean {
   ) {
     return true;
   }
-  const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed);
-  if (!scheme) return true;
-  return ['http', 'https', 'mailto'].includes(scheme[1].toLowerCase());
+  const schemeName = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed)?.[1];
+  if (!schemeName) return true;
+  return ['http', 'https', 'mailto'].includes(schemeName.toLowerCase());
 }
 
 interface MarkdownRendererProps {
@@ -51,16 +51,19 @@ export function MarkdownRenderer({ content, onExecuteCommand, onReviewManifest }
 
     while (i < lines.length) {
       const line = lines[i];
+      if (line === undefined) break;
 
       // Fenced Code Block
       if (line.trim().startsWith('```')) {
         const langMatch = line.trim().match(/^```([a-zA-Z0-9_-]*)/);
-        const language = langMatch ? langMatch[1] : '';
+        const language = langMatch?.[1] ?? '';
         const codeLines: string[] = [];
         i++;
 
-        while (i < lines.length && !lines[i].trim().startsWith('```')) {
-          codeLines.push(lines[i]);
+        while (i < lines.length) {
+          const codeLine = lines[i];
+          if (codeLine === undefined || codeLine.trim().startsWith('```')) break;
+          codeLines.push(codeLine);
           i++;
         }
         i++; // skip closing ```
@@ -70,7 +73,7 @@ export function MarkdownRenderer({ content, onExecuteCommand, onReviewManifest }
 
         // Determine if this is a runnable CLI command
         const trimmedCode = fullCode.trim();
-        const firstLine = trimmedCode.split('\n')[0].replace(/^[$#]\s*/, '').trim();
+        const firstLine = (trimmedCode.split('\n')[0] ?? '').replace(/^[$#]\s*/, '').trim();
         const isRunnable =
           (language === 'bash' || language === 'sh' || language === '') &&
           (firstLine.startsWith('kubectl ') ||
@@ -144,10 +147,13 @@ export function MarkdownRenderer({ content, onExecuteCommand, onReviewManifest }
       }
 
       // Markdown Table
-      if (line.includes('|') && lines[i + 1] && lines[i + 1].includes('|') && lines[i + 1].includes('-')) {
+      const nextLine = lines[i + 1];
+      if (line.includes('|') && nextLine?.includes('|') && nextLine.includes('-')) {
         const tableLines: string[] = [];
-        while (i < lines.length && lines[i].includes('|')) {
-          tableLines.push(lines[i]);
+        while (i < lines.length) {
+          const tableLine = lines[i];
+          if (tableLine === undefined || !tableLine.includes('|')) break;
+          tableLines.push(tableLine);
           i++;
         }
 
@@ -157,7 +163,7 @@ export function MarkdownRenderer({ content, onExecuteCommand, onReviewManifest }
             .slice(1, -1)
             .map((c) => c.trim());
 
-        const headers = parseCells(tableLines[0]);
+        const headers = parseCells(tableLines[0] ?? '');
         const rows = tableLines.slice(2).map(parseCells);
 
         elements.push(
@@ -244,11 +250,10 @@ export function MarkdownRenderer({ content, onExecuteCommand, onReviewManifest }
       // Unordered lists
       if (line.trim().startsWith('- ') || line.trim().startsWith('* ')) {
         const listItems: string[] = [];
-        while (
-          i < lines.length &&
-          (lines[i].trim().startsWith('- ') || lines[i].trim().startsWith('* '))
-        ) {
-          listItems.push(lines[i].trim().replace(/^[-*]\s+/, ''));
+        while (i < lines.length) {
+          const itemLine = lines[i]?.trim();
+          if (itemLine === undefined || !(itemLine.startsWith('- ') || itemLine.startsWith('* '))) break;
+          listItems.push(itemLine.replace(/^[-*]\s+/, ''));
           i++;
         }
         elements.push(
@@ -266,8 +271,10 @@ export function MarkdownRenderer({ content, onExecuteCommand, onReviewManifest }
       // Ordered lists
       if (/^\d+\.\s/.test(line.trim())) {
         const listItems: string[] = [];
-        while (i < lines.length && /^\d+\.\s/.test(lines[i].trim())) {
-          listItems.push(lines[i].trim().replace(/^\d+\.\s+/, ''));
+        while (i < lines.length) {
+          const itemLine = lines[i]?.trim();
+          if (itemLine === undefined || !/^\d+\.\s/.test(itemLine)) break;
+          listItems.push(itemLine.replace(/^\d+\.\s+/, ''));
           i++;
         }
         elements.push(
@@ -346,21 +353,23 @@ function renderInlineText(text: string): React.ReactNode[] {
 
     // Links: [label](url)
     const linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-    if (linkMatch) {
-      if (!isSafeMarkdownHref(linkMatch[2])) {
+    const linkLabel = linkMatch?.[1];
+    const linkUrl = linkMatch?.[2];
+    if (linkLabel !== undefined && linkUrl !== undefined) {
+      if (!isSafeMarkdownHref(linkUrl)) {
         // javascript:/data:/etc. from model or user markdown must never
         // become a clickable script URL — render the label as plain text.
-        return <React.Fragment key={index}>{linkMatch[1]}</React.Fragment>;
+        return <React.Fragment key={index}>{linkLabel}</React.Fragment>;
       }
       return (
         <a
           key={index}
-          href={linkMatch[2]}
+          href={linkUrl}
           className="text-sky-400 hover:text-sky-300 underline underline-offset-2 transition-colors"
-          target={linkMatch[2].startsWith('http') ? '_blank' : undefined}
-          rel={linkMatch[2].startsWith('http') ? 'noopener noreferrer' : undefined}
+          target={linkUrl.startsWith('http') ? '_blank' : undefined}
+          rel={linkUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
         >
-          {linkMatch[1]}
+          {linkLabel}
         </a>
       );
     }
