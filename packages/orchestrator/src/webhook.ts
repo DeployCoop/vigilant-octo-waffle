@@ -57,7 +57,7 @@ function configuredDomain(
 ): { domain: string | null; invalid: boolean } {
   const raw = env['VOW_DOMAIN']?.trim() || env['THIS_DOMAIN']?.trim();
   if (!raw) return { domain: null, invalid: false };
-  const bare = raw.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0];
+  const bare = (raw.replace(/^https?:\/\//i, '').split('/')[0] ?? '').split(':')[0] ?? '';
   const normalized = normalizeDomain(bare);
   // A configured-but-malformed domain must fail closed, not silently
   // fall back to accepting any caller-chosen domain.

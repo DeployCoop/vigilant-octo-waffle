@@ -535,16 +535,18 @@ spec:
     // Parse dd output: e.g. "104857600 bytes (105 MB, 100 MiB) copied, 0.428781 s, 245 MB/s"
     let speed = 0;
     const speedMatch = logs.match(/(\d+(?:\.\d+)?)\s+([MGK]B\/s)/i);
-    if (speedMatch) {
-      speed = parseFloat(speedMatch[1]);
-      if (speedMatch[2].toUpperCase().startsWith('G')) speed *= 1024;
-      else if (speedMatch[2].toUpperCase().startsWith('K')) speed /= 1024;
+    const speedValue = speedMatch?.[1];
+    const speedUnit = speedMatch?.[2];
+    if (speedValue !== undefined && speedUnit !== undefined) {
+      speed = parseFloat(speedValue);
+      if (speedUnit.toUpperCase().startsWith('G')) speed *= 1024;
+      else if (speedUnit.toUpperCase().startsWith('K')) speed /= 1024;
     }
 
     let durationSec = 1;
-    const durMatch = logs.match(/duration_ms=(\d+)/);
-    if (durMatch) {
-      durationSec = Math.max(0.1, parseInt(durMatch[1], 10) / 1000);
+    const durValue = logs.match(/duration_ms=(\d+)/)?.[1];
+    if (durValue !== undefined) {
+      durationSec = Math.max(0.1, parseInt(durValue, 10) / 1000);
     }
 
     await cleanup();

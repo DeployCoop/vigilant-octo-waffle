@@ -865,15 +865,16 @@ export function verifyPasswordHash(password: string, stored: string): boolean {
   let params: ScryptParams = { ...SCRYPT_PARAMS };
   let saltHex: string;
   let hashHex: string;
-  if (parts.length === 3) {
-    const parsed = parseScryptParams(parts[0]);
+  const [first, second, third] = parts;
+  if (parts.length === 3 && first !== undefined && second !== undefined && third !== undefined) {
+    const parsed = parseScryptParams(first);
     if (!parsed) return false;
     params = parsed;
-    saltHex = parts[1];
-    hashHex = parts[2];
-  } else if (parts.length === 2) {
-    saltHex = parts[0];
-    hashHex = parts[1];
+    saltHex = second;
+    hashHex = third;
+  } else if (parts.length === 2 && first !== undefined && second !== undefined) {
+    saltHex = first;
+    hashHex = second;
   } else {
     return false;
   }

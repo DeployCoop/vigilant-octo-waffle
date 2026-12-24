@@ -532,6 +532,7 @@ export async function listHistoricalPostmortems(
       (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
     );
     const first = sorted[0];
+    if (!first) continue;
     const podName = first.podName;
     const namespace = first.namespace;
     const reason = first.reason;
@@ -664,13 +665,14 @@ export async function generatePostmortem(
 
   // Detection is the earliest observed event; with logs only there is
   // no detection time (log lines are not a detection).
-  const detectedAt = timeline.length > 0 ? timeline[0].timestamp : null;
-  const primaryPod =
-    timeline.length > 0
-      ? { name: timeline[0].workload, namespace: timeline[0].namespace }
-      : matchedPods[0]
-        ? { name: matchedPods[0].name, namespace: matchedPods[0].namespace }
-        : null;
+  const firstEvent = timeline[0];
+  const detectedAt = firstEvent ? firstEvent.timestamp : null;
+  const firstMatchedPod = matchedPods[0];
+  const primaryPod = firstEvent
+    ? { name: firstEvent.workload, namespace: firstEvent.namespace }
+    : firstMatchedPod
+      ? { name: firstMatchedPod.name, namespace: firstMatchedPod.namespace }
+      : null;
   const analysis = primaryPod
     ? runHeuristic(deps, primaryPod.name, primaryPod.namespace, logs, sortedEvents)
     : null;

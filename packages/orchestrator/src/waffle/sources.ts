@@ -490,6 +490,7 @@ export class WaffleSourceManager {
     }
 
     const source = sources[sourceIndex];
+    if (!source) throw new Error(`Waffle source with ID "${id}" not found`);
     // Re-validate a stored source before re-cloning: a source registered
     // before the URL allowlist existed (or edited by hand in
     // .vow_waffles.json) must not reach git unchecked. This throws

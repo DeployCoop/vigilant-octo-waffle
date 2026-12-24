@@ -180,7 +180,7 @@ export function checkConfig(projectRoot: string): ConfigDoctorReport {
         });
       }
       if (val.includes('#') && (val.includes('Ingress controller') || val.includes('volume group') || val.includes('default:'))) {
-        const cleaned = val.split('#')[0].replace(/\\+"/g, '').replace(/"+/g, '').trim();
+        const cleaned = (val.split('#')[0] ?? '').replace(/\\+"/g, '').replace(/"+/g, '').trim();
         issues.push({
           key,
           severity: 'error',
@@ -344,7 +344,7 @@ export function cascadeConfigUpdates(
     if (typeof v === 'string') {
       let cleanVal = v.replace(/\\+"/g, '').replace(/"+/g, '');
       if (cleanVal.includes('#')) {
-        cleanVal = cleanVal.split('#')[0];
+        cleanVal = cleanVal.split('#')[0] ?? '';
       }
       merged[k] = cleanVal.trim();
     }

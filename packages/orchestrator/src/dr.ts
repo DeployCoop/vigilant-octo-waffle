@@ -817,7 +817,7 @@ export async function getDRScorecard(deps: DrDeps = {}): Promise<DRScorecard> {
   return {
     readinessScore,
     grade,
-    lastDrillAt: recent[0].executedAt,
+    lastDrillAt: recent[0]?.executedAt ?? '',
     averageRtoSeconds: round1(
       recent.reduce((sum, d) => sum + d.rtoSeconds, 0) / recent.length
     ),

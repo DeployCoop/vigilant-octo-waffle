@@ -482,6 +482,7 @@ function pickPreviewService(
     withPorts.find((svc) => nameOf(svc) === appName) ??
     withPorts.find((svc) => nameOf(svc).includes(appName)) ??
     withPorts[0];
+  if (!preferred) return null;
   const ports = nested(preferred, 'spec', 'ports') as Array<Record<string, unknown>>;
   const portRaw = ports[0]?.port;
   const port = typeof portRaw === 'number' ? portRaw : 0;

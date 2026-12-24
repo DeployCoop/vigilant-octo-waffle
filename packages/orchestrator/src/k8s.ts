@@ -46,7 +46,9 @@ function parseMemoryGiB(value: string | undefined): number {
   if (!value) return 0;
   const match = /^([0-9.]+)(Ki|Mi|Gi|Ti|Pi|Ei|K|M|G|T|P|E)?$/.exec(value.trim());
   if (!match) return 0;
-  const n = parseFloat(match[1]);
+  const numeric = match[1];
+  if (numeric === undefined) return 0;
+  const n = parseFloat(numeric);
   if (!Number.isFinite(n)) return 0;
   const bytesPerUnit: Record<string, number> = {
     Ki: 1024,
@@ -457,14 +459,14 @@ export class K8sClient {
         if (name.startsWith('k3d-')) {
           detectedPlatform = 'k3d';
           const match = name.match(/^k3d-(.*?)-(server|agent)/);
-          if (match && !detectedClusterName) {
+          if (match?.[1] !== undefined && !detectedClusterName) {
             detectedClusterName = match[1];
           }
         } else if (name.startsWith('kind-') || osImage.includes('kindest')) {
           if (detectedPlatform === 'unknown') detectedPlatform = 'kind';
           if (!detectedClusterName && name.startsWith('kind-')) {
             const match = name.match(/^kind-(.*?)-(control-plane|worker)/);
-            if (match) detectedClusterName = match[1];
+            if (match?.[1] !== undefined) detectedClusterName = match[1];
           }
         } else if (osImage.toLowerCase().includes('k3s') || kubeletVersion.includes('+k3s')) {
           if (detectedPlatform === 'unknown') detectedPlatform = 'k3s';

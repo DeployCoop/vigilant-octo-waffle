@@ -189,7 +189,7 @@ export function detectManifestPatch(markdown: string): DetectedManifest[] {
   let match: RegExpExecArray | null;
 
   while ((match = codeBlockRegex.exec(markdown)) !== null) {
-    const rawBlock = match[1].trim();
+    const rawBlock = (match[1] ?? '').trim();
     if (!rawBlock) continue;
 
     // A block might contain multiple YAML docs separated by ---

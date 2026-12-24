@@ -294,17 +294,17 @@ export async function fetchPrometheusSloTelemetry(
   // the local target is the budget rate (identical when the specs
   // match SLO_TARGETS, as they should).
   const budgetRate =
-    deployedBudgetRate !== null && deployedBudgetRate > 0
+    deployedBudgetRate !== null && deployedBudgetRate !== undefined && deployedBudgetRate > 0
       ? deployedBudgetRate
       : localBudgetRate;
-  const toBurn = (rate: number | null): number | null =>
-    rate === null || budgetRate <= 0 ? null : round(rate / budgetRate, 2);
+  const toBurn = (rate: number | null | undefined): number | null =>
+    rate === null || rate === undefined || budgetRate <= 0 ? null : round(rate / budgetRate, 2);
   return {
     burnRate1h: toBurn(rate1h),
     burnRate6h: toBurn(rate6h),
     burnRate24h: toBurn(rate1d),
-    errorBudgetRate: deployedBudgetRate,
-    errorBudgetRemaining: remaining,
+    errorBudgetRate: deployedBudgetRate ?? null,
+    errorBudgetRemaining: remaining ?? null,
     latencyP99Ms:
       p99Seconds === null || p99Seconds === undefined
         ? null
