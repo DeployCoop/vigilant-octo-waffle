@@ -1,6 +1,13 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { parseDefaultEnv, parseEnvFile, saveEnvFile, VowConfig, loadProjectConfig } from './config.js';
+import {
+  parseDefaultEnv,
+  parseEnvFile,
+  saveEnvFile,
+  VowConfig,
+  loadProjectConfig,
+  readRegularFile,
+} from './config.js';
 
 export type IssueSeverity = 'error' | 'warning' | 'info';
 
@@ -146,10 +153,10 @@ export function checkConfig(projectRoot: string): ConfigDoctorReport {
   const userEnvPath = path.join(projectRoot, '.env');
   const issues: ConfigIssue[] = [];
 
-  const defaultContent = fs.existsSync(defaultEnvPath) ? fs.readFileSync(defaultEnvPath, 'utf-8') : '';
+  const defaultContent = readRegularFile(defaultEnvPath) ?? '';
   const defaultEnv = parseDefaultEnv(defaultContent);
 
-  const userContent = fs.existsSync(userEnvPath) ? fs.readFileSync(userEnvPath, 'utf-8') : '';
+  const userContent = readRegularFile(userEnvPath) ?? '';
   const userEnv = parseEnvFile(userContent);
 
   const config = loadProjectConfig(projectRoot);
@@ -359,7 +366,7 @@ export function reconcileConfig(
   }
 
   const userEnvPath = path.join(projectRoot, '.env');
-  const userContent = fs.existsSync(userEnvPath) ? fs.readFileSync(userEnvPath, 'utf-8') : '';
+  const userContent = readRegularFile(userEnvPath) ?? '';
   let envMap = parseEnvFile(userContent);
 
   // Batch D10: back up .env before rewriting it, so a bad --fix can be

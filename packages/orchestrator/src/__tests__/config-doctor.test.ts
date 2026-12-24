@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
+import { loadProjectEnvFiles } from '../waffle/secrets.js';
 import {
   checkConfig,
   reconcileConfig,
@@ -138,5 +140,26 @@ describe('Config Doctor & Variable Cascading Engine (Phase 1)', () => {
 
     // Clean up mock directory
     fs.rmSync(mockDir, { recursive: true, force: true });
+  });
+});
+
+describe('EISDIR shape: .env as a directory (compose-mount artifact)', () => {
+  it('checkConfig / reconcileConfig / loadProjectEnvFiles treat it as no user file', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-eisdir-'));
+    try {
+      fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'src', 'default.env'), 'THIS_NAME=example\n');
+      // The artifact: directories where .env files belong.
+      fs.mkdirSync(path.join(root, '.env'));
+      fs.mkdirSync(path.join(root, '.env.production'));
+      const report = checkConfig(root);
+      assert.ok(report);
+      assert.ok(Array.isArray(report.issues));
+      const reconciled = reconcileConfig(root, { applyFixes: false });
+      assert.ok(reconciled);
+      assert.deepEqual(loadProjectEnvFiles(root), {});
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
