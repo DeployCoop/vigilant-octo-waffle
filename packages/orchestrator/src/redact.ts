@@ -12,8 +12,13 @@
 export const REDACTED = '[redacted]';
 
 /** Key names whose values are credentials wherever they appear. */
+// Deliberately NOT matched: `certificate` / CA data (public material;
+// the paired private key stays covered) and kubeconfig *paths*
+// (kubeconfigPath, KUBECONFIG_PATH — a location, not content; bare
+// `kubeconfig` inline content still masks). `auth` excludes
+// author/authority (certificate-authority-data is public CA data).
 const SECRET_KEY_PATTERN =
-  /(password|passwd|secret|token|api[-_]?key|private[-_]?key|access[-_]?key|client[-_]?secret|client[-_]?key|tls[-_]?key|credential|encryption[-_]?key|kubeconfig|certificate|auth)/i;
+  /(password|passwd|secret|token|api[-_]?key|private[-_]?key|access[-_]?key|client[-_]?secret|client[-_]?key|tls[-_]?key|credential|encryption[-_]?key|kubeconfig(?!path|[-_]path|[-_]file)|auth(?!(?:or|ority)(?![a-z])))/i;
 
 export function isSecretKey(key: string): boolean {
   return SECRET_KEY_PATTERN.test(key) || /^key$/i.test(key);

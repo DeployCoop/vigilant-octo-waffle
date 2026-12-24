@@ -11,6 +11,7 @@ import {
   listPreviewEnvironments,
   runPreviewReaperCycle,
   stopPreviewReaper,
+  resetPreviewStoreCache,
   verifyPreviewReady,
   PreviewConflictError,
   PreviewAppNotFoundError,
@@ -440,5 +441,29 @@ describe('previews (wired to the real cluster)', () => {
     assert.ok(updated);
     assert.equal(updated.status, 'provisioning');
     assert.equal(updated.provisioningStage, 'verifying');
+  });
+});
+
+describe('preview store persistence (restart recovery)', () => {
+  it('records survive a simulated restart and expired ones reconcile via the reaper', async () => {
+    const h = makeDeps({ deploymentsReady: true });
+    const preview = await createReady(h, 777);
+    const storeFile = path.join(PROJECT_ROOT, '.vow-cache', 'previews.json');
+    assert.ok(fs.existsSync(storeFile), 'store file written');
+    const onDisk = JSON.parse(fs.readFileSync(storeFile, 'utf-8')) as Array<{ id: string }>;
+    assert.ok(onDisk.some((p) => p.id === preview.id));
+
+    // Simulate restart: drop memory, reload from disk.
+    resetPreviewStoreCache();
+    const afterRestart = await listPreviewEnvironments(h.deps);
+    assert.ok(afterRestart.find((p) => p.id === preview.id), 'record reloaded after restart');
+
+    // Expire it, restart again, reaper destroys namespace + record.
+    await expirePreview(preview.id, h);
+    resetPreviewStoreCache();
+    await runPreviewReaperCycle(h.deps);
+    const remaining = await listPreviewEnvironments(h.deps);
+    assert.equal(remaining.find((p) => p.id === preview.id), undefined);
+    assert.equal(h.kubectl.namespaces.has(preview.namespace), false);
   });
 });

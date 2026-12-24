@@ -423,7 +423,7 @@ export class WaffleRunner extends EventEmitter {
             const helmResult = await processManager.runCommandAndWait(
               'helm',
               ['upgrade', '--install', 'openebs', localOpenEBSChart, '--namespace', 'openebs', '--create-namespace', '--wait=legacy', '--timeout', '5m'],
-              { cwd: baseDir }
+              { cwd: baseDir, cwdRoot: baseDir }
             );
             assertCommandSuccess(helmResult, 'helm upgrade --install openebs');
             this.logToRun('[PREFLIGHT] Successfully deployed OpenEBS Dynamic LocalPV provisioner.');
@@ -445,7 +445,7 @@ export class WaffleRunner extends EventEmitter {
             const storageResult = await processManager.runCommandAndWait(
               'bash',
               [storageScript, 'install', '--engine', 'openebs'],
-              { cwd: this.projectRoot }
+              { cwd: this.projectRoot, cwdRoot: this.projectRoot }
             );
             assertCommandSuccess(storageResult, 'bash src/k3s_storage.sh install --engine openebs');
             this.logToRun('[PREFLIGHT] OpenEBS provisioned via cluster storage script.');
@@ -656,7 +656,7 @@ export class WaffleRunner extends EventEmitter {
         // execFileAsync used to — the catch below matches on that text
         // for the OpenEBS immutable-field fallback.
         const helmResult = await processManager.runCommandAndWait('helm', helmArgs, {
-          cwd: baseDir,
+          cwd: baseDir, cwdRoot: baseDir,
           env: getWaffleExecutionEnv(),
         });
         assertCommandSuccess(helmResult, 'helm upgrade --install');

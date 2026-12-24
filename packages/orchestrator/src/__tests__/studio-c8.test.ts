@@ -139,6 +139,9 @@ describe('simulatePacketDropInspection (C8)', () => {
     });
     assert.equal(result.canConnect, true);
     assert.match(result.reason, /default-allow/);
+    // No packet is sent by policy evaluation: latency is null, never
+    // the old hardcoded 1.1ms.
+    assert.equal(result.latencyMs, null);
   });
 
   it('allows a postgres-named target when no policy covers it — the old substring heuristic is gone', async () => {

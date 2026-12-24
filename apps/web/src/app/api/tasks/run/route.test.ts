@@ -156,7 +156,7 @@ describe('POST /api/tasks/run — dispatch contract', () => {
     expect(hoisted.runCommand).toHaveBeenCalledWith(
       'kubectl',
       ['get', 'pods', '-A'],
-      { cwd: hoisted.root, env: { THIS_FOO: 'bar' }, principalId: null, policy: 'generic' }
+      { cwd: hoisted.root, cwdRoot: hoisted.root, env: { THIS_FOO: 'bar' }, principalId: null, policy: 'generic' }
     );
   });
 

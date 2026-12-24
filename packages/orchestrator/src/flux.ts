@@ -283,7 +283,7 @@ export class FluxManager {
       'kubectl',
       ['apply', '--server-side', '--force-conflicts', '-f', tmpFile],
       {
-        cwd: this.projectRoot,
+        cwd: this.projectRoot, cwdRoot: this.projectRoot,
         env: config.raw,
       }
     );
@@ -304,7 +304,7 @@ export class FluxManager {
       'kubectl',
       ['annotate', '--overwrite', 'helmrelease', assertK8sObjectName(appName, 'application name'), '-n', targetNs, `reconcile.fluxcd.io/requestedAt=${now}`],
       {
-        cwd: this.projectRoot,
+        cwd: this.projectRoot, cwdRoot: this.projectRoot,
         env: config.raw,
       }
     );
@@ -317,7 +317,7 @@ export class FluxManager {
     const config = loadProjectConfig(this.projectRoot);
     const fluxScript = path.join(this.projectRoot, 'src', 'flux.sh');
     return processManager.runCommand('bash', [fluxScript], {
-      cwd: this.projectRoot,
+      cwd: this.projectRoot, cwdRoot: this.projectRoot,
       env: config.raw,
     });
   }

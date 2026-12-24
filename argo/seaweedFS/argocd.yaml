@@ -15,6 +15,8 @@
 # _compat.tpl shim (old key wins); some keys are dead (filer.ingress
 # never renders — only the master ingress does). Do not assume a key
 # here does something without a render diff.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata:
   name: seaweedFS-${THIS_NAMESPACE}
   namespace: argocd
@@ -29,6 +31,7 @@ spec:
       selfHeal: true
     syncOptions:
     - ServerSideApply=false
+    - CreateNamespace=true
   source:
     repoURL: https://seaweedfs.github.io/seaweedfs/helm
     chart: seaweedfs

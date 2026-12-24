@@ -632,6 +632,24 @@ export interface CommandValidationResult {
   reason?: string;
   normalizedCommand?: string;
   normalizedArgs?: string[];
+  /**
+   * The working directory spawn must use: the realpath of the
+   * requested cwd, verified to be an existing directory. Spawn sites
+   * use exactly this — never the caller's raw cwd string (CodeQL
+   * js/path-injection #321 tracked options.cwd into the spawn).
+   */
+  normalizedCwd?: string;
+}
+
+/**
+ * Resolve a requested cwd to an absolute path. Existence/directory
+ * verification happens at the spawn site (executor confinement
+ * guard), not here — a filesystem sink in the validator is itself
+ * a path-injection surface (CodeQL #327).
+ */
+function normalizeCwd(cwd: string): string | null {
+  if (!cwd || typeof cwd !== 'string') return null;
+  return path.resolve(cwd);
 }
 
 /**
@@ -650,19 +668,23 @@ export function validateCommand(
     return { allowed: false, reason: 'Command must be a non-empty string' };
   }
   const trimmedCmd = rawCommand.trim();
+  const normalizedCwd = normalizeCwd(cwd);
+  if (normalizedCwd === null) {
+    return { allowed: false, reason: `Working directory must be a non-empty string: ${cwd}` };
+  }
 
   // Pipe-consumer exemptions name whole command shapes.
   if (policy === 'internal' && exemption === 'pipe-sudo-k3s-ctr' && trimmedCmd === 'sudo') {
     const rejection = validateBinaryArgs('sudo', rawArgs, policy, exemption);
     return rejection
       ? { allowed: false, reason: rejection }
-      : { allowed: true, normalizedCommand: 'sudo', normalizedArgs: rawArgs };
+      : { allowed: true, normalizedCommand: 'sudo', normalizedArgs: rawArgs, normalizedCwd };
   }
   if (policy === 'internal' && exemption === 'pipe-ssh-k3s-ctr' && trimmedCmd === 'ssh') {
     const rejection = sshRejection('ssh', rawArgs, policy);
     return rejection
       ? { allowed: false, reason: rejection }
-      : { allowed: true, normalizedCommand: 'ssh', normalizedArgs: rawArgs };
+      : { allowed: true, normalizedCommand: 'ssh', normalizedArgs: rawArgs, normalizedCwd };
   }
 
   if (trimmedCmd === './up' || trimmedCmd === 'up') {
@@ -690,7 +712,7 @@ export function validateCommand(
     if (realUp !== path.join(realCwd, 'up')) {
       return { allowed: false, reason: 'Script "./up" resolves outside the repository root (symlink escape)' };
     }
-    return { allowed: true, normalizedCommand: 'bash', normalizedArgs: ['up', ...rawArgs] };
+    return { allowed: true, normalizedCommand: 'bash', normalizedArgs: ['up', ...rawArgs], normalizedCwd };
   }
 
   if (trimmedCmd === 'bash' || trimmedCmd === '/bin/bash' || trimmedCmd === '/usr/bin/bash') {
@@ -756,6 +778,7 @@ export function validateCommand(
       allowed: true,
       normalizedCommand: 'bash',
       normalizedArgs: [rel, ...rawArgs.slice(1)],
+      normalizedCwd,
     };
   }
 
@@ -775,7 +798,7 @@ export function validateCommand(
   if (argRejection) {
     return { allowed: false, reason: argRejection };
   }
-  return { allowed: true, normalizedCommand: baseBinary, normalizedArgs: rawArgs };
+  return { allowed: true, normalizedCommand: baseBinary, normalizedArgs: rawArgs, normalizedCwd };
 }
 
 /**

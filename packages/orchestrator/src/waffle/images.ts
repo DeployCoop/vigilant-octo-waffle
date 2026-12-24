@@ -209,21 +209,21 @@ export async function buildSingleTarget(
         // stay static — the repo URL must not land in error text, where
         // it could carry embedded credentials into the logs.
         cloneArgs.push('--', repoUrl, cloneDir);
-        const clone = await processManager.runCommandAndWait('git', cloneArgs, { cwd: baseDir });
+        const clone = await processManager.runCommandAndWait('git', cloneArgs, { cwd: baseDir, cwdRoot: baseDir });
         assertCommandSuccess(clone, 'git clone');
 
         if (gitConfig.commit) {
           const checkout = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'checkout', gitConfig.commit],
-            { cwd: baseDir }
+            { cwd: baseDir, cwdRoot: baseDir }
           );
           assertCommandSuccess(checkout, 'git checkout');
         } else if (gitConfig.tag) {
           const checkout = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'checkout', `tags/${gitConfig.tag}`],
-            { cwd: baseDir }
+            { cwd: baseDir, cwdRoot: baseDir }
           );
           assertCommandSuccess(checkout, 'git checkout');
         }
@@ -233,34 +233,34 @@ export async function buildSingleTarget(
         const fetchTags = await processManager.runCommandAndWait(
           'git',
           ['-C', cloneDir, 'fetch', '--tags'],
-          { cwd: baseDir }
+          { cwd: baseDir, cwdRoot: baseDir }
         );
         assertCommandSuccess(fetchTags, 'git fetch --tags');
         if (gitConfig.branch) {
           const checkoutBranch = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'checkout', gitConfig.branch],
-            { cwd: baseDir }
+            { cwd: baseDir, cwdRoot: baseDir }
           );
           assertCommandSuccess(checkoutBranch, 'git checkout (branch)');
           const pull = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'pull', 'origin', gitConfig.branch],
-            { cwd: baseDir }
+            { cwd: baseDir, cwdRoot: baseDir }
           );
           assertCommandSuccess(pull, 'git pull');
         } else if (gitConfig.commit) {
           const checkoutCommit = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'checkout', gitConfig.commit],
-            { cwd: baseDir }
+            { cwd: baseDir, cwdRoot: baseDir }
           );
           assertCommandSuccess(checkoutCommit, 'git checkout (commit)');
         } else if (gitConfig.tag) {
           const checkoutTag = await processManager.runCommandAndWait(
             'git',
             ['-C', cloneDir, 'checkout', `tags/${gitConfig.tag}`],
-            { cwd: baseDir }
+            { cwd: baseDir, cwdRoot: baseDir }
           );
           assertCommandSuccess(checkoutTag, 'git checkout');
         }
@@ -295,7 +295,7 @@ export async function buildSingleTarget(
     // task log). Build output still streams live via onLog, as the raw
     // spawn's data handlers did before.
     const buildResult = await processManager.runCommandAndWait('docker', buildArgs, {
-      cwd: baseDir,
+      cwd: baseDir, cwdRoot: baseDir,
       onLog: (entry) => {
         if (entry.type !== 'stdout' && entry.type !== 'stderr') return;
         const lines = entry.message.split('\n').filter((l: string) => l.trim().length > 0);
@@ -312,7 +312,7 @@ export async function buildSingleTarget(
     // --tls-verify is a podman/buildah flag, not docker's (S1-L1):
     // the old first push always failed on it, then retried plain.
     const pushResult = await processManager.runCommandAndWait('docker', ['push', fullTag], {
-      cwd: baseDir,
+      cwd: baseDir, cwdRoot: baseDir,
     });
     if (pushResult.code !== 0) {
       log(
@@ -427,6 +427,7 @@ spec:
     // streams to the task log, so no manual draining is needed.
     const applyResult = await processManager.runCommandAndWait('kubectl', ['apply', '-f', '-'], {
       cwd,
+      cwdRoot: cwd,
       env,
       input: manifest,
     });
@@ -434,7 +435,7 @@ spec:
     const rolloutResult = await processManager.runCommandAndWait(
       'kubectl',
       ['rollout', 'status', 'deployment/registry', '-n', 'registry', '--timeout=120s'],
-      { cwd, env }
+      { cwd, cwdRoot: cwd, env }
     );
     assertCommandSuccess(rolloutResult, 'kubectl rollout status deployment/registry');
     for (let i = 0; i < 15; i++) {
@@ -464,7 +465,7 @@ export async function importImageToCluster(
   const names = [fullTag, shortName, `docker.io/${shortName}`];
   for (const n of names.slice(1)) {
     // Q8: docker runs through the task executor (validator + task log).
-    const tagResult = await processManager.runCommandAndWait('docker', ['tag', fullTag, n], { cwd });
+    const tagResult = await processManager.runCommandAndWait('docker', ['tag', fullTag, n], { cwd, cwdRoot: cwd });
     assertCommandSuccess(tagResult, 'docker tag');
   }
   const env = getWaffleExecutionEnv();
@@ -486,7 +487,7 @@ export async function importImageToCluster(
   const nodesResult = await processManager.runCommandAndWait(
     'kubectl',
     ['get', 'nodes', '-o', 'jsonpath={range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\\n"}{end}'],
-    { cwd, env }
+    { cwd, cwdRoot: cwd, env }
   );
   if (nodesResult.code === 0) {
     peers = nodesResult.stdout

@@ -48,6 +48,8 @@
 # their defaults (operator limits 500m/128Mi, requests 10m/64Mi are
 # the chart's own); there is nothing to override for a single-node
 # local cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata:
   name: spin-operator-${THIS_NAMESPACE}
   namespace: argocd
@@ -62,6 +64,7 @@ spec:
       selfHeal: true
     syncOptions:
     - ServerSideApply=false
+    - CreateNamespace=true
   source:
     repoURL: oci://ghcr.io/spinframework/charts/spin-operator
     chart: spin-operator

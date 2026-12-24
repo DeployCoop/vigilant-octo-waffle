@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { loadProjectConfig } from '../config.js';
 import { processManager, type TaskRun } from '../executor.js';
-import { assertK8sLabel, assertNotFlag } from '../exec-argv.js';
+import { assertK8sObjectName, assertNotFlag } from '../exec-argv.js';
 
 // ---------------------------------------------------------------------------
 // Shell quoting + identifier validation for the generated join artifacts.
@@ -94,7 +94,7 @@ function assertK8sTaint(taint: string): void {
 function buildJoinFlags(options: K3sJoinOptions): string {
   const flags: string[] = [];
   if (options.nodeName) {
-    flags.push('--node-name', shellQuote(assertK8sLabel(options.nodeName, 'node name')));
+    flags.push('--node-name', shellQuote(assertK8sObjectName(options.nodeName, 'node name')));
   }
   if (options.nodeIp) {
     flags.push('--node-ip', shellQuote(options.nodeIp));
@@ -470,7 +470,7 @@ export function provisionK3sNodeViaSsh(projectRoot: string, options: K3sSshProvi
   }
 
   return processManager.runCommand('bash', args, {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
     principalId: options.principalId ?? null,
   });
 }
@@ -566,7 +566,7 @@ export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchPro
   }
 
   return processManager.runCommand('bash', args, {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
     principalId: options.principalId ?? null,
     env: { ...process.env, ...(serverUrlEnv ? { SERVER_URL: serverUrlEnv } : {}) }
   });

@@ -152,7 +152,7 @@ describe('ProcessManager lifecycle', () => {
   it('spawn failure fails the task instead of throwing via an unlistened error event', async () => {
     const pm = new ProcessManager();
     const task = pm.runCommand('kubectl', ['get', 'nodes'], {
-      cwd: workDir,
+      cwd: workDir, cwdRoot: workDir,
       env: { PATH: '/nonexistent-vow-dir' },
     });
     // No 'error' listener is attached — before the fix, the child's
@@ -172,7 +172,7 @@ describe('ProcessManager lifecycle', () => {
     try {
       const pm = new ProcessManager();
       const task = pm.runCommand('k3s', ['--version'], {
-        cwd: workDir,
+        cwd: workDir, cwdRoot: workDir,
         env: { PATH: emptyDir },
       });
       await waitFor(() => task.status !== 'running', 5000, 'task to fail');
@@ -187,7 +187,7 @@ describe('ProcessManager lifecycle', () => {
 
   it('cancel is final: the later close event does not overwrite cancelled', async () => {
     const pm = new ProcessManager();
-    const task = pm.runCommand('kubectl', ['sleeper'], { cwd: workDir, env: env() });
+    const task = pm.runCommand('kubectl', ['sleeper'], { cwd: workDir, cwdRoot: workDir, env: env() });
     await waitFor(() => Boolean(task.childProcess), 2000, 'child to spawn');
     assert.equal(pm.cancelTask(task.id), true);
     assert.equal(task.status, 'cancelled');
@@ -202,7 +202,7 @@ describe('ProcessManager lifecycle', () => {
 
   it('cancel escalates to SIGKILL when the child ignores SIGTERM', async () => {
     const pm = new ProcessManager();
-    const task = pm.runCommand('kubectl', ['stubborn'], { cwd: workDir, env: env() });
+    const task = pm.runCommand('kubectl', ['stubborn'], { cwd: workDir, cwdRoot: workDir, env: env() });
     await waitFor(() => Boolean(task.childProcess), 2000, 'child to spawn');
     const pid = task.childProcess!.pid!;
     assert.equal(pm.cancelTask(task.id), true);
@@ -224,7 +224,7 @@ describe('ProcessManager lifecycle', () => {
   it('timeoutMs terminates a hung task and records it failed', async () => {
     const pm = new ProcessManager();
     const task = pm.runCommand('kubectl', ['sleeper'], {
-      cwd: workDir,
+      cwd: workDir, cwdRoot: workDir,
       env: env(),
       timeoutMs: 300,
     });
@@ -255,7 +255,7 @@ describe('token redaction and task principal (bug-hunt Batch A5)', () => {
       // output, not a recorded argv surface.)
       fs.writeFileSync(path.join(binDir, 'helm'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
       const task = pm.runCommand('helm', ['upgrade', '--install', 'rel', 'chart', '--set', 'password=SECRET-ABC-123'], {
-        cwd: workDir,
+        cwd: workDir, cwdRoot: workDir,
         env: { PATH: `${binDir}:${process.env.PATH ?? ''}` },
       });
       await waitFor(() => task.status !== 'running', 5000, 'helm task to finish');
@@ -286,7 +286,7 @@ describe('token redaction and task principal (bug-hunt Batch A5)', () => {
     const pm = new ProcessManager();
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-redact-eq-'));
     try {
-      const task = pm.runCommand('echo', ['--token=SECRET-DEF-456'], { cwd: workDir });
+      const task = pm.runCommand('echo', ['--token=SECRET-DEF-456'], { cwd: workDir, cwdRoot: workDir });
       await waitFor(() => task.status !== 'running', 5000, 'echo task to finish');
       const line = task.logs.find((l) => l.message.startsWith('Executing:'));
       assert.ok(line, 'expected an Executing log line');
@@ -301,7 +301,7 @@ describe('token redaction and task principal (bug-hunt Batch A5)', () => {
     const pm = new ProcessManager();
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-principal-'));
     try {
-      const task = pm.runCommand('echo', ['hi'], { cwd: workDir, principalId: 'p_view' });
+      const task = pm.runCommand('echo', ['hi'], { cwd: workDir, cwdRoot: workDir, principalId: 'p_view' });
       assert.equal(task.principalId, 'p_view');
       await waitFor(() => task.status !== 'running', 5000, 'echo task to finish');
       const store = new TaskStore(path.join(workDir, 'state.db'));
@@ -314,7 +314,7 @@ describe('token redaction and task principal (bug-hunt Batch A5)', () => {
         store.close();
       }
       // No principal given: a system task, visible to all tasks:read holders.
-      const system = pm.runCommand('echo', ['hi'], { cwd: workDir });
+      const system = pm.runCommand('echo', ['hi'], { cwd: workDir, cwdRoot: workDir });
       assert.equal(system.principalId, null);
     } finally {
       fs.rmSync(workDir, { recursive: true, force: true });
@@ -349,7 +349,7 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
   it('resolves with code, status and captured stdout/stderr/logs on success', async () => {
     const pm = new ProcessManager();
     const result = await pm.runCommandAndWait('kubectl', ['get', 'pods'], {
-      cwd: workDir,
+      cwd: workDir, cwdRoot: workDir,
       env: env(),
     });
     assert.equal(result.code, 0);
@@ -364,7 +364,7 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
   it('resolves (does not reject) on a non-zero exit, with stderr captured', async () => {
     const pm = new ProcessManager();
     const result = await pm.runCommandAndWait('kubectl', ['failer'], {
-      cwd: workDir,
+      cwd: workDir, cwdRoot: workDir,
       env: env(),
     });
     assert.equal(result.code, 1);
@@ -376,14 +376,14 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
 
   it('assertCommandSuccess is a no-op on exit 0', async () => {
     const pm = new ProcessManager();
-    const result = await pm.runCommandAndWait('echo', ['hi'], { cwd: workDir });
+    const result = await pm.runCommandAndWait('echo', ['hi'], { cwd: workDir, cwdRoot: workDir });
     assert.equal(result.code, 0);
     assert.doesNotThrow(() => assertCommandSuccess(result, 'echo hi'));
   });
 
   it('waitForTask resolves a TaskRun launched elsewhere (fleet sync path)', async () => {
     const pm = new ProcessManager();
-    const task = pm.runCommand('echo', ['waited'], { cwd: workDir });
+    const task = pm.runCommand('echo', ['waited'], { cwd: workDir, cwdRoot: workDir });
     const result = await pm.waitForTask(task);
     assert.equal(result.code, 0);
     assert.equal(result.status, 'completed');
@@ -395,7 +395,7 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
     const pm = new ProcessManager();
     const manifest = 'apiVersion: v1\nkind: ConfigMap\n';
     const result = await pm.runCommandAndWait('kubectl', ['apply', '-f', '-'], {
-      cwd: workDir,
+      cwd: workDir, cwdRoot: workDir,
       env: env(),
       input: manifest,
     });
@@ -407,7 +407,7 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
     const pm = new ProcessManager();
     const seen: string[] = [];
     const result = await pm.runCommandAndWait('echo', ['hello-onlog'], {
-      cwd: workDir,
+      cwd: workDir, cwdRoot: workDir,
       onLog: (entry) => seen.push(`${entry.type}:${entry.message}`),
     });
     assert.equal(result.code, 0);
@@ -418,7 +418,7 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
   it('rejects when the validator refuses the command', async () => {
     const pm = new ProcessManager();
     await assert.rejects(
-      pm.runCommandAndWait('kubectl', ['exec', 'pod', '--', 'sh'], { cwd: workDir, env: env() }),
+      pm.runCommandAndWait('kubectl', ['exec', 'pod', '--', 'sh'], { cwd: workDir, cwdRoot: workDir, env: env() }),
       /allowlist/
     );
   });
@@ -428,10 +428,10 @@ describe('runCommandAndWait + input + persist (Plan III Q8)', () => {
     const store = new TaskStore(path.join(workDir, 'state.db'));
     try {
       pm.attachStore(store);
-      const kept = await pm.runCommandAndWait('echo', ['hi'], { cwd: workDir });
+      const kept = await pm.runCommandAndWait('echo', ['hi'], { cwd: workDir, cwdRoot: workDir });
       assert.equal(kept.status, 'completed');
       assert.ok(store.get(kept.taskId), 'default run is persisted');
-      const skipped = await pm.runCommandAndWait('echo', ['hi'], { cwd: workDir, persist: false });
+      const skipped = await pm.runCommandAndWait('echo', ['hi'], { cwd: workDir, cwdRoot: workDir, persist: false });
       assert.equal(skipped.status, 'completed');
       // TaskStore.get returns null for a missing row.
       assert.equal(store.get(skipped.taskId), null, 'persist:false run must not reach the store');

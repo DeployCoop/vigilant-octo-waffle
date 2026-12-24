@@ -302,7 +302,7 @@ async function fetchLiveObjects(
       ? ['get', kind.toLowerCase(), name, '-o', 'json']
       : ['get', kind.toLowerCase(), name, '-n', namespace, '-o', 'json'];
     const res = await run('kubectl', args, {
-      cwd: projectRoot,
+      cwd: projectRoot, cwdRoot: projectRoot,
       env: getWaffleExecutionEnv(),
     });
     if (res.code === 0) {
@@ -330,7 +330,7 @@ async function fetchLiveObjects(
   );
   for (const namespace of namespaces) {
     const res = await run('kubectl', ['get', 'all', '-n', namespace, '-o', 'json'], {
-      cwd: projectRoot,
+      cwd: projectRoot, cwdRoot: projectRoot,
       env: getWaffleExecutionEnv(),
     });
     if (res.code !== 0) {
