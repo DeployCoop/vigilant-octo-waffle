@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { execFileAsync, assertK8sLabel, assertK8sObjectName } from './exec-argv.js';
 import { loadProjectConfig } from './config.js';
+import { validateHttpEndpoint } from './endpoint.js';
 
 export interface S3BucketInfo {
   name: string;
@@ -100,11 +101,17 @@ export async function listS3Buckets(
     };
   }
 
-  let url: URL;
-  try {
-    url = new URL(endpoint);
-  } catch {
-    return { buckets: [], status: `SeaweedFS S3 unavailable: invalid endpoint ${endpoint}` };
+  // Reconstructed from validated components (http(s) only, plain
+  // DNS/IP hostname, no embedded credentials): the raw config string
+  // never reaches fetch (CodeQL js/file-access-to-http #288).
+  const validated = validateHttpEndpoint(endpoint);
+  if (!validated || validated.url.pathname !== '/') {
+    return { buckets: [], status: 'SeaweedFS S3 unavailable: invalid endpoint' };
+  }
+  const url = validated.url;
+  // Region and access key land in signed headers; pin their shape.
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(region) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(accessKey)) {
+    return { buckets: [], status: 'SeaweedFS S3 unavailable: invalid region/access key shape' };
   }
 
   const now = new Date();
@@ -112,7 +119,7 @@ export async function listS3Buckets(
   const dateStamp = amzDate.slice(0, 8);
   const payloadHash = sha256Hex('');
   const canonicalHeaders =
-    `host:${url.host}\n` +
+    `host:${validated.host}\n` +
     `x-amz-content-sha256:${payloadHash}\n` +
     `x-amz-date:${amzDate}\n`;
   const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
