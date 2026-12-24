@@ -13,11 +13,14 @@
  * `ClusterUnavailableError` (503 at the route); nothing is seeded and
  * nothing is fabricated.
  *
- * The store is process-local (as before): records live for the server
- * process lifetime. A restart loses the records — the namespaces
- * linger on the cluster until deleted by hand. A future slice can
- * reconcile by listing `preview-pr-*` namespaces.
+ * Records persist to `<projectRoot>/.vow-cache/previews.json`
+ * (atomic tmp+rename, 0600; override with VOW_PREVIEWS_STORE_PATH).
+ * A restart reloads them on first use, and the reaper reconciles:
+ * provisioning records are re-verified against the cluster, expired
+ * records are destroyed (namespace included) instead of lingering.
  */
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { K8sClient } from './k8s.js';
 import { ClusterUnavailableError } from './errors.js';
 import { ensureNamespaceWithSecurity } from './namespaces.js';
@@ -27,7 +30,7 @@ import {
   type CatalogAppMeta,
   type DeployEngine,
 } from './app-deployer.js';
-import { loadProjectConfig, findProjectRoot } from './config.js';
+import { loadProjectConfig, findProjectRoot, readRegularFile } from './config.js';
 import { processManager, type CommandWaitResult } from './executor.js';
 import { getWaffleExecutionEnv } from './waffle/shared.js';
 import { assertK8sLabel } from './exec-argv.js';
@@ -125,9 +128,79 @@ export interface PreviewReadiness {
   imageTag?: string;
 }
 
-// Process-local registry. Starts EMPTY: the two seeded "ready"
-// previews were fabrications (Batch C, C1) and are gone.
+// Registry, mirrored to disk on every mutation. Starts EMPTY on a
+// fresh root: the two seeded "ready" previews were fabrications
+// (Batch C, C1) and are gone.
 let previewsStore: PreviewEnvironment[] = [];
+let loadedStorePath: string | null = null;
+let activeProjectRoot: string | null = null;
+
+function previewStorePath(projectRoot: string): string {
+  return (
+    process.env.VOW_PREVIEWS_STORE_PATH ||
+    path.join(projectRoot, '.vow-cache', 'previews.json')
+  );
+}
+
+function isPreviewRecord(value: unknown): value is PreviewEnvironment {
+  if (!value || typeof value !== 'object') return false;
+  const r = value as Record<string, unknown>;
+  return (
+    typeof r.id === 'string' &&
+    typeof r.namespace === 'string' &&
+    typeof r.expiresAt === 'string' &&
+    typeof r.status === 'string'
+  );
+}
+
+/**
+ * Load persisted records for this project root on first use (or when
+ * the root changes). A missing/corrupt store starts empty — the
+ * cluster namespaces are then orphans the operator deletes by hand,
+ * exactly the pre-persistence behavior; a corrupt file is never
+ * partially trusted.
+ */
+function ensurePreviewStoreLoaded(projectRoot: string): void {
+  activeProjectRoot = projectRoot;
+  const storePath = previewStorePath(projectRoot);
+  if (loadedStorePath === storePath) return;
+  loadedStorePath = storePath;
+  previewsStore = [];
+  const content = readRegularFile(storePath);
+  if (content === undefined) return;
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (Array.isArray(parsed)) {
+      previewsStore = parsed.filter(isPreviewRecord);
+    }
+  } catch {
+    previewsStore = [];
+  }
+}
+
+/** Mirror the registry to disk atomically. Best-effort: persistence
+ * is the restart-recovery aid, the cluster is the truth — a failed
+ * write must not fail a create/destroy that already happened. */
+function persistPreviewStore(): void {
+  if (!loadedStorePath) return;
+  try {
+    fs.mkdirSync(path.dirname(loadedStorePath), { recursive: true, mode: 0o700 });
+    const tmp = `${loadedStorePath}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(previewsStore, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, loadedStorePath);
+  } catch (err) {
+    console.error(
+      `previews: failed to persist store to ${loadedStorePath}: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+}
+
+/** Drop the in-memory registry; next use reloads from disk. Tests use
+ * this to simulate a server restart. */
+export function resetPreviewStoreCache(): void {
+  previewsStore = [];
+  loadedStorePath = null;
+}
 
 /** How often the background reaper sweeps (provisioning promotion + TTL expiry). */
 export const PREVIEW_REAPER_INTERVAL_MS = 30_000;
@@ -301,9 +374,14 @@ function refreshExpiry(preview: PreviewEnvironment, nowMs: number): PreviewEnvir
   return { ...preview, remainingMinutes: remaining, status };
 }
 
-export async function listPreviewEnvironments(): Promise<PreviewEnvironment[]> {
+export async function listPreviewEnvironments(
+  deps?: PreviewDeps
+): Promise<PreviewEnvironment[]> {
+  ensurePreviewStoreLoaded(deps?.projectRoot ?? activeProjectRoot ?? findProjectRoot());
   const now = Date.now();
+  const before = previewsStore.map((p) => p.status).join(',');
   previewsStore = previewsStore.map((p) => refreshExpiry(p, now));
+  if (previewsStore.map((p) => p.status).join(',') !== before) persistPreviewStore();
   return [...previewsStore];
 }
 
@@ -366,6 +444,7 @@ export async function createPreviewEnvironment(
   // Re-create of the same PR + app used to silently replace the live
   // preview. A live record is a conflict; an expired one may be
   // re-created (its namespace is re-ensured and the app redeployed).
+  ensurePreviewStoreLoaded(projectRoot);
   const existing = previewsStore.find((p) => p.id === id);
   if (existing && refreshExpiry(existing, Date.now()).status !== 'expired') {
     throw new PreviewConflictError(
@@ -505,6 +584,7 @@ export async function createPreviewEnvironment(
   }
 
   previewsStore.unshift(record);
+  persistPreviewStore();
 
   // One verification pass now: in the common case the app is still
   // coming up and the record stays `provisioning`; if everything is
@@ -515,6 +595,7 @@ export async function createPreviewEnvironment(
     record.provisioningStage = undefined;
     record.replicas = readiness.replicas ?? record.replicas;
     if (readiness.imageTag) record.imageTag = readiness.imageTag;
+    persistPreviewStore();
   }
 
   if (d.startReaper) ensurePreviewReaperStarted(deps);
@@ -570,6 +651,7 @@ export async function destroyPreviewEnvironment(
   deps?: PreviewDeps
 ): Promise<{ success: boolean; message: string }> {
   const d = resolveDeps(deps);
+  ensurePreviewStoreLoaded(d.projectRoot);
   const preview = requireFound(previewsStore, (p) => p.id === id);
   if (!preview) {
     return { success: false, message: `Preview environment ${id} not found` };
@@ -585,6 +667,7 @@ export async function destroyPreviewEnvironment(
     };
   }
   previewsStore = previewsStore.filter((p) => p.id !== id);
+  persistPreviewStore();
   return {
     success: true,
     message: `Purged preview namespace ${preview.namespace} and associated ingress routes.`,
@@ -596,6 +679,7 @@ export async function extendPreviewTtl(
   additionalMinutes: number = 60,
   deps?: PreviewDeps
 ): Promise<PreviewEnvironment | null> {
+  ensurePreviewStoreLoaded(deps?.projectRoot ?? activeProjectRoot ?? findProjectRoot());
   const preview = requireFound(previewsStore, (p) => p.id === id);
   if (!preview) return null;
 
@@ -612,6 +696,7 @@ export async function extendPreviewTtl(
     preview.provisioningStage = 'verifying';
     if (deps?.startReaper ?? true) ensurePreviewReaperStarted(deps);
   }
+  persistPreviewStore();
 
   return { ...preview };
 }
@@ -620,9 +705,10 @@ export async function cleanupExpiredPreviews(
   deps?: PreviewDeps
 ): Promise<{ purgedCount: number; purgedIds: string[] }> {
   const d = resolveDeps(deps);
+  ensurePreviewStoreLoaded(d.projectRoot);
   await requireCluster(d.getTelemetry);
 
-  await listPreviewEnvironments();
+  await listPreviewEnvironments(deps);
   const expired = previewsStore.filter((p) => p.status === 'expired' || p.remainingMinutes <= 0);
   const purgedIds: string[] = [];
   for (const preview of expired) {
@@ -643,6 +729,7 @@ export async function cleanupExpiredPreviews(
  */
 export async function runPreviewReaperCycle(deps?: PreviewDeps): Promise<void> {
   const d = resolveDeps(deps);
+  ensurePreviewStoreLoaded(d.projectRoot);
   const now = Date.now();
   const snapshot = previewsStore.map((p) => refreshExpiry(p, now));
 
@@ -657,6 +744,7 @@ export async function runPreviewReaperCycle(deps?: PreviewDeps): Promise<void> {
             stored.provisioningStage = undefined;
             stored.replicas = readiness.replicas ?? stored.replicas;
             if (readiness.imageTag) stored.imageTag = readiness.imageTag;
+            persistPreviewStore();
           }
         }
       } else if (preview.status === 'expired') {
