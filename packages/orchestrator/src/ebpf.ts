@@ -72,7 +72,8 @@ export interface FlowInspectionResult {
   canConnect: boolean;
   reason: string;
   policyBlocking?: string;
-  latencyMs: number;
+  /** Null: policy evaluation sends no packet, so no latency is measured. */
+  latencyMs: number | null;
 }
 
 /** Injectable seams for the eBPF studio (Batch C pattern). */
@@ -444,7 +445,7 @@ export async function simulatePacketDropInspection(
       port,
       canConnect: false,
       reason: `Target pod ${targetPod} not found in cluster.`,
-      latencyMs: 0,
+      latencyMs: null,
     };
   }
 
@@ -460,7 +461,7 @@ export async function simulatePacketDropInspection(
       port,
       canConnect: true,
       reason: `No Ingress NetworkPolicy selects pods in namespace ${target.namespace}; default-allow. Port ${port} is not evaluated against policy port rules.`,
-      latencyMs: 1.1,
+      latencyMs: null,
     };
   }
 
@@ -471,7 +472,7 @@ export async function simulatePacketDropInspection(
     canConnect: false,
     reason,
     policyBlocking: `${target.namespace}/${policyName}`,
-    latencyMs: 0,
+    latencyMs: null,
   });
 
   const allPodsDefaultDeny = ingressPolicies.find(
