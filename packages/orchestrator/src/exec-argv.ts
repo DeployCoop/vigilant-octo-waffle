@@ -278,14 +278,24 @@ export function pipeExecs(
     sides.push({ command, args: validation.normalizedArgs, cwd: validation.normalizedCwd });
   }
   const label = `${producer.file} ${redactLabelArgs(producer.args).join(' ')} | ${consumer.file} ${redactLabelArgs(consumer.args).join(' ')}`;
-  const a = spawn(sides[0].command, sides[0].args, {
-    cwd: sides[0].cwd,
+  const [producerSide, consumerSide] = sides;
+  if (!producerSide || !consumerSide) {
+    return Promise.reject(
+      new ExecArgvError('Command execution rejected by orchestrator allowlist: missing pipe side', {
+        stdout: '',
+        stderr: '',
+        code: null,
+      })
+    );
+  }
+  const a = spawn(producerSide.command, producerSide.args, {
+    cwd: producerSide.cwd,
     env: opts.env,
     shell: false,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const b = spawn(sides[1].command, sides[1].args, {
-    cwd: sides[1].cwd,
+  const b = spawn(consumerSide.command, consumerSide.args, {
+    cwd: consumerSide.cwd,
     env: opts.env,
     shell: false,
     stdio: ['pipe', 'pipe', 'pipe'],

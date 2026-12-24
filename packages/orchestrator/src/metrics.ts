@@ -73,8 +73,8 @@ export async function getPodMetrics(): Promise<{ metrics: PodMetric[]; history: 
 
     for (const line of lines) {
       const parts = line.trim().split(/\s+/);
-      if (parts.length >= 4) {
-        const [namespace, name, cpuStr, memStr] = parts;
+      const [namespace, name, cpuStr, memStr] = parts;
+      if (namespace !== undefined && name !== undefined && cpuStr !== undefined && memStr !== undefined) {
         const cpuMillicores = parseCpuToMillicores(cpuStr);
         const memoryMb = parseMemoryToMb(memStr);
 
@@ -126,8 +126,14 @@ export async function getNodeMetrics(): Promise<NodeMetric[]> {
 
     for (const line of lines) {
       const parts = line.trim().split(/\s+/);
-      if (parts.length >= 5) {
-        const [name, cpuStr, cpuPctStr, memStr, memPctStr] = parts;
+      const [name, cpuStr, cpuPctStr, memStr, memPctStr] = parts;
+      if (
+        name !== undefined &&
+        cpuStr !== undefined &&
+        cpuPctStr !== undefined &&
+        memStr !== undefined &&
+        memPctStr !== undefined
+      ) {
         metrics.push({
           name,
           cpuMillicores: parseCpuToMillicores(cpuStr),

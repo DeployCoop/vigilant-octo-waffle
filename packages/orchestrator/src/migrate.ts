@@ -103,11 +103,13 @@ export async function discoverMigrationFiles(
   const files: MigrationFile[] = [];
   for (const fileName of entries.sort()) {
     const match = MIGRATION_FILE_RE.exec(fileName);
-    if (!match) continue;
+    const version = match?.[1];
+    const name = match?.[2];
+    if (version === undefined || name === undefined) continue;
     const sql = await readFile(path.join(migrationsDir, fileName), 'utf8');
     files.push({
-      version: match[1],
-      name: match[2],
+      version,
+      name,
       fileName,
       sql,
       ddlChecksum: computeDdlChecksum(sql),
@@ -167,13 +169,20 @@ function parseAppliedRows(result: QueryResult): Map<string, AppliedRow> {
   for (const row of result.rows) {
     if (row.length !== result.columns.length) continue;
     const status = row[iStatus];
-    rows.set(row[iVersion], {
-      version: row[iVersion],
-      name: row[iName],
+    const version = row[iVersion];
+    const name = row[iName];
+    const duration = row[iDuration];
+    const checksum = row[iChecksum];
+    if (version === undefined || name === undefined || duration === undefined || checksum === undefined) {
+      continue;
+    }
+    rows.set(version, {
+      version,
+      name,
       appliedAt: row[iAppliedAt] || null,
-      executionDurationMs: Number.parseInt(row[iDuration], 10) || 0,
+      executionDurationMs: Number.parseInt(duration, 10) || 0,
       status: status === 'APPLIED' || status === 'FAILED' || status === 'PENDING' ? status : 'PENDING',
-      ddlChecksum: row[iChecksum],
+      ddlChecksum: checksum,
     });
   }
   return rows;
@@ -291,7 +300,7 @@ function stripSqlCommentsAndLiterals(sql: string): string {
   };
 
   while (i < n) {
-    const ch = sql[i];
+    const ch = sql.charAt(i);
     const next = sql[i + 1] ?? '';
 
     // -- line comment
@@ -366,8 +375,8 @@ function stripSqlCommentsAndLiterals(sql: string): string {
     // $tag$ dollar-quoted string (including bare $$)
     if (ch === '$') {
       const tagMatch = /^\$[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*\$|^\$\$/.exec(sql.slice(i));
-      if (tagMatch) {
-        const tag = tagMatch[0];
+      const tag = tagMatch?.[0];
+      if (tag !== undefined) {
         const start = i;
         const closeIdx = sql.indexOf(tag, i + tag.length);
         i = closeIdx === -1 ? n : closeIdx + tag.length;

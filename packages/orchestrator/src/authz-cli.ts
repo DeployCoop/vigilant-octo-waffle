@@ -109,9 +109,11 @@ function parseFlags(args: string[]): { positional: string[]; flags: Map<string, 
   const flags = new Map<string, string[]>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (arg === undefined) continue;
     if (arg.startsWith('--')) {
       const key = arg.slice(2);
-      const value = args[i + 1] !== undefined && !args[i + 1].startsWith('--') ? args[++i] : 'true';
+      const next = args[i + 1];
+      const value = next !== undefined && !next.startsWith('--') ? args[++i] ?? 'true' : 'true';
       flags.set(key, [...(flags.get(key) ?? []), value]);
     } else {
       positional.push(arg);

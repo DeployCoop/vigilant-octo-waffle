@@ -29,8 +29,14 @@ export async function listLocalImages(): Promise<LocalImage[]> {
 
     for (const line of lines) {
       const parts = line.split('\t');
-      if (parts.length >= 5) {
-        const [repo, tag, id, sizeStr, created] = parts;
+      const [repo, tag, id, sizeStr, created] = parts;
+      if (
+        repo !== undefined &&
+        tag !== undefined &&
+        id !== undefined &&
+        sizeStr !== undefined &&
+        created !== undefined
+      ) {
         const sizeMb = parseFloat(sizeStr.replace(/[^\d.]/g, '')) || 0;
 
         images.push({
