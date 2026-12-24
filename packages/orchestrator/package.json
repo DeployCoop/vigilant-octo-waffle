@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@casl/ability": "^7.1.4",
-    "@kubernetes/client-node": "^2.0.2",
+    "@kubernetes/client-node": "^2.0.3",
     "jose": "^6.2.19",
     "yaml": "^2.7.0",
     "zod": "^4.6.7"
