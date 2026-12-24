@@ -27,6 +27,7 @@ import {
 } from '../fleet.js';
 import type { ArgoAppStatus, ClusterTelemetry } from '../k8s.js';
 import type { CommandWaitResult } from '../executor.js';
+import { must } from './helpers.js';
 
 // Unpredictable per-process root: a hardcoded '/tmp/...' literal flows
 // into loadProjectConfig's file opens and trips CodeQL
@@ -186,38 +187,38 @@ describe('listFleetClusters (wired)', () => {
     assert.equal(clusters.length, 3);
 
     const [kind, k3d, eks] = clusters;
-    assert.equal(kind.id, 'kind-local');
-    assert.equal(kind.name, 'local');
-    assert.equal(kind.provider, 'kind');
-    assert.equal(kind.environment, 'local');
-    assert.equal(kind.k8sVersion, 'v1.31.2');
-    assert.equal(kind.nodeCount, 1);
-    assert.equal(kind.podCount, 24);
-    assert.equal(kind.cpuCapacityCores, 8);
-    assert.equal(kind.memoryCapacityGb, 16);
-    assert.equal(kind.location, '127.0.0.1:6443');
-    assert.equal(kind.status, 'ONLINE');
-    assert.equal(kind.isCurrentContext, true);
-    assert.equal(kind.argocdSyncStatus, 'Synced');
+    assert.equal(kind?.id, 'kind-local');
+    assert.equal(kind?.name, 'local');
+    assert.equal(kind?.provider, 'kind');
+    assert.equal(kind?.environment, 'local');
+    assert.equal(kind?.k8sVersion, 'v1.31.2');
+    assert.equal(kind?.nodeCount, 1);
+    assert.equal(kind?.podCount, 24);
+    assert.equal(kind?.cpuCapacityCores, 8);
+    assert.equal(kind?.memoryCapacityGb, 16);
+    assert.equal(kind?.location, '127.0.0.1:6443');
+    assert.equal(kind?.status, 'ONLINE');
+    assert.equal(kind?.isCurrentContext, true);
+    assert.equal(kind?.argocdSyncStatus, 'Synced');
 
     // One NotReady node degrades the cluster; an OutOfSync app shows up.
-    assert.equal(k3d.provider, 'k3d');
-    assert.equal(k3d.environment, 'local');
-    assert.equal(k3d.nodeCount, 3);
-    assert.equal(k3d.status, 'DEGRADED');
-    assert.equal(k3d.isCurrentContext, false);
-    assert.equal(k3d.argocdSyncStatus, 'OutOfSync');
-    assert.equal(k3d.location, '10.46.48.100:6443');
+    assert.equal(k3d?.provider, 'k3d');
+    assert.equal(k3d?.environment, 'local');
+    assert.equal(k3d?.nodeCount, 3);
+    assert.equal(k3d?.status, 'DEGRADED');
+    assert.equal(k3d?.isCurrentContext, false);
+    assert.equal(k3d?.argocdSyncStatus, 'OutOfSync');
+    assert.equal(k3d?.location, '10.46.48.100:6443');
 
     // EKS appears only because the context exists; Argo absent is Unknown, not OutOfSync.
-    assert.equal(eks.provider, 'eks');
-    assert.equal(eks.environment, 'production');
-    assert.equal(eks.nodeCount, 6);
-    assert.equal(eks.podCount, 84);
-    assert.equal(eks.status, 'ONLINE');
-    assert.equal(eks.argocdSyncStatus, 'Unknown');
+    assert.equal(eks?.provider, 'eks');
+    assert.equal(eks?.environment, 'production');
+    assert.equal(eks?.nodeCount, 6);
+    assert.equal(eks?.podCount, 84);
+    assert.equal(eks?.status, 'ONLINE');
+    assert.equal(eks?.argocdSyncStatus, 'Unknown');
     // URL parsing lowercases the host.
-    assert.equal(eks.location, 'abcdef.gr7.us-east-1.eks.amazonaws.com');
+    assert.equal(eks?.location, 'abcdef.gr7.us-east-1.eks.amazonaws.com');
 
     // Probing did not move the operator's context.
     assert.equal(client.getContexts().current, 'kind-local');
@@ -247,9 +248,9 @@ describe('listFleetClusters (wired)', () => {
       ),
     });
     assert.equal(clusters.length, 1);
-    assert.equal(clusters[0].status, 'OFFLINE');
-    assert.equal(clusters[0].nodeCount, 0);
-    assert.equal(clusters[0].podCount, 0);
+    assert.equal(clusters[0]?.status, 'OFFLINE');
+    assert.equal(clusters[0]?.nodeCount, 0);
+    assert.equal(clusters[0]?.podCount, 0);
     assert.equal(client.getContexts().current, 'kind-local');
   });
 
@@ -362,7 +363,7 @@ describe('broadcastApplication (wired)', () => {
     assert.deepEqual(result.failedClusters, ['local', 'edge']);
     assert.equal(result.results.length, 2);
     assert.ok(result.results.every((r) => !r.success));
-    assert.match(result.results[0].message, /exit 1, task task_fail/);
+    assert.match(must(result.results[0]).message, /exit 1, task task_fail/);
     // Even on total failure the original context is restored.
     assert.equal(client.getContexts().current, 'kind-local');
     assert.deepEqual(client.switches, ['kind-local', 'k3d-edge', 'kind-local']);
@@ -383,9 +384,9 @@ describe('broadcastApplication (wired)', () => {
     assert.equal(result.success, false);
     assert.deepEqual(result.deployedClusters, ['local']);
     assert.deepEqual(result.failedClusters, ['edge']);
-    assert.equal(result.results[0].success, true);
-    assert.equal(result.results[1].success, false);
-    assert.match(result.results[1].message, /connection refused/);
+    assert.equal(result.results[0]?.success, true);
+    assert.equal(result.results[1]?.success, false);
+    assert.match(must(result.results[1]).message, /connection refused/);
   });
 
   it('skips an unreachable target without syncing it', async () => {
@@ -423,9 +424,9 @@ describe('broadcastApplication (wired)', () => {
     assert.equal(result.success, false);
     assert.deepEqual(result.deployedClusters, ['kind-local']);
     assert.deepEqual(result.failedClusters, ['k3d-edge']);
-    assert.equal(result.results[0].success, true);
-    assert.equal(result.results[1].success, false);
-    assert.match(result.results[1].message, /not reachable/);
+    assert.equal(result.results[0]?.success, true);
+    assert.equal(result.results[1]?.success, false);
+    assert.match(must(result.results[1]).message, /not reachable/);
   });
 
   it('returns success:false with empty results when nothing matches (C4)', async () => {

@@ -10,6 +10,7 @@ import {
   objectKey,
   type K8sObject,
 } from '../live-git-diff.js';
+import { must } from './helpers.js';
 
 /** Batch C wiring, Phase 1: the shared live-vs-desired diff engine. */
 
@@ -104,39 +105,39 @@ describe('diffDesiredVsLive', () => {
       {}
     );
     assert.equal(items.length, 1);
-    assert.equal(items[0].driftType, 'REPLICA_COUNT_DRIFT');
-    assert.equal(items[0].severity, 'MEDIUM');
-    assert.equal(items[0].diffSummary, 'spec.replicas: Git (1) ≠ Cluster (3)');
-    assert.match(items[0].gitContent, /replicas: 1/);
-    assert.match(items[0].liveContent, /replicas: 3/);
-    assert.equal(items[0].id, 'drift:nextcloud:deployment:nextcloud:nextcloud');
+    assert.equal(items[0]?.driftType, 'REPLICA_COUNT_DRIFT');
+    assert.equal(items[0]?.severity, 'MEDIUM');
+    assert.equal(items[0]?.diffSummary, 'spec.replicas: Git (1) ≠ Cluster (3)');
+    assert.match(must(items[0]).gitContent, /replicas: 1/);
+    assert.match(must(items[0]).liveContent, /replicas: 3/);
+    assert.equal(items[0]?.id, 'drift:nextcloud:deployment:nextcloud:nextcloud');
   });
 
   it('detects an image-tag drift', () => {
     const live = liveDeployment();
     const spec = live.spec as Record<string, Record<string, unknown>>;
-    const containers = (spec.template as Record<string, Record<string, unknown[]>>).spec
-      .containers as Record<string, unknown>[];
-    containers[0].image = 'nextcloud:28.0-apache';
+    const containers = (must(spec.template) as Record<string, Record<string, unknown[]>>).spec
+      ?.containers as Record<string, unknown>[];
+    must(containers[0]).image = 'nextcloud:28.0-apache';
     const items = diffDesiredVsLive(
       [{ object: deployment(), appName: 'nextcloud', gitFilePath: 'charts/nextcloud/templates/deployment.yaml' }],
       [live],
       {}
     );
     assert.equal(items.length, 1);
-    assert.equal(items[0].driftType, 'IMAGE_TAG_DRIFT');
-    assert.match(items[0].diffSummary, /image: Git \(nextcloud:27\.1-apache\) ≠ Cluster \(nextcloud:28\.0-apache\)/);
+    assert.equal(items[0]?.driftType, 'IMAGE_TAG_DRIFT');
+    assert.match(must(items[0]).diffSummary, /image: Git \(nextcloud:27\.1-apache\) ≠ Cluster \(nextcloud:28\.0-apache\)/);
   });
 
   it('matches env vars by name, order-insensitive, and reports a hot-patched extra', () => {
     const live = liveDeployment();
     const spec = live.spec as Record<string, Record<string, unknown>>;
-    const containers = (spec.template as Record<string, Record<string, unknown[]>>).spec
-      .containers as Record<string, unknown>[];
+    const containers = (must(spec.template) as Record<string, Record<string, unknown[]>>).spec
+      ?.containers as Record<string, unknown>[];
     // Reorder the declared vars and add a hot-patched one (the hunt's
     // drift-keycloak-env case). Reordering alone is not drift; the extra
     // element is — the server never invents a named env var.
-    containers[0].env = [
+    must(containers[0]).env = [
       { name: 'KC_LOG_LEVEL', value: 'DEBUG' },
       { name: 'KC_HTTP_ENABLED', value: 'true' },
       { name: 'KC_DB', value: 'postgres' },
@@ -147,22 +148,22 @@ describe('diffDesiredVsLive', () => {
       {}
     );
     assert.equal(items.length, 1);
-    assert.equal(items[0].driftType, 'ENV_VAR_DRIFT');
-    assert.equal(items[0].severity, 'LOW');
-    assert.match(items[0].diffSummary, /KC_LOG_LEVEL/);
-    assert.match(items[0].diffSummary, /Git \(\(missing\)\)/);
+    assert.equal(items[0]?.driftType, 'ENV_VAR_DRIFT');
+    assert.equal(items[0]?.severity, 'LOW');
+    assert.match(must(items[0]).diffSummary, /KC_LOG_LEVEL/);
+    assert.match(must(items[0]).diffSummary, /Git \(\(missing\)\)/);
     // The extra var is visible in the live panel, not only the summary.
-    assert.match(items[0].liveContent, /KC_LOG_LEVEL/);
-    assert.doesNotMatch(items[0].gitContent, /KC_LOG_LEVEL/);
+    assert.match(must(items[0]).liveContent, /KC_LOG_LEVEL/);
+    assert.doesNotMatch(must(items[0]).gitContent, /KC_LOG_LEVEL/);
   });
 
   it('detects a changed env value and a resource-limit drift', () => {
     const live = liveDeployment();
     const spec = live.spec as Record<string, Record<string, unknown>>;
-    const containers = (spec.template as Record<string, Record<string, unknown[]>>).spec
-      .containers as Record<string, unknown>[];
-    (containers[0].env as Record<string, unknown>[])[0].value = 'mysql';
-    ((containers[0].resources as Record<string, Record<string, string>>).limits).memory = '2Gi';
+    const containers = (must(spec.template) as Record<string, Record<string, unknown[]>>).spec
+      ?.containers as Record<string, unknown>[];
+    must((must(containers[0]).env as Record<string, unknown>[])[0]).value = 'mysql';
+    (must((must(containers[0]).resources as Record<string, Record<string, string>>).limits)).memory = '2Gi';
     const items = diffDesiredVsLive(
       [{ object: deployment(), appName: 'nextcloud', gitFilePath: 'charts/nextcloud/templates/deployment.yaml' }],
       [live],
@@ -170,9 +171,9 @@ describe('diffDesiredVsLive', () => {
     );
     assert.equal(items.length, 1);
     // Env is checked before resources in the classification priority.
-    assert.equal(items[0].driftType, 'ENV_VAR_DRIFT');
-    assert.equal(items[0].severity, 'LOW');
-    assert.match(items[0].diffSummary, /KC_DB/);
+    assert.equal(items[0]?.driftType, 'ENV_VAR_DRIFT');
+    assert.equal(items[0]?.severity, 'LOW');
+    assert.match(must(items[0]).diffSummary, /KC_DB/);
   });
 
   it('classifies an unrecognized field diff as SPEC_DRIFT', () => {
@@ -184,7 +185,7 @@ describe('diffDesiredVsLive', () => {
     const desired = deployment();
     (desired.spec as Record<string, unknown>).template = {
       metadata: { labels: { app: 'nextcloud' } },
-      spec: (desired.spec as Record<string, Record<string, unknown>>).template.spec,
+      spec: must((desired.spec as Record<string, Record<string, unknown>>).template).spec,
     };
     const items = diffDesiredVsLive(
       [{ object: desired, appName: 'nextcloud', gitFilePath: 'charts/nextcloud/templates/deployment.yaml' }],
@@ -192,12 +193,12 @@ describe('diffDesiredVsLive', () => {
       {}
     );
     assert.equal(items.length, 1);
-    assert.equal(items[0].driftType, 'SPEC_DRIFT');
-    assert.equal(items[0].severity, 'MEDIUM');
-    assert.match(items[0].diffSummary, /tier/);
+    assert.equal(items[0]?.driftType, 'SPEC_DRIFT');
+    assert.equal(items[0]?.severity, 'MEDIUM');
+    assert.match(must(items[0]).diffSummary, /tier/);
     // The hot-patched label is visible in the live panel, not only the summary.
-    assert.match(items[0].liveContent, /tier: hot-patched/);
-    assert.doesNotMatch(items[0].gitContent, /tier/);
+    assert.match(must(items[0]).liveContent, /tier: hot-patched/);
+    assert.doesNotMatch(must(items[0]).gitContent, /tier/);
   });
 
   it('reports a declared-but-missing resource as HIGH with an absence marker', () => {
@@ -207,10 +208,10 @@ describe('diffDesiredVsLive', () => {
       {}
     );
     assert.equal(items.length, 1);
-    assert.equal(items[0].driftType, 'SPEC_DRIFT');
-    assert.equal(items[0].severity, 'HIGH');
-    assert.equal(items[0].liveContent, '# not present in cluster');
-    assert.match(items[0].diffSummary, /not present in the cluster/);
+    assert.equal(items[0]?.driftType, 'SPEC_DRIFT');
+    assert.equal(items[0]?.severity, 'HIGH');
+    assert.equal(items[0]?.liveContent, '# not present in cluster');
+    assert.match(must(items[0]).diffSummary, /not present in the cluster/);
   });
 
   it('reports no orphans from the diff itself (orphans are a separate global pass)', () => {
@@ -258,11 +259,11 @@ describe('findOrphanedLiveObjects', () => {
       attribute: () => ({ appName: 'nextcloud', gitFilePath: 'charts/nextcloud' }),
     });
     assert.equal(items.length, 1);
-    assert.equal(items[0].driftType, 'ORPHANED_RESOURCE');
-    assert.equal(items[0].resourceName, 'rogue-svc');
-    assert.equal(items[0].gitContent, '# not declared in Git');
-    assert.equal(items[0].gitFilePath, 'charts/nextcloud');
-    assert.equal(items[0].id, 'drift:nextcloud:service:nextcloud:rogue-svc');
+    assert.equal(items[0]?.driftType, 'ORPHANED_RESOURCE');
+    assert.equal(items[0]?.resourceName, 'rogue-svc');
+    assert.equal(items[0]?.gitContent, '# not declared in Git');
+    assert.equal(items[0]?.gitFilePath, 'charts/nextcloud');
+    assert.equal(items[0]?.id, 'drift:nextcloud:service:nextcloud:rogue-svc');
   });
 });
 

@@ -29,6 +29,7 @@ import type { PodInfo } from '../k8s.js';
 import type { ChaosExperiment } from '../chaos.js';
 import type { CommandWaitResult, RunCommandOptions } from '../executor.js';
 import { parseYaml } from '../yaml.js';
+import { must } from './helpers.js';
 
 function okResult(stdout = ''): CommandWaitResult {
   return { code: 0, status: 'completed', logs: [], stdout, stderr: '', taskId: 'test-ok' };
@@ -418,22 +419,22 @@ describe('getDRScorecard', () => {
     assert.equal(scorecard.snapshotsAvailable, 3);
     assert.equal(scorecard.recentDrills.length, 2);
     const drill = scorecard.recentDrills[0];
-    assert.equal(drill.drillId, 'dr-drill-aaa');
-    assert.equal(drill.scenario, 'POSTGRES_VOLUME_CORRUPTION');
-    assert.equal(drill.targetNamespace, 'postgres');
-    assert.equal(drill.rtoSeconds, 12.5);
-    assert.equal(drill.rpoHours, 0.2);
-    assert.equal(drill.dataIntegrityPct, 100);
-    assert.equal(drill.status, 'SUCCESS');
-    assert.equal(drill.slaGrade, 'A+');
+    assert.equal(drill?.drillId, 'dr-drill-aaa');
+    assert.equal(drill?.scenario, 'POSTGRES_VOLUME_CORRUPTION');
+    assert.equal(drill?.targetNamespace, 'postgres');
+    assert.equal(drill?.rtoSeconds, 12.5);
+    assert.equal(drill?.rpoHours, 0.2);
+    assert.equal(drill?.dataIntegrityPct, 100);
+    assert.equal(drill?.status, 'SUCCESS');
+    assert.equal(drill?.slaGrade, 'A+');
     assert.match(drill.complianceReport, /Measured RTO/);
-    assert.ok(!drill.complianceReport.includes('Audit Certificate'));
+    assert.ok(!must(drill).complianceReport.includes('Audit Certificate'));
     const failed = scorecard.recentDrills[1];
-    assert.equal(failed.drillId, 'dr-drill-bbb');
-    assert.equal(failed.status, 'FAILED');
-    assert.equal(failed.slaGrade, 'F');
-    assert.equal(failed.rtoSeconds, 0);
-    assert.equal(failed.dataIntegrityPct, 0);
+    assert.equal(failed?.drillId, 'dr-drill-bbb');
+    assert.equal(failed?.status, 'FAILED');
+    assert.equal(failed?.slaGrade, 'F');
+    assert.equal(failed?.rtoSeconds, 0);
+    assert.equal(failed?.dataIntegrityPct, 0);
     // Readiness: 70% success rate (1/2) + 30% mean integrity (50%) = 50.
     assert.equal(scorecard.readinessScore, 50);
     assert.equal(scorecard.grade, 'F');
@@ -464,12 +465,12 @@ describe('getDRScorecard', () => {
     const scorecard = await getDRScorecard(baseDeps(fake));
     assert.equal(scorecard.recentDrills.length, 1);
     const drill = scorecard.recentDrills[0];
-    assert.equal(drill.rtoSeconds, 60);
-    assert.equal(drill.rpoHours, 0);
-    assert.equal(drill.dataIntegrityPct, 75);
-    assert.equal(drill.status, 'SUCCESS');
-    assert.equal(drill.slaGrade, 'B');
-    assert.match(drill.steps[0].detail, /Reconstructed from Velero object timestamps/);
+    assert.equal(drill?.rtoSeconds, 60);
+    assert.equal(drill?.rpoHours, 0);
+    assert.equal(drill?.dataIntegrityPct, 75);
+    assert.equal(drill?.status, 'SUCCESS');
+    assert.equal(drill?.slaGrade, 'B');
+    assert.match(must(drill.steps[0]).detail, /Reconstructed from Velero object timestamps/);
   });
 
   it('reports unverified integrity as 0 when a Completed restore has no counters or annotations', async () => {
@@ -493,7 +494,7 @@ describe('getDRScorecard', () => {
 
     const scorecard = await getDRScorecard(baseDeps(fake));
     const drill = scorecard.recentDrills[0];
-    assert.equal(drill.dataIntegrityPct, 0);
+    assert.equal(drill?.dataIntegrityPct, 0);
     assert.match(drill.complianceReport, /unverified/);
   });
 
@@ -659,11 +660,11 @@ describe('executeDisasterRecoveryDrill', () => {
     );
     assert.equal(result.status, 'FAILED');
     assert.equal(result.slaGrade, 'F');
-    assert.equal(result.steps[2].status, 'FAILED');
-    assert.match(result.steps[2].detail, /No Running pod/);
-    assert.equal(result.steps[3].status, 'COMPLETED');
-    assert.equal(result.steps[4].status, 'COMPLETED');
-    assert.equal(result.steps[5].status, 'COMPLETED');
+    assert.equal(result.steps[2]?.status, 'FAILED');
+    assert.match(must(result.steps[2]).detail, /No Running pod/);
+    assert.equal(result.steps[3]?.status, 'COMPLETED');
+    assert.equal(result.steps[4]?.status, 'COMPLETED');
+    assert.equal(result.steps[5]?.status, 'COMPLETED');
     assert.equal(inject.calls.length, 0);
     assert.ok(fake.appliedInputs().some((input) => input.includes('kind: Restore')));
   });
@@ -682,12 +683,12 @@ describe('executeDisasterRecoveryDrill', () => {
     );
     assert.equal(result.status, 'FAILED');
     assert.equal(result.slaGrade, 'F');
-    assert.equal(result.steps[1].status, 'FAILED');
-    assert.match(result.steps[1].detail, /did not reach phase Completed/);
-    assert.equal(result.steps[2].status, 'SKIPPED');
-    assert.equal(result.steps[3].status, 'SKIPPED');
-    assert.equal(result.steps[4].status, 'SKIPPED');
-    assert.equal(result.steps[5].status, 'SKIPPED');
+    assert.equal(result.steps[1]?.status, 'FAILED');
+    assert.match(must(result.steps[1]).detail, /did not reach phase Completed/);
+    assert.equal(result.steps[2]?.status, 'SKIPPED');
+    assert.equal(result.steps[3]?.status, 'SKIPPED');
+    assert.equal(result.steps[4]?.status, 'SKIPPED');
+    assert.equal(result.steps[5]?.status, 'SKIPPED');
     assert.equal(inject.calls.length, 0);
     assert.ok(!fake.appliedInputs().some((input) => input.includes('kind: Restore')));
   });
@@ -705,11 +706,11 @@ describe('executeDisasterRecoveryDrill', () => {
       baseDeps(fake, { listPods: listPods.fn, injectFault: inject.fn })
     );
     assert.equal(result.status, 'FAILED');
-    assert.equal(result.steps[2].status, 'COMPLETED');
-    assert.equal(result.steps[3].status, 'FAILED');
-    assert.match(result.steps[3].detail, /ended in phase Failed/);
-    assert.equal(result.steps[4].status, 'SKIPPED');
-    assert.equal(result.steps[5].status, 'SKIPPED');
+    assert.equal(result.steps[2]?.status, 'COMPLETED');
+    assert.equal(result.steps[3]?.status, 'FAILED');
+    assert.match(must(result.steps[3]).detail, /ended in phase Failed/);
+    assert.equal(result.steps[4]?.status, 'SKIPPED');
+    assert.equal(result.steps[5]?.status, 'SKIPPED');
     assert.equal(inject.calls.length, 1);
   });
 
@@ -726,12 +727,12 @@ describe('executeDisasterRecoveryDrill', () => {
       baseDeps(fake, { listPods: listPods.fn, injectFault: inject.fn })
     );
     assert.equal(result.status, 'FAILED');
-    assert.equal(result.steps[4].status, 'FAILED');
-    assert.match(result.steps[4].detail, /did not reach Ready/);
+    assert.equal(result.steps[4]?.status, 'FAILED');
+    assert.match(must(result.steps[4]).detail, /did not reach Ready/);
     // No Velero progress counters: integrity is the ready-container ratio.
     assert.equal(result.dataIntegrityPct, 50);
-    assert.equal(result.steps[5].status, 'COMPLETED');
-    assert.match(result.steps[5].detail, /ready-container ratio/);
+    assert.equal(result.steps[5]?.status, 'COMPLETED');
+    assert.match(must(result.steps[5]).detail, /ready-container ratio/);
   });
 
   it('surfaces a mid-drill cluster loss as ClusterUnavailableError', async () => {
@@ -782,12 +783,12 @@ describe('executeDisasterRecoveryDrill', () => {
     assert.equal(scorecard.snapshotsAvailable, 1);
     assert.equal(scorecard.recentDrills.length, 1);
     const reconstructed = scorecard.recentDrills[0];
-    assert.equal(reconstructed.drillId, live.drillId);
-    assert.equal(reconstructed.rtoSeconds, live.rtoSeconds);
-    assert.equal(reconstructed.rpoHours, live.rpoHours);
-    assert.equal(reconstructed.dataIntegrityPct, live.dataIntegrityPct);
-    assert.equal(reconstructed.status, live.status);
-    assert.equal(reconstructed.slaGrade, live.slaGrade);
+    assert.equal(reconstructed?.drillId, live.drillId);
+    assert.equal(reconstructed?.rtoSeconds, live.rtoSeconds);
+    assert.equal(reconstructed?.rpoHours, live.rpoHours);
+    assert.equal(reconstructed?.dataIntegrityPct, live.dataIntegrityPct);
+    assert.equal(reconstructed?.status, live.status);
+    assert.equal(reconstructed?.slaGrade, live.slaGrade);
     assert.equal(scorecard.readinessScore, 100);
     assert.equal(scorecard.grade, 'A+');
   });

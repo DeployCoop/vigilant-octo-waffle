@@ -51,3 +51,15 @@ export function skipOrFailBinary(
   t.skip(`${cmd} not on PATH (CI installs it)`);
   return true;
 }
+
+/**
+ * Assert a fixture-guaranteed value is present and return it narrowed.
+ * Under noUncheckedIndexedAccess, `arr[0]` / `record[key]` are
+ * `T | undefined`; tests that built the fixture know the entry exists,
+ * and this turns a missing entry into a clear assertion failure
+ * instead of a TypeError on the next property access.
+ */
+export function must<T>(value: T | undefined, label = 'value'): T {
+  assert.ok(value !== undefined, `expected ${label} to be present`);
+  return value;
+}
