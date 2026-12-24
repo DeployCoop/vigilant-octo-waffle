@@ -103,7 +103,7 @@ function makeKubectlStub(opts: StubOptions = {}) {
     });
 
     if (args[0] === 'get' && args[1] === 'namespace') {
-      const ns = args[2];
+      const ns = args[2] ?? '';
       return namespaces.has(ns)
         ? ok(JSON.stringify({ metadata: { name: ns } }))
         : fail(`Error from server (NotFound): namespaces "${ns}" not found`);
@@ -146,15 +146,15 @@ function makeKubectlStub(opts: StubOptions = {}) {
     }
     if (args[0] === 'apply') {
       const input = callOpts?.input ?? '';
-      const hostMatch = /host:\s*(\S+)/.exec(input);
-      if (hostMatch) ingressHosts.add(hostMatch[1]);
+      const host = /host:\s*(\S+)/.exec(input)?.[1];
+      if (host !== undefined) ingressHosts.add(host);
       return ok('ingress.networking.k8s.io/preview-ingress created');
     }
     if (args[0] === 'delete' && args[1] === 'application') {
       return ok('application.argoproj.io deleted');
     }
     if (args[0] === 'delete' && args[1] === 'namespace') {
-      const ns = args[2];
+      const ns = args[2] ?? '';
       if (opts.deleteNamespaceStuck) {
         return ok(`namespace "${ns}" deleted`);
       }
@@ -260,14 +260,14 @@ describe('previews (wired to the real cluster)', () => {
 
     assert.deepEqual(h.ensureCalls, [{ name: 'preview-pr-42-nextcloud' }]);
     assert.equal(h.deployCalls.length, 1);
-    assert.equal(h.deployCalls[0].appId, 'nextcloud');
-    assert.equal(h.deployCalls[0].options.engine, 'argocd');
-    assert.equal(h.deployCalls[0].options.namespace, 'preview-pr-42-nextcloud');
-    assert.deepEqual(h.deployCalls[0].options.envOverrides, {
+    assert.equal(h.deployCalls[0]?.appId, 'nextcloud');
+    assert.equal(h.deployCalls[0]?.options.engine, 'argocd');
+    assert.equal(h.deployCalls[0]?.options.namespace, 'preview-pr-42-nextcloud');
+    assert.deepEqual(h.deployCalls[0]?.options.envOverrides, {
       THIS_NAMESPACE: 'preview-pr-42-nextcloud',
     });
-    assert.equal(h.deployCalls[0].options.applicationName, 'preview-pr-42-nextcloud');
-    assert.equal(h.deployCalls[0].options.skipInitDirs, true);
+    assert.equal(h.deployCalls[0]?.options.applicationName, 'preview-pr-42-nextcloud');
+    assert.equal(h.deployCalls[0]?.options.skipInitDirs, true);
 
     const apply = h.kubectl.calls.find((c) => c.args[0] === 'apply');
     assert.ok(apply, 'expected a kubectl apply for the Ingress');
@@ -295,8 +295,8 @@ describe('previews (wired to the real cluster)', () => {
       h.deps
     );
     assert.equal(preview.status, 'provisioning');
-    assert.equal(h.deployCalls[0].options.engine, 'helm');
-    assert.equal(h.deployCalls[0].options.wait, false);
+    assert.equal(h.deployCalls[0]?.options.engine, 'helm');
+    assert.equal(h.deployCalls[0]?.options.wait, false);
   });
 
   it('re-creating a live preview of the same PR + app is a conflict', async () => {
@@ -336,7 +336,7 @@ describe('previews (wired to the real cluster)', () => {
       (c) => c.args[0] === 'delete' && c.args[1] === 'namespace'
     );
     assert.ok(appDelete >= 0 && nsDelete > appDelete, 'Application CR must go before the namespace');
-    assert.equal(h.kubectl.calls[appDelete].args[2], 'preview-pr-47-nextcloud');
+    assert.equal(h.kubectl.calls[appDelete]?.args[2], 'preview-pr-47-nextcloud');
     assert.equal((await listPreviewEnvironments()).find((p) => p.id === preview.id), undefined);
   });
 

@@ -250,17 +250,17 @@ describe('listHistoricalSnapshots', () => {
     // Two well-formed entries (the malformed id-2 entry is skipped);
     // newest first, so the current revision leads.
     assert.equal(snapshots.length, 2);
-    assert.equal(snapshots[0].id, 'argocd:nextcloud:1');
-    assert.equal(snapshots[0].gitCommitSha, REV_NEW);
-    assert.equal(snapshots[0].timestamp, '2026-11-20T12:00:00.000Z');
-    assert.deepEqual(snapshots[0].tags, ['Current']);
-    assert.equal(snapshots[1].id, 'argocd:nextcloud:0');
-    assert.equal(snapshots[1].gitCommitSha, REV_OLD);
-    assert.deepEqual(snapshots[1].tags, []);
+    assert.equal(snapshots[0]?.id, 'argocd:nextcloud:1');
+    assert.equal(snapshots[0]?.gitCommitSha, REV_NEW);
+    assert.equal(snapshots[0]?.timestamp, '2026-11-20T12:00:00.000Z');
+    assert.deepEqual(snapshots[0]?.tags, ['Current']);
+    assert.equal(snapshots[1]?.id, 'argocd:nextcloud:0');
+    assert.equal(snapshots[1]?.gitCommitSha, REV_OLD);
+    assert.deepEqual(snapshots[1]?.tags, []);
     // Resource stats come from the same app read: 3 resources, 2 Healthy.
-    assert.equal(snapshots[0].resourceCount, 3);
-    assert.equal(snapshots[0].healthyPercent, 67);
-    assert.equal(snapshots[0].commitMessage, 'ArgoCD sync of nextcloud');
+    assert.equal(snapshots[0]?.resourceCount, 3);
+    assert.equal(snapshots[0]?.healthyPercent, 67);
+    assert.equal(snapshots[0]?.commitMessage, 'ArgoCD sync of nextcloud');
   });
 
   it('returns an empty list when ArgoCD is not installed (never fabricated)', async () => {

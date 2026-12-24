@@ -294,18 +294,18 @@ describe('parsePodsJson', () => {
   it('maps pods with serviceAccount and secret volumes', () => {
     const pods = parsePodsJson(JSON.parse(PODS_JSON));
     assert.equal(pods.length, 3);
-    assert.equal(pods[0].name, 'keycloak-0');
-    assert.equal(pods[0].serviceAccount, 'keycloak-sa');
-    assert.deepEqual(pods[0].secretNames, ['keycloak-tls']);
-    assert.deepEqual(pods[0].labels, { app: 'keycloak' });
-    assert.deepEqual(pods[2].secretNames, []);
+    assert.equal(pods[0]?.name, 'keycloak-0');
+    assert.equal(pods[0]?.serviceAccount, 'keycloak-sa');
+    assert.deepEqual(pods[0]?.secretNames, ['keycloak-tls']);
+    assert.deepEqual(pods[0]?.labels, { app: 'keycloak' });
+    assert.deepEqual(pods[2]?.secretNames, []);
   });
 
   it('defaults a missing serviceAccountName to "default"', () => {
     const pods = parsePodsJson({
       items: [{ metadata: { name: 'p', namespace: 'default' }, spec: { volumes: [] } }],
     });
-    assert.equal(pods[0].serviceAccount, 'default');
+    assert.equal(pods[0]?.serviceAccount, 'default');
   });
 
   it('throws on a non-object payload and returns [] with no items', () => {
@@ -336,9 +336,9 @@ describe('parseServicesJson / parseEndpointsJson', () => {
   it('maps services with ports and selectors', () => {
     const services = parseServicesJson(JSON.parse(SERVICES_JSON));
     assert.equal(services.length, 3);
-    assert.equal(services[0].ports[0].port, 8443);
-    assert.equal(services[0].ports[0].name, 'https');
-    assert.deepEqual(services[1].selector, { app: 'postgres' });
+    assert.equal(services[0]?.ports[0]?.port, 8443);
+    assert.equal(services[0]?.ports[0]?.name, 'https');
+    assert.deepEqual(services[1]?.selector, { app: 'postgres' });
   });
 
   it('maps endpoints to backing pods and skips non-Pod targetRefs', () => {
@@ -358,9 +358,9 @@ describe('parseServicesJson / parseEndpointsJson', () => {
         },
       ],
     });
-    assert.equal(endpoints[0].pods.length, 1);
-    assert.equal(endpoints[0].pods[0].name, 'pod-a');
-    assert.equal(endpoints[0].ports[0].port, 80);
+    assert.equal(endpoints[0]?.pods.length, 1);
+    assert.equal(endpoints[0]?.pods[0]?.name, 'pod-a');
+    assert.equal(endpoints[0]?.ports[0]?.port, 80);
   });
 });
 
@@ -368,9 +368,9 @@ describe('parseCiliumPoliciesJson / ciliumPolicySelectsService / policyRequiresA
   it('detects authentication-required rules', () => {
     const policies = parseCiliumPoliciesJson(JSON.parse(AUTH_POLICY_JSON), false);
     assert.equal(policies.length, 1);
-    assert.equal(policies[0].requiresAuth, true);
-    assert.equal(policies[0].clusterwide, false);
-    assert.deepEqual(policies[0].endpointSelectorLabels, { 'k8s:app': 'keycloak' });
+    assert.equal(policies[0]?.requiresAuth, true);
+    assert.equal(policies[0]?.clusterwide, false);
+    assert.deepEqual(policies[0]?.endpointSelectorLabels, { 'k8s:app': 'keycloak' });
     const plain = parseCiliumPoliciesJson(
       {
         items: [
@@ -382,7 +382,7 @@ describe('parseCiliumPoliciesJson / ciliumPolicySelectsService / policyRequiresA
       },
       false
     );
-    assert.equal(plain[0].requiresAuth, false);
+    assert.equal(plain[0]?.requiresAuth, false);
   });
 
   it('matches a policy by service selector, namespace, and namespace label', () => {
@@ -439,18 +439,18 @@ describe('scanMeshIdentities', () => {
     const identities = await scanMeshIdentities(baseDeps({ runKubectl: run }));
     assert.equal(identities.length, 1);
     const id = identities[0];
-    assert.equal(id.podName, 'keycloak-0');
-    assert.equal(id.namespace, 'keycloak');
-    assert.equal(id.serviceAccount, 'keycloak-sa');
-    assert.equal(id.spiffeId, 'spiffe://cluster.local/ns/keycloak/sa/keycloak-sa');
+    assert.equal(id?.podName, 'keycloak-0');
+    assert.equal(id?.namespace, 'keycloak');
+    assert.equal(id?.serviceAccount, 'keycloak-sa');
+    assert.equal(id?.spiffeId, 'spiffe://cluster.local/ns/keycloak/sa/keycloak-sa');
     // Expected cert fields are read from the fixture PEM itself, not invented.
-    assert.equal(id.certSerial, TEST_CERT.serialNumber);
-    assert.equal(id.issuer, TEST_CERT.issuer);
-    assert.equal(id.validFrom, new Date(Date.parse(TEST_CERT.validFrom)).toISOString());
-    assert.equal(id.validTo, new Date(Date.parse(TEST_CERT.validTo)).toISOString());
+    assert.equal(id?.certSerial, TEST_CERT.serialNumber);
+    assert.equal(id?.issuer, TEST_CERT.issuer);
+    assert.equal(id?.validFrom, new Date(Date.parse(TEST_CERT.validFrom)).toISOString());
+    assert.equal(id?.validTo, new Date(Date.parse(TEST_CERT.validTo)).toISOString());
     const expectedDays = Math.floor((Date.parse(TEST_CERT.validTo) - NOW_MS) / 86400000);
-    assert.equal(id.daysUntilExpiration, expectedDays);
-    assert.equal(id.status, 'VALID');
+    assert.equal(id?.daysUntilExpiration, expectedDays);
+    assert.equal(id?.status, 'VALID');
     // The module called the right real operations with the right args.
     assert.deepEqual(
       calls.map((c) => c.args.join(' ')),
@@ -680,7 +680,7 @@ describe('enforceStrictMtls', () => {
     // The re-read is a cluster-wide list: the policy name (built from
     // the request namespace) never appears in kubectl argv.
     const readCall = calls[readIdx];
-    assert.deepEqual(readCall.args, ['get', 'ciliumclusterwidenetworkpolicies', '-o', 'json']);
+    assert.deepEqual(readCall?.args, ['get', 'ciliumclusterwidenetworkpolicies', '-o', 'json']);
   });
 
   it('returns success:false for an unknown namespace and applies nothing', async () => {
