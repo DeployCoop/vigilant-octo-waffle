@@ -39,6 +39,8 @@
 #
 # Resources are modest single-node values (the chart leaves them
 # unset by default); there is nothing else to override.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata:
   name: runtime-class-manager-${THIS_NAMESPACE}
   namespace: argocd
@@ -53,6 +55,7 @@ spec:
       selfHeal: true
     syncOptions:
     - ServerSideApply=false
+    - CreateNamespace=true
   source:
     repoURL: oci://ghcr.io/spinframework/charts/runtime-class-manager
     chart: runtime-class-manager

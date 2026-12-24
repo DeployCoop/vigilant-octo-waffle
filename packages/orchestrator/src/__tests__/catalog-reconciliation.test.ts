@@ -77,4 +77,25 @@ describe('catalog reconciliation (Batch H)', () => {
     assert.equal(catalogIdForArgoDir('seaweedFS'), 'seaweedfs');
     assert.ok(fs.existsSync(path.join(root, 'argo', 'seaweedFS', 'argocd.yaml')));
   });
+  it('every argo manifest is a complete Application with CreateNamespace', () => {
+    // Wart batch 2026-12-24: 47/52 manifests lacked the
+    // apiVersion/kind header (not kubectl-appliable by hand) and
+    // 49/52 lacked CreateNamespace=true (hand-apply sync failed on a
+    // fresh namespace; kasm lab-proven 2026-12-16). Pin both.
+    const dirs = fs
+      .readdirSync(path.join(root, 'argo'), { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name);
+    let checked = 0;
+    for (const dir of dirs) {
+      const manifest = path.join(root, 'argo', dir, 'argocd.yaml');
+      if (!fs.existsSync(manifest)) continue;
+      const text = fs.readFileSync(manifest, 'utf-8');
+      assert.match(text, /^apiVersion: argoproj\.io\/v1alpha1$/m, `argo/${dir} apiVersion`);
+      assert.match(text, /^kind: Application$/m, `argo/${dir} kind`);
+      assert.match(text, /^- CreateNamespace=true$|^\s+- CreateNamespace=true$/m, `argo/${dir} CreateNamespace`);
+      checked += 1;
+    }
+    assert.ok(checked >= 50, `expected >=50 manifests, checked ${checked}`);
+  });
 });
