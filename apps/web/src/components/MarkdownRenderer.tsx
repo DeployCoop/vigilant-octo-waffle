@@ -364,7 +364,9 @@ function renderInlineText(text: string): React.ReactNode[] {
       return (
         <a
           key={index}
-          href={linkUrl}
+          // encodeURI is defense-in-depth on top of the scheme
+          // allowlist above (and a no-op for well-formed URLs).
+          href={encodeURI(linkUrl)}
           className="text-sky-400 hover:text-sky-300 underline underline-offset-2 transition-colors"
           target={linkUrl.startsWith('http') ? '_blank' : undefined}
           rel={linkUrl.startsWith('http') ? 'noopener noreferrer' : undefined}
