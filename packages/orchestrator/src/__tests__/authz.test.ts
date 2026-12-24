@@ -364,8 +364,8 @@ describe('authz store parsing', () => {
   it('parses a valid YAML store', () => {
     const store = parseAuthzStore(sampleYaml);
     assert.equal(store.principals.length, 1);
-    assert.equal(store.principals[0].grants?.[0].scope?.appId, 'harbor');
-    assert.deepEqual(store.principals[0].revocations, ['secrets:read']);
+    assert.equal(store.principals[0]?.grants?.[0]?.scope?.appId, 'harbor');
+    assert.deepEqual(store.principals[0]?.revocations, ['secrets:read']);
   });
 
   it('round-trips through serialize/parse', () => {
@@ -442,7 +442,7 @@ describe('authz store mutations', () => {
     assert.equal(store.principals.length, 2);
     store = upsertPrincipal(store, principal({ id: 'p_b', role: 'operator' }));
     assert.equal(store.principals.length, 2);
-    assert.equal(store.principals[1].role, 'operator');
+    assert.equal(store.principals[1]?.role, 'operator');
   });
 
   it('removes principals and rejects unknown ids', () => {

@@ -73,10 +73,10 @@ kubectl get ingress -A
 `;
       const detected = detectManifestPatch(sampleMarkdown);
       assert.equal(detected.length, 1);
-      assert.equal(detected[0].kind, 'Ingress');
-      assert.equal(detected[0].name, 'spegel-ingress');
-      assert.equal(detected[0].namespace, 'kube-system');
-      assert.equal(detected[0].targetAppId, 'spegel');
+      assert.equal(detected[0]?.kind, 'Ingress');
+      assert.equal(detected[0]?.name, 'spegel-ingress');
+      assert.equal(detected[0]?.namespace, 'kube-system');
+      assert.equal(detected[0]?.targetAppId, 'spegel');
     });
 
     it('registers in-cluster Ollama and vLLM in APP_CATALOG with valid ArgoCD manifests', () => {
