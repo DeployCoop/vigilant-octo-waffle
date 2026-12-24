@@ -84,6 +84,8 @@ export interface RolloutsDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Project root for kubectl cwd (default: findProjectRoot()). */
   projectRoot?: string;
+  /** kubectl JSON reads for listRollouts (default: execFileAsync). */
+  execKubectl?: (args: string[]) => Promise<{ stdout: string }>;
 }
 
 function defaultProbeCluster(): Promise<boolean> {
@@ -310,13 +312,18 @@ async function verifyRolloutPhase(
   return { accepted: false, last: last as RolloutTarget };
 }
 
-export async function listRollouts(namespace?: string): Promise<RolloutInfo[]> {
+export async function listRollouts(
+  namespace?: string,
+  deps: RolloutsDeps = {}
+): Promise<RolloutInfo[]> {
+  const execKubectl =
+    deps.execKubectl ?? ((args: string[]) => execFileAsync('kubectl', args));
   const rollouts: RolloutInfo[] = [];
   const nsArgs = namespace && namespace !== 'all' ? ['-n', namespace] : ['-A'];
 
   try {
     // 1. Try querying argo rollouts CRD if installed
-    const { stdout } = await execFileAsync('kubectl', ['get', 'rollouts', ...nsArgs, '-o', 'json']).catch(() => ({ stdout: '' }));
+    const { stdout } = await execKubectl(['get', 'rollouts', ...nsArgs, '-o', 'json']).catch(() => ({ stdout: '' }));
     if (stdout.trim().startsWith('{')) {
       const parsed = JSON.parse(stdout);
       const items = parsed.items || [];
@@ -324,33 +331,35 @@ export async function listRollouts(namespace?: string): Promise<RolloutInfo[]> {
         const name = item.metadata?.name || 'rollout';
         const ns = item.metadata?.namespace || 'default';
         const key = `${ns}/${name}`;
-        const weight = inMemoryCanaryWeights.get(key) ?? (item.status?.canary?.weights?.canary || 20);
+        const weight = inMemoryCanaryWeights.get(key) ?? item.status?.canary?.weights?.canary ?? 0;
 
         rollouts.push({
           name,
           namespace: ns,
           status: item.status?.phase || 'Progressing',
           canaryWeight: weight,
-          currentStep: item.status?.currentStepIndex || 2,
-          totalSteps: item.spec?.strategy?.canary?.steps?.length || 5,
-          stableRevision: item.status?.stableRS || 'v1.0.0',
-          canaryRevision: item.status?.canary?.activeRS || 'v1.1.0-canary',
+          currentStep: item.status?.currentStepIndex ?? 0,
+          totalSteps: item.spec?.strategy?.canary?.steps?.length ?? 0,
+          stableRevision: item.status?.stableRS || 'unknown',
+          canaryRevision: item.status?.canary?.activeRS || 'unknown',
           replicas: {
-            desired: item.spec?.replicas || 3,
-            stable: item.status?.replicas || 2,
-            canary: item.status?.canary?.replicas || 1,
+            desired: item.spec?.replicas ?? 0,
+            stable: item.status?.replicas ?? 0,
+            canary: item.status?.canary?.replicas ?? 0,
           },
           strategy: 'canary',
-          lastUpdated: item.metadata?.creationTimestamp || new Date().toISOString(),
+          lastUpdated: item.metadata?.creationTimestamp || '',
         });
       }
     }
   } catch {}
 
-  // If no CRD rollouts found, discover standard user deployments and project them into canary models
+  // If no CRD rollouts found, list standard user deployments with
+  // their real state. A plain Deployment has no canary: weight/step
+  // are 0 and canaryRevision is 'none', never invented versions.
   if (rollouts.length === 0) {
     try {
-      const { stdout } = await execFileAsync('kubectl', ['get', 'deployments', ...nsArgs, '-o', 'json']).catch(() => ({ stdout: '' }));
+      const { stdout } = await execKubectl(['get', 'deployments', ...nsArgs, '-o', 'json']).catch(() => ({ stdout: '' }));
       if (stdout.trim().startsWith('{')) {
         const parsed = JSON.parse(stdout) as k8s.V1DeploymentList;
         const items = (parsed.items || []).filter((d) => {
@@ -362,25 +371,37 @@ export async function listRollouts(namespace?: string): Promise<RolloutInfo[]> {
           const name = dep.metadata?.name || 'app';
           const ns = dep.metadata?.namespace || 'default';
           const key = `${ns}/${name}`;
-          const currentWeight = inMemoryCanaryWeights.get(key) ?? 15;
-          const desired = dep.spec?.replicas || 2;
+          const currentWeight = inMemoryCanaryWeights.get(key) ?? 0;
+          const desired = dep.spec?.replicas ?? 0;
+          const ready = dep.status?.readyReplicas ?? 0;
+          // Real revision identity: the deployment revision annotation
+          // plus the first container image, when present. No invented
+          // canary revision — a plain Deployment has none.
+          const revision = dep.metadata?.annotations?.['deployment.kubernetes.io/revision'];
+          const image = dep.spec?.template?.spec?.containers?.[0]?.image;
+          const stableRevision =
+            [revision ? `rev ${revision}` : null, image].filter(Boolean).join(' ') || 'unknown';
+          const paused = dep.spec?.paused === true;
+          const progressing = (dep.status?.conditions ?? []).some(
+            (c) => c.type === 'Progressing' && c.status === 'True' && c.reason !== 'NewReplicaSetAvailable'
+          );
 
           rollouts.push({
             name,
             namespace: ns,
-            status: 'Progressing',
+            status: paused ? 'Paused' : progressing || ready < desired ? 'Progressing' : 'Healthy',
             canaryWeight: currentWeight,
-            currentStep: currentWeight === 0 ? 0 : currentWeight === 100 ? 5 : Math.ceil(currentWeight / 20),
-            totalSteps: 5,
-            stableRevision: 'v1.4.2',
-            canaryRevision: 'v1.5.0-rc1',
+            currentStep: 0,
+            totalSteps: 0,
+            stableRevision,
+            canaryRevision: 'none',
             replicas: {
               desired,
-              stable: Math.max(1, desired - 1),
-              canary: 1,
+              stable: ready,
+              canary: 0,
             },
             strategy: 'canary',
-            lastUpdated: new Date().toISOString(),
+            lastUpdated: dep.metadata?.creationTimestamp || '',
           });
         }
       }
