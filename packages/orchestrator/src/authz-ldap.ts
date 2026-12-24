@@ -71,7 +71,7 @@ export type LdapTransportFactory = (
 export function escapeLdapFilter(value: string): string {
   let out = '';
   for (let i = 0; i < value.length; i++) {
-    const ch = value[i];
+    const ch = value.charAt(i);
     switch (ch) {
       case '\\':
         out += '\\5c';
@@ -102,7 +102,7 @@ export function escapeLdapDnValue(value: string): string {
   if (!value) return '';
   let out = '';
   for (let i = 0; i < value.length; i++) {
-    const ch = value[i];
+    const ch = value.charAt(i);
     if (i === 0 && (ch === ' ' || ch === '#')) {
       out += '\\' + ch;
     } else if (i === value.length - 1 && ch === ' ') {
@@ -372,7 +372,8 @@ export function berEncodeInteger(val: number): Buffer {
     bytes.unshift(v & 0xff);
     v >>= 8;
   }
-  if (bytes[0] & 0x80) bytes.unshift(0x00);
+  const firstByte = bytes[0];
+  if (firstByte !== undefined && firstByte & 0x80) bytes.unshift(0x00);
   return berEncodeElement(0x02, Buffer.from(bytes));
 }
 
@@ -403,8 +404,9 @@ export interface BerElement {
 export function berDecodeElement(buf: Buffer, offset = 0): BerElement | null {
   if (offset >= buf.length) return null;
   const tag = buf[offset];
-  if (offset + 1 >= buf.length) return null;
+  if (tag === undefined || offset + 1 >= buf.length) return null;
   const lenByte = buf[offset + 1];
+  if (lenByte === undefined) return null;
   let len = 0;
   let headerLength = 2;
   if ((lenByte & 0x80) === 0) {
@@ -414,7 +416,7 @@ export function berDecodeElement(buf: Buffer, offset = 0): BerElement | null {
     if (numOctets === 0 || numOctets > 4 || offset + 2 + numOctets > buf.length) return null;
     headerLength = 2 + numOctets;
     for (let i = 0; i < numOctets; i++) {
-      len = (len << 8) | buf[offset + 2 + i];
+      len = (len << 8) | (buf[offset + 2 + i] ?? 0);
     }
   }
   const totalLength = headerLength + len;
@@ -442,7 +444,7 @@ export function berDecodeChildren(buf: Buffer): BerElement[] {
 export function berDecodeInt(buf: Buffer): number {
   let val = 0;
   for (let i = 0; i < buf.length; i++) {
-    val = (val << 8) | buf[i];
+    val = (val << 8) | (buf[i] ?? 0);
   }
   return val;
 }
@@ -593,23 +595,23 @@ class LdapClientSession {
       if (!msg) break;
       this.buffer = this.buffer.subarray(msg.totalLength);
       const children = berDecodeChildren(msg.value);
-      if (children.length < 2) continue;
-      const msgId = berDecodeInt(children[0].value);
-      const op = children[1];
+      const [idEl, op] = children;
+      if (!idEl || !op) continue;
+      const msgId = berDecodeInt(idEl.value);
       const handler = this.pending.get(msgId);
       if (!handler) continue;
 
       if (op.tag === 0x64) {
         // SearchResultEntry [APPLICATION 4]
-        const entryParts = berDecodeChildren(op.value);
-        if (entryParts.length >= 2) {
-          const dn = entryParts[0].value.toString('utf-8');
+        const [dnEl, attrsEl] = berDecodeChildren(op.value);
+        if (dnEl && attrsEl) {
+          const dn = dnEl.value.toString('utf-8');
           const attrs: Record<string, string[]> = {};
-          for (const attrSeq of berDecodeChildren(entryParts[1].value)) {
-            const kv = berDecodeChildren(attrSeq.value);
-            if (kv.length >= 2) {
-              const name = kv[0].value.toString('utf-8').toLowerCase();
-              const vals = berDecodeChildren(kv[1].value).map((v) => v.value.toString('utf-8'));
+          for (const attrSeq of berDecodeChildren(attrsEl.value)) {
+            const [nameEl, valsEl] = berDecodeChildren(attrSeq.value);
+            if (nameEl && valsEl) {
+              const name = nameEl.value.toString('utf-8').toLowerCase();
+              const vals = berDecodeChildren(valsEl.value).map((v) => v.value.toString('utf-8'));
               attrs[name] = vals;
             }
           }
@@ -618,9 +620,8 @@ class LdapClientSession {
       } else if (op.tag === 0x61 || op.tag === 0x65) {
         // BindResponse [APPLICATION 1] or SearchResultDone [APPLICATION 5]
         const resParts = berDecodeChildren(op.value);
-        const resultCode = resParts.length > 0 ? berDecodeInt(resParts[0].value) : 1;
-        const diagnosticMessage =
-          resParts.length > 2 ? resParts[2].value.toString('utf-8') : '';
+        const resultCode = resParts[0] ? berDecodeInt(resParts[0].value) : 1;
+        const diagnosticMessage = resParts[2]?.value.toString('utf-8') ?? '';
         this.pending.delete(msgId);
         handler.resolve({ resultCode, diagnosticMessage, entries: handler.entries });
       }
@@ -730,6 +731,9 @@ export async function authenticateVowLdapUser(
       }
 
       const entry = userSearch.entries[0];
+      if (!entry) {
+        return { authenticated: false, error: 'Invalid username or password' };
+      }
       userDn = entry.dn;
       const lockedAttr = entry.attributes['pwdaccountlockedtime']?.[0];
       if (lockedAttr) {

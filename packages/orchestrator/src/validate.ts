@@ -111,6 +111,7 @@ export function firstSubcommand(
 ): string | undefined {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (arg === undefined) continue;
     if (arg === '--') return args[i + 1];
     if (valueFlags.has(arg)) {
       i++;
@@ -131,6 +132,7 @@ function positionalsAfterSubcommand(
   let seenSubcommand = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (arg === undefined) continue;
     if (arg === '--') {
       if (!seenSubcommand && args[i + 1]) {
         seenSubcommand = true;
@@ -292,6 +294,7 @@ function sshRejection(binary: string, args: string[], policy: CommandPolicy): st
   const localExecKeys = ['proxycommand', 'localcommand', 'permitlocalcommand', 'pkcs11provider', 'securitykeyprovider'];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (arg === undefined) continue;
     if (arg === '-F' || (arg.startsWith('-F') && arg.length > 2)) {
       return `${binary} -F (custom config file) is forbidden: the config can contain ProxyCommand`;
     }
@@ -412,7 +415,7 @@ function kubectlRejection(
     }
     if (sub === 'get' || sub === 'describe') {
       const resource = positionalsAfterSubcommand(args, KUBECTL_VALUE_FLAGS)[0] ?? '';
-      const type = resource.split('/')[0].toLowerCase();
+      const type = (resource.split('/')[0] ?? '').toLowerCase();
       if (type === 'secret' || type === 'secrets' || type.startsWith('secret.')) {
         return `kubectl ${sub} secrets is forbidden through the generic executor (use the permission-gated secrets routes)`;
       }
@@ -499,6 +502,7 @@ function hubbleRejection(args: string[]): string | null {
   let positionals = 0;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (arg === undefined) continue;
     if (arg === '--') {
       return 'hubble "--" (flag terminator) is forbidden: it would let a later token be read as a positional';
     }
@@ -731,6 +735,9 @@ export function validateCommand(
       }
     }
     const scriptTarget = rawArgs[0];
+    if (scriptTarget === undefined) {
+      return { allowed: false, reason: 'Interactive bash or empty arguments are not permitted' };
+    }
     const resolvedTarget = path.resolve(cwd, scriptTarget);
     const resolvedCwd = path.resolve(cwd);
     if (!resolvedTarget.startsWith(resolvedCwd + path.sep) && resolvedTarget !== resolvedCwd) {

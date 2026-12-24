@@ -214,10 +214,12 @@ export function loadProjectEnvFiles(projectRoot: string): Record<string, string>
       const line = raw.trim();
       if (!line || line.startsWith('#')) continue;
       const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
-      if (!m || m[1] in out) continue;
-      let v = m[2].trim();
+      const key = m?.[1];
+      const rawValue = m?.[2];
+      if (key === undefined || rawValue === undefined || key in out) continue;
+      let v = rawValue.trim();
       if ((v.startsWith("'") && v.endsWith("'")) || (v.startsWith('"') && v.endsWith('"'))) v = v.slice(1, -1);
-      out[m[1]] = v;
+      out[key] = v;
     }
   }
   return out;

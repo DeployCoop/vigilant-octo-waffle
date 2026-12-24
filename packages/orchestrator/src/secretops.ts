@@ -225,7 +225,7 @@ function scanLeaks(pods: PodSpecInfo[], configMaps: ConfigMapInfo[]): SecretLeak
       for (const arg of container.args) {
         const detected = classifyValue(arg, arg);
         if (!detected) continue;
-        const key = arg.includes('=') ? arg.split('=')[0] : arg.slice(0, 24);
+        const key = arg.includes('=') ? (arg.split('=')[0] ?? arg) : arg.slice(0, 24);
         push(pod.name, pod.namespace, 'CONTAINER_ARG', key, arg, detected);
       }
     }
@@ -236,8 +236,10 @@ function scanLeaks(pods: PodSpecInfo[], configMaps: ConfigMapInfo[]): SecretLeak
   );
   for (const cm of sortedMaps) {
     for (const key of Object.keys(cm.data).sort()) {
-      const detected = classifyValue(key, cm.data[key]);
-      if (detected) push(cm.name, cm.namespace, 'CONFIGMAP', key, cm.data[key], detected);
+      const value = cm.data[key];
+      if (value === undefined) continue;
+      const detected = classifyValue(key, value);
+      if (detected) push(cm.name, cm.namespace, 'CONFIGMAP', key, value, detected);
     }
   }
   return leaks;

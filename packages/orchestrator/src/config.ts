@@ -37,7 +37,9 @@ export function parseDefaultEnv(content: string): Record<string, string> {
       const standardMatch = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
       if (standardMatch) {
         const [, key, val] = standardMatch;
-        env[key] = val.replace(/^["']|["']$/g, '').trim();
+        if (key !== undefined && val !== undefined) {
+          env[key] = val.replace(/^["']|["']$/g, '').trim();
+        }
       }
       continue;
     }
@@ -113,16 +115,17 @@ export function parseEnvFile(content: string): Record<string, string> {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
     const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
-    if (match) {
-      const [, key, rawVal] = match;
+    const [, key, rawVal] = match ?? [];
+    if (key !== undefined && rawVal !== undefined) {
       let val = rawVal.trim();
       if (val.startsWith('"')) {
         let parsed = '';
         let closed = false;
         for (let i = 1; i < val.length; i++) {
-          const ch = val[i];
-          if (ch === '\\' && i + 1 < val.length && '\\$`"'.includes(val[i + 1])) {
-            parsed += val[i + 1];
+          const ch = val.charAt(i);
+          const next = val[i + 1];
+          if (ch === '\\' && next !== undefined && '\\$`"'.includes(next)) {
+            parsed += next;
             i++;
           } else if (ch === '"') {
             closed = true;
@@ -161,9 +164,10 @@ export function parseEnablerFile(content: string): Record<string, boolean> {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
     const match = trimmed.match(/^([A-Za-z0-9_]+)=(true|false)$/i);
-    if (match) {
-      const key = match[1].toUpperCase();
-      const value = match[2].toLowerCase() === 'true';
+    const [, matchKey, matchValue] = match ?? [];
+    if (matchKey !== undefined && matchValue !== undefined) {
+      const key = matchKey.toUpperCase();
+      const value = matchValue.toLowerCase() === 'true';
       enablers[key] = value;
       // Single enabler standard is THIS_FOO_ENABLED (Batch H).
       // Mirror legacy bare FOO_ENABLED entries (and vice versa) so

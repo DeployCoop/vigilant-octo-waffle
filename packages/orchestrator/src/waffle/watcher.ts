@@ -170,7 +170,7 @@ export class WaffleWatcher extends EventEmitter {
       // Find matching pipeline step
       const matchedStep =
         stepsMap.get(target.name.toLowerCase()) ||
-        stepsMap.get(target.image.split('/')[0].toLowerCase()) ||
+        stepsMap.get((target.image.split('/')[0] ?? target.image).toLowerCase()) ||
         stepsMap.get(path.basename(target.image).toLowerCase());
 
       // Resolve chart directory in charts/

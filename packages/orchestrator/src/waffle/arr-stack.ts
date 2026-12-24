@@ -165,7 +165,7 @@ export interface ArrImagePin {
   verifiedVia: string;
 }
 
-export const ARR_IMAGE_PINS: Record<string, ArrImagePin> = {
+export const ARR_IMAGE_PINS = {
   sonarr: {
     repository: 'ghcr.io/home-operations/sonarr',
     tag: '4.0.16',
@@ -235,7 +235,7 @@ export const ARR_IMAGE_PINS: Record<string, ArrImagePin> = {
     digest: 'sha256:ccddd8e5c5b026790b447f4c97937751083227584c793864db218b460def7959',
     verifiedVia: 'GHCR manifest 200 (= seerr-chart 3.11.1 appVersion)',
   },
-};
+} as const satisfies Record<string, ArrImagePin>;
 
 // ============================================================================
 // Options
@@ -536,7 +536,7 @@ function servarrStep(
   tz: string,
 ): WaffleStep {
   const pin = ARR_IMAGE_PINS[id];
-  const names: Record<string, string> = {
+  const names: Record<'sonarr' | 'radarr' | 'lidarr', string> = {
     sonarr: 'Sonarr TV Manager',
     radarr: 'Radarr Movie Manager',
     lidarr: 'Lidarr Music Manager',
