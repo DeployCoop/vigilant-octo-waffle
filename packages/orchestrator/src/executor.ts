@@ -336,7 +336,13 @@ export class ProcessManager {
     // result without a spawnable normalization fails closed.
     const effectiveCmd = spawnableCommand(validation.normalizedCommand);
     const effectiveArgs = validation.normalizedArgs;
-    if (!validation.allowed || effectiveCmd === undefined || effectiveArgs === undefined) {
+    const effectiveCwd = validation.normalizedCwd;
+    if (
+      !validation.allowed ||
+      effectiveCmd === undefined ||
+      effectiveArgs === undefined ||
+      effectiveCwd === undefined
+    ) {
       throw new Error(
         `Command execution rejected by orchestrator allowlist: ${validation.reason ?? 'no spawnable normalization'}`
       );
@@ -387,7 +393,7 @@ export class ProcessManager {
 
     try {
       const child = spawn(effectiveCmd, effectiveArgs, {
-        cwd: options.cwd,
+        cwd: effectiveCwd,
         env: spawnEnv,
         shell: false,
       });

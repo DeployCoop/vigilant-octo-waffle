@@ -313,3 +313,19 @@ test('buildSingleTarget still accepts a well-formed target (dry run)', async () 
     true
   );
 });
+
+test('validateCommand normalizes cwd to a verified directory (CodeQL #321)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-cwd-'));
+  const link = path.join(dir, 'link');
+  fs.symlinkSync(dir, link);
+  const ok = validateCommand('kubectl', ['get', 'pods'], link, 'internal');
+  assert.equal(ok.allowed, true);
+  assert.equal(ok.normalizedCwd, fs.realpathSync(dir));
+  // Nonexistent cwd and file-as-cwd fail closed instead of spawn ENOENT.
+  const missing = validateCommand('kubectl', ['get', 'pods'], path.join(dir, 'nope'), 'internal');
+  assert.equal(missing.allowed, false);
+  assert.match(missing.reason ?? '', /Working directory/);
+  const file = path.join(dir, 'file.txt');
+  fs.writeFileSync(file, 'x');
+  assert.equal(validateCommand('kubectl', ['get', 'pods'], file, 'internal').allowed, false);
+});
