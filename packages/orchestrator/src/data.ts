@@ -1,5 +1,5 @@
 import { createHash, createHmac } from 'node:crypto';
-import { execFileAsync, assertK8sLabel } from './exec-argv.js';
+import { execFileAsync, assertK8sLabel, assertK8sObjectName } from './exec-argv.js';
 import { loadProjectConfig } from './config.js';
 
 export interface S3BucketInfo {
@@ -238,7 +238,7 @@ export async function executePostgresQuery(
   // as SQL (the data:query permission), but it must never be re-parsed by
   // a shell on this host — the old string form only escaped double quotes,
   // so $(...) / backticks in the query executed locally.
-  assertK8sLabel(podName, 'pod name');
+  assertK8sObjectName(podName, 'pod name');
   const { stdout } = await execFileAsync(
     'kubectl',
     ['exec', '-n', ns, podName, '--', 'psql', '-U', user, '-d', db, '-c', trimmed, '-A', '-F', '\t'],

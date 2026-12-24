@@ -332,9 +332,15 @@ export function isK8sLabel(value: string): boolean {
   return /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(value) && value.length <= 63;
 }
 
-/** RFC 1123 subdomain (application names, release names, cluster names). */
+/** RFC 1123 subdomain (application names, release names, cluster
+ * names, node names, pod names): dot-separated labels, each label
+ * alphanumeric at both ends. Dotted hostnames (node1.example.com,
+ * ip-10-0-0-1.ec2.internal) are legal here; 'a..b' / 'a-.b' are not. */
 export function isK8sObjectName(value: string): boolean {
-  return /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(value) && value.length <= 253;
+  return (
+    /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/.test(value) &&
+    value.length <= 253
+  );
 }
 
 export function assertK8sObjectName(value: string, what: string): string {

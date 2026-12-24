@@ -114,7 +114,7 @@ describe('k3s node names (S1-L4)', () => {
       assert.throws(() => cordonK3sNode(fixtureRoot, bad), /Invalid node name/);
       assert.throws(() => uncordonK3sNode(fixtureRoot, bad), /Invalid node name/);
     }
-    // Not a label at all (uppercase, dots, spaces) — also rejected.
+    // Not a legal name at all (uppercase, underscore) — also rejected.
     assert.throws(() => drainK3sNode(fixtureRoot, 'Node_1'), /Invalid node name/);
     assert.throws(() => drainK3sNode(fixtureRoot, ''), /Invalid node name/);
   });
@@ -129,6 +129,9 @@ describe('k3s node names (S1-L4)', () => {
     const cordon = cordonK3sNode(fixtureRoot, 'node-2');
     assert.ok(cordon.args.includes('cordon'));
     assert.ok(cordon.args.includes('node-2'));
+    // Dotted hostname node names are legal (RFC 1123 subdomain).
+    const dotted = drainK3sNode(fixtureRoot, 'node1.example.com');
+    assert.ok(dotted.args.includes('node1.example.com'));
   });
 
   it('rejects a dash-led drain timeout and snapshot name', () => {
