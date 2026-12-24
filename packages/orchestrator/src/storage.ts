@@ -144,7 +144,7 @@ export async function labelNodesForStorage(
     const nodes = stdout.trim().split(/\s+/).filter(Boolean);
 
     for (const node of nodes) {
-      await execFileAsync('kubectl', ['label', 'node', node, `${key}=${value}`, '--overwrite'], { cwd: projectRoot, env });
+      await execFileAsync('kubectl', ['label', 'node', node, `${key}=${value}`, '--overwrite'], { cwd: projectRoot, cwdRoot: projectRoot, env });
       labeledNodes.push(node);
     }
   } catch {
@@ -334,8 +334,8 @@ export async function deployOpenEBS(
 
   const chartTarget = localChart || 'openebs/openebs';
   if (!localChart) {
-    await execFileAsync('helm', ['repo', 'add', 'openebs', 'https://openebs.github.io/openebs'], { cwd: projectRoot }).catch(() => {});
-    await execFileAsync('helm', ['repo', 'update', 'openebs'], { cwd: projectRoot }).catch(() => {});
+    await execFileAsync('helm', ['repo', 'add', 'openebs', 'https://openebs.github.io/openebs'], { cwd: projectRoot, cwdRoot: projectRoot }).catch(() => {});
+    await execFileAsync('helm', ['repo', 'update', 'openebs'], { cwd: projectRoot, cwdRoot: projectRoot }).catch(() => {});
   }
 
   const releaseName = 'openebs';
@@ -371,7 +371,7 @@ export async function deployOpenEBS(
   let stdout = '';
   let stderr: string;
   try {
-    const res = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, env: executionEnv });
+    const res = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, cwdRoot: projectRoot, env: executionEnv });
     stdout = res.stdout;
     stderr = res.stderr;
   } catch (err) {
@@ -423,8 +423,8 @@ export async function deployCsiDriverNfs(
 
   await applyInitializerDirectory(projectRoot, 'init/pre-csi-nfs');
 
-  await execFileAsync('helm', ['repo', 'add', 'csi-driver-nfs', 'https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts'], { cwd: projectRoot }).catch(() => {});
-  await execFileAsync('helm', ['repo', 'update', 'csi-driver-nfs'], { cwd: projectRoot }).catch(() => {});
+  await execFileAsync('helm', ['repo', 'add', 'csi-driver-nfs', 'https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts'], { cwd: projectRoot, cwdRoot: projectRoot }).catch(() => {});
+  await execFileAsync('helm', ['repo', 'update', 'csi-driver-nfs'], { cwd: projectRoot, cwdRoot: projectRoot }).catch(() => {});
 
   const cmdArgs = [
     'upgrade', '--install', 'csi-driver-nfs', 'csi-driver-nfs/csi-driver-nfs',
@@ -438,7 +438,7 @@ export async function deployCsiDriverNfs(
     ...config.raw,
     KUBECONFIG: process.env.KUBECONFIG || (fs.existsSync('/etc/rancher/k3s/k3s.yaml') ? '/etc/rancher/k3s/k3s.yaml' : undefined),
   };
-  const { stdout, stderr } = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, env: executionEnv });
+  const { stdout, stderr } = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, cwdRoot: projectRoot, env: executionEnv });
   return {
     success: true,
     output: (stdout + '\n' + stderr).trim(),
@@ -504,8 +504,8 @@ spec:
 `;
 
   const cleanup = async () => {
-    await execFileAsync('kubectl', ['delete', 'pod', podName, '-n', namespace, '--ignore-not-found', '--now'], { cwd: projectRoot }).catch(() => {});
-    await execFileAsync('kubectl', ['delete', 'pvc', pvcName, '-n', namespace, '--ignore-not-found', '--now'], { cwd: projectRoot }).catch(() => {});
+    await execFileAsync('kubectl', ['delete', 'pod', podName, '-n', namespace, '--ignore-not-found', '--now'], { cwd: projectRoot, cwdRoot: projectRoot }).catch(() => {});
+    await execFileAsync('kubectl', ['delete', 'pvc', pvcName, '-n', namespace, '--ignore-not-found', '--now'], { cwd: projectRoot, cwdRoot: projectRoot }).catch(() => {});
   };
 
   try {
@@ -527,10 +527,10 @@ spec:
     });
 
     // 3. Wait for pod completion (up to 90s)
-    await execFileAsync('kubectl', ['wait', '--for=condition=Ready=false', `pod/${podName}`, '-n', namespace, '--timeout=90s'], { cwd: projectRoot });
+    await execFileAsync('kubectl', ['wait', '--for=condition=Ready=false', `pod/${podName}`, '-n', namespace, '--timeout=90s'], { cwd: projectRoot, cwdRoot: projectRoot });
 
     // 4. Fetch logs
-    const { stdout: logs } = await execFileAsync('kubectl', ['logs', podName, '-n', namespace], { cwd: projectRoot });
+    const { stdout: logs } = await execFileAsync('kubectl', ['logs', podName, '-n', namespace], { cwd: projectRoot, cwdRoot: projectRoot });
 
     // Parse dd output: e.g. "104857600 bytes (105 MB, 100 MiB) copied, 0.428781 s, 245 MB/s"
     let speed = 0;

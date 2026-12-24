@@ -31,7 +31,7 @@ export async function listLocalImages(): Promise<LocalImage[]> {
       const parts = line.split('\t');
       if (parts.length >= 5) {
         const [repo, tag, id, sizeStr, created] = parts;
-        const sizeMb = parseFloat(sizeStr.replace(/[^\d.]/g, '')) || 50;
+        const sizeMb = parseFloat(sizeStr.replace(/[^\d.]/g, '')) || 0;
 
         images.push({
           repository: repo,
@@ -45,28 +45,9 @@ export async function listLocalImages(): Promise<LocalImage[]> {
     }
   } catch {}
 
-  // If docker CLI is not running directly on host, provide standby local image representations
-  if (images.length === 0) {
-    images.push(
-      {
-        repository: 'localhost:5001/vigilant-octo-waffle/web',
-        tag: 'latest',
-        digest: 'sha256:7c9e1f3a2b',
-        sizeMb: 142.5,
-        created: '2 hours ago',
-        isLocalRegistry: true,
-      },
-      {
-        repository: 'localhost:5001/demo-service',
-        tag: 'v1.0.0',
-        digest: 'sha256:b8a4f2c01d',
-        sizeMb: 85.2,
-        created: '1 day ago',
-        isLocalRegistry: true,
-      }
-    );
-  }
-
+  // Honest empty: Docker absent/down or zero images returns [].
+  // The previous standby entries invented two registry images with
+  // fake digests/sizes that the UI rendered as real contents.
   return images;
 }
 

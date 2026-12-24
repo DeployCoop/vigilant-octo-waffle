@@ -375,7 +375,7 @@ export function installLocalChart(
   }
 
   return processManager.runCommand('helm', args, {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
     env: config.raw,
   });
 }
@@ -398,7 +398,7 @@ export function uninstallLocalChart(
       assertK8sLabel(namespace, 'namespace'),
     ],
     {
-      cwd: projectRoot,
+      cwd: projectRoot, cwdRoot: projectRoot,
       env: config.raw,
     }
   );

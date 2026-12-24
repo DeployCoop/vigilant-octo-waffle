@@ -13,6 +13,8 @@ spec:
     automated:
       prune: true      # (Optional) cleans up removed resources
       selfHeal: true   # (Optional) attempts to revert out-of-sync resources
+    syncOptions:
+    - CreateNamespace=true
   source:
     repoURL: https://openbao.github.io/openbao-helm
     chart: openbao

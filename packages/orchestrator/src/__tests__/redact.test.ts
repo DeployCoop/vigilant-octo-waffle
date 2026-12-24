@@ -6,6 +6,8 @@ import {
   redactSecretValues,
   redactManifestText,
   scrubUrlCredentials,
+  isSecretKey,
+  secretValuesFromConfig,
 } from '../redact.js';
 import { provisionK3sBatchNodes } from '../k3s/join.js';
 
@@ -88,5 +90,45 @@ describe('batch-join target-less rejection (S1-H1)', () => {
       () => provisionK3sBatchNodes('/tmp', { targetsFile: '  ' }),
       /requires targets or targetsFile/
     );
+  });
+});
+
+describe('redaction scope: public certs and kubeconfig paths stay visible', () => {
+  it('does not treat certificates, CA data, or kubeconfig paths as secrets', () => {
+    for (const key of [
+      'certificate',
+      'clientCertificate',
+      'certificate-authority-data',
+      'kubeconfigPath',
+      'KUBECONFIG_PATH',
+      'author',
+      'authority',
+    ]) {
+      assert.equal(isSecretKey(key), false, key);
+    }
+    for (const key of ['kubeconfig', 'clientKey', 'tlsKey', 'authToken', 'authorization']) {
+      assert.equal(isSecretKey(key), true, key);
+    }
+  });
+
+  it('keeps --set tls.certificate and KUBECONFIG_PATH visible, masks inline kubeconfig', () => {
+    assert.deepEqual(
+      redactSensitiveArgs(['--set', 'tls.certificate=-----BEGIN CERTIFICATE-----']),
+      ['--set', 'tls.certificate=-----BEGIN CERTIFICATE-----']
+    );
+    assert.deepEqual(redactSensitiveArgs(['KUBECONFIG_PATH=/home/u/.kube/config']), [
+      'KUBECONFIG_PATH=/home/u/.kube/config',
+    ]);
+    const masked = redactSensitiveArgs(['--set', 'kubeconfig=apiVersion-v1-inline']);
+    assert.deepEqual(masked, ['--set', 'kubeconfig=[redacted]']);
+  });
+
+  it('secretValuesFromConfig skips CA certs and kubeconfig paths', () => {
+    const values = secretValuesFromConfig({
+      THIS_CA_CERTIFICATE: '-----BEGIN CERTIFICATE-----',
+      THIS_KUBECONFIG_PATH: '/home/u/.kube/config',
+      THIS_APP_TOKEN: 'tok-value-1234',
+    });
+    assert.deepEqual(values, ['tok-value-1234']);
   });
 });

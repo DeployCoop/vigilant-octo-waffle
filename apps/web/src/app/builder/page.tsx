@@ -244,6 +244,13 @@ CMD ["pnpm", "start"]`
               </tr>
             </thead>
             <tbody>
+              {images.length === 0 && (
+                <tr className="border-b border-slate-800/40">
+                  <td className="p-2.5 text-slate-500" colSpan={6}>
+                    No local images — Docker is unavailable or has no images.
+                  </td>
+                </tr>
+              )}
               {images.map((img, i) => (
                 <tr key={`${img.repository}-${img.tag}-${i}`} className="border-b border-slate-800/40 hover:bg-slate-800/30">
                   <td className="p-2.5 font-semibold text-slate-200">{img.repository}</td>

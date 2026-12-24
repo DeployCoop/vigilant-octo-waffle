@@ -105,7 +105,7 @@ export async function ensureDevCertificate(
   );
 
   try {
-    await execFileAsync('mkcert', ['-cert-file', certPath, '-key-file', keyPath, ...hostnames], { cwd: projectRoot });
+    await execFileAsync('mkcert', ['-cert-file', certPath, '-key-file', keyPath, ...hostnames], { cwd: projectRoot, cwdRoot: projectRoot });
     fs.chmodSync(keyPath, 0o600);
   } catch (err) {
     throw new Error(`Failed to generate mkcert certificate: ${err instanceof Error ? err.message : String(err)}`, { cause: err });

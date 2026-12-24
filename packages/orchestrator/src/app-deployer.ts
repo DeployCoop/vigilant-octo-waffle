@@ -261,7 +261,7 @@ export async function deployCatalogApp(
       });
 
       // Apply Application CRD directly to Kubernetes
-      await execFileAsync('kubectl', ['apply', '-f', '-'], { cwd: projectRoot, input: renderedManifest });
+      await execFileAsync('kubectl', ['apply', '-f', '-'], { cwd: projectRoot, cwdRoot: projectRoot, input: renderedManifest });
 
       // 4. Post-initializers (init/<appId> and init/<appId>_<ingress>),
       // unless the caller wires its own ingress (preview wiring).
@@ -289,7 +289,7 @@ export async function deployCatalogApp(
       const { stdout, stderr } = await execFileAsync(
         'helm',
         ['upgrade', '--install', appId, chartPath, '--namespace', targetNs, '--create-namespace', '--wait=legacy', '--timeout', timeout],
-        { cwd: projectRoot, env: config.raw }
+        { cwd: projectRoot, cwdRoot: projectRoot, env: config.raw }
       );
 
       if (!options.skipInitDirs) {
@@ -339,12 +339,12 @@ export async function removeCatalogApp(
   try {
     // Attempt ArgoCD app removal (--ignore-not-found, so a missing
     // Application is a success; any other failure is real).
-    const kubectlError = await execFileAsync('kubectl', ['delete', 'application', appId, '-n', 'argocd', '--ignore-not-found'], { cwd: projectRoot })
+    const kubectlError = await execFileAsync('kubectl', ['delete', 'application', appId, '-n', 'argocd', '--ignore-not-found'], { cwd: projectRoot, cwdRoot: projectRoot })
       .then(() => null)
       .catch((err: unknown) => errorMessage(err));
     // Attempt Helm uninstall. A missing release is benign (ArgoCD-only
     // app); any other failure is real.
-    const helmError = await execFileAsync('helm', ['uninstall', appId, '-n', targetNs], { cwd: projectRoot })
+    const helmError = await execFileAsync('helm', ['uninstall', appId, '-n', targetNs], { cwd: projectRoot, cwdRoot: projectRoot })
       .then(() => null)
       .catch((err: unknown) => errorMessage(err));
     const helmReleaseMissing =
@@ -398,7 +398,7 @@ export async function getCatalogAppStatus(
 
   try {
     // 1. Check Pods in target namespace
-    const { stdout: podsOut } = await execFileAsync('kubectl', ['get', 'pods', '-n', targetNs, '-o', 'json'], { cwd: projectRoot }).catch(() => ({ stdout: '{"items":[]}' }));
+    const { stdout: podsOut } = await execFileAsync('kubectl', ['get', 'pods', '-n', targetNs, '-o', 'json'], { cwd: projectRoot, cwdRoot: projectRoot }).catch(() => ({ stdout: '{"items":[]}' }));
     const podsData = JSON.parse(podsOut) as k8s.V1PodList;
 
     if (podsData.items && podsData.items.length > 0) {
@@ -422,7 +422,7 @@ export async function getCatalogAppStatus(
     }
 
     // 2. Check ArgoCD status
-    const { stdout: argoOut } = await execFileAsync('kubectl', ['get', 'application', appId, '-n', 'argocd', '-o', 'json'], { cwd: projectRoot }).catch(() => ({ stdout: '' }));
+    const { stdout: argoOut } = await execFileAsync('kubectl', ['get', 'application', appId, '-n', 'argocd', '-o', 'json'], { cwd: projectRoot, cwdRoot: projectRoot }).catch(() => ({ stdout: '' }));
     if (argoOut) {
       result.isDeployed = true;
       const argoData = JSON.parse(argoOut);

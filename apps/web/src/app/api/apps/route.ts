@@ -9,6 +9,7 @@ import {
   isValidEnablerName,
   validateDependencies,
   getTopologicalOrder,
+  buildIngressUrl,
 } from '@vow/orchestrator';
 import { authorizeRequest } from '@/lib/authz';
 import { apiError, routeError } from '@/lib/route-error';
@@ -41,7 +42,7 @@ export async function GET(req: Request) {
       if (isEnabled) {
         enabledAppIds.push(app.id);
       }
-      const ingressUrl = app.subdomain ? `https://${app.subdomain}.${domain}` : undefined;
+      const ingressUrl = buildIngressUrl(app.subdomain, domain);
 
       return {
         ...app,

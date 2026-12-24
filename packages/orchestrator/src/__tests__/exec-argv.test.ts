@@ -202,6 +202,16 @@ describe('input validators', () => {
   it('accepts legal names and rejects flag-shaped / illegal values', () => {
     assert.equal(assertK8sLabel('my-pod-1', 'pod name'), 'my-pod-1');
     assert.equal(assertK8sObjectName('app.example-1', 'application name'), 'app.example-1');
+    // Dotted hostnames are legal node/pod names (RFC 1123 subdomain).
+    assert.equal(assertK8sObjectName('node1.example.com', 'node name'), 'node1.example.com');
+    assert.equal(
+      assertK8sObjectName('ip-10-0-0-1.ec2.internal', 'node name'),
+      'ip-10-0-0-1.ec2.internal'
+    );
+    assert.throws(() => assertK8sLabel('node1.example.com', 'namespace'), /Invalid namespace/);
+    for (const bad of ['a..b', 'a-.b', 'a.-b', '.a', 'a.']) {
+      assert.throws(() => assertK8sObjectName(bad, 'node name'), /Invalid node name/);
+    }
     for (const bad of ['-n', '--help', 'a b', 'a;b', 'a$(id)', '', 'A_upper', 'a/b']) {
       assert.throws(() => assertK8sLabel(bad, 'pod name'), /Invalid pod name/);
       assert.throws(() => assertK8sObjectName(bad, 'application name'), /Invalid application name/);

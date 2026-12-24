@@ -1,4 +1,4 @@
-import { execFileAsync, assertK8sLabel } from './exec-argv.js';
+import { execFileAsync, assertK8sLabel, assertK8sObjectName } from './exec-argv.js';
 
 export interface IncidentAnalysis {
   podName: string;
@@ -21,7 +21,7 @@ export async function gatherPodContext(
   let describe = '';
 
   assertK8sLabel(namespace, 'namespace');
-  assertK8sLabel(podName, 'pod name');
+  assertK8sObjectName(podName, 'pod name');
   if (containerName) assertK8sLabel(containerName, 'container name');
   const cArgs = containerName ? ['-c', containerName] : [];
 

@@ -27,7 +27,7 @@ export async function verifyStepHealth(
     const rollout = await processManager.runCommandAndWait(
       'kubectl',
       ['rollout', 'status', `deployment/${step.releaseName || step.id}`, '-n', namespace, '--timeout=60s'],
-      { cwd, env: getWaffleExecutionEnv() }
+      { cwd, cwdRoot: cwd, env: getWaffleExecutionEnv() }
     );
     if (rollout.code === 0) {
       log('Deployment rollout status confirmed ready.');
@@ -51,7 +51,7 @@ export async function verifyStepHealth(
     const sc = await processManager.runCommandAndWait(
       'kubectl',
       ['get', 'sc', health.name],
-      { cwd, env: getWaffleExecutionEnv() }
+      { cwd, cwdRoot: cwd, env: getWaffleExecutionEnv() }
     );
     assertCommandSuccess(sc, `kubectl get sc ${health.name}`);
     log(`StorageClass "${health.name}" is verified.`);
@@ -61,7 +61,7 @@ export async function verifyStepHealth(
     const wait = await processManager.runCommandAndWait(
       'kubectl',
       ['wait', '--for=condition=ready', 'pod', '-l', `app.kubernetes.io/instance=${releaseName}`, '-n', namespace, `--timeout=${health.timeout || '2m'}`],
-      { cwd, env: getWaffleExecutionEnv() }
+      { cwd, cwdRoot: cwd, env: getWaffleExecutionEnv() }
     );
     // D5 fail-closed: an explicit podReady health check that times
     // out (or matches no pods) fails the step.

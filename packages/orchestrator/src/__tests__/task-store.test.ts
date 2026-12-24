@@ -104,7 +104,7 @@ describe('ProcessManager write-through', () => {
     const store = new TaskStore(dbPath);
     const pm = new ProcessManager();
     pm.attachStore(store);
-    const task = pm.runCommand('echo', ['hello-parity'], { cwd: root });
+    const task = pm.runCommand('echo', ['hello-parity'], { cwd: root, cwdRoot: root });
     const code = await waitForClose(task);
     assert.equal(code, 0);
     store.close();
@@ -137,7 +137,7 @@ describe('ProcessManager write-through', () => {
     const pid = child.pid!;
     await new Promise((r) => child.once('close', r));
     store.upsert(
-      record({ id: 'orphan', pid, label: 'echo x', meta: { command: 'echo', args: ['x'], cwd: root } })
+      record({ id: 'orphan', pid, label: 'echo x', meta: { command: 'echo', args: ['x'], cwd: root, cwdRoot: root } })
     );
     store.close();
 
@@ -174,7 +174,7 @@ describe('ProcessManager write-through', () => {
 
   it('works with no store attached (in-memory only)', async () => {
     const pm = new ProcessManager();
-    const task = pm.runCommand('echo', ['nostore'], { cwd: root });
+    const task = pm.runCommand('echo', ['nostore'], { cwd: root, cwdRoot: root });
     assert.equal(await waitForClose(task), 0);
     assert.equal(pm.getTask(task.id)?.status, 'completed');
   });
@@ -184,7 +184,7 @@ describe('ProcessManager write-through', () => {
     fs.mkdirSync(path.join(root, 'src'), { recursive: true });
     fs.writeFileSync(path.join(root, 'src', 'default.env'), '');
     const pm = new ProcessManager();
-    const task = pm.runCommand('echo', ['auto'], { cwd: root });
+    const task = pm.runCommand('echo', ['auto'], { cwd: root, cwdRoot: root });
     assert.equal(await waitForClose(task), 0);
     assert.ok(pm.attachedStore, 'store should auto-attach');
     assert.ok(fs.existsSync(dbPath));
@@ -198,7 +198,7 @@ describe('ProcessManager write-through', () => {
     process.env.VOW_TASK_STORE = 'off';
     try {
       const pm = new ProcessManager();
-      const task = pm.runCommand('echo', ['off'], { cwd: root });
+      const task = pm.runCommand('echo', ['off'], { cwd: root, cwdRoot: root });
       assert.equal(await waitForClose(task), 0);
       assert.equal(pm.attachedStore, null);
       assert.ok(!fs.existsSync(dbPath));

@@ -3,7 +3,7 @@
  * `localhost:5001` (kind-registry on 5001; see waffle/images.ts and
  * wasm.ts). `localhost:5000` is dead — nothing in this repo serves
  * a registry on port 5000 — so the builder must never point a push,
- * a log line, or a standby image at it.
+ * a log line, or a listed image at it.
  *
  * Failure-path regression (fix for the wart PR #163 found but did not
  * fix): buildLocalContainerImage used to swallow docker failures into
@@ -43,23 +43,42 @@ function writeDockerStub(binDir: string, script: string): void {
 }
 
 describe('builder local registry (localhost:5001)', () => {
+  it('returns an honest empty list when docker is absent (no standby fabrication)', async () => {
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-builder-nodocker-'));
+    try {
+      await withPath(emptyDir, async () => {
+        assert.deepEqual(await listLocalImages(), []);
+      });
+    } finally {
+      fs.rmSync(emptyDir, { recursive: true, force: true });
+    }
+  });
+
   it('marks only the real local registry (5001, k3d-, vow-) as local, never 5000', async () => {
-    const images = await listLocalImages();
-    assert.ok(images.length > 0, 'listLocalImages must return at least the standby entries');
-    for (const image of images) {
-      assert.equal(
-        image.repository.includes('localhost:5000'),
-        false,
-        `no image may point at the dead localhost:5000 registry: ${image.repository}`
+    const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-builder-stub-'));
+    try {
+      writeDockerStub(
+        binDir,
+        '#!/bin/sh\n' +
+          "printf 'localhost:5001/vigilant-octo-waffle/web\\tlatest\\tsha256:abc\\t142.5MB\\t2026-12-24 00:00:00 +0000 UTC\\n'\n" +
+          "printf 'docker.io/library/nginx\\t1.30-alpine\\tsha256:def\\t50MB\\t2026-12-24 00:00:00 +0000 UTC\\n'\n"
       );
-      if (image.isLocalRegistry) {
-        assert.ok(
-          image.repository.startsWith('localhost:5001/') ||
-            image.repository.startsWith('k3d-') ||
-            image.repository.startsWith('vow-'),
-          `isLocalRegistry image must be on the real local registry: ${image.repository}`
-        );
-      }
+      await withPath(binDir, async () => {
+        const images = await listLocalImages();
+        assert.equal(images.length, 2);
+        assert.equal(images[0].repository, 'localhost:5001/vigilant-octo-waffle/web');
+        assert.equal(images[0].isLocalRegistry, true);
+        assert.equal(images[1].isLocalRegistry, false);
+        for (const image of images) {
+          assert.equal(
+            image.repository.includes('localhost:5000'),
+            false,
+            `no image may point at the dead localhost:5000 registry: ${image.repository}`
+          );
+        }
+      });
+    } finally {
+      fs.rmSync(binDir, { recursive: true, force: true });
     }
   });
 
