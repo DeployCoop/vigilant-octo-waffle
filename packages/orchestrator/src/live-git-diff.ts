@@ -531,8 +531,14 @@ export function buildUnifiedDiff(gitFilePath: string, gitContent: string, liveCo
   const n = b.length;
   const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
   for (let i = m - 1; i >= 0; i--) {
+    const row = dp[i];
+    const nextRow = dp[i + 1];
+    if (!row || !nextRow) continue;
     for (let j = n - 1; j >= 0; j--) {
-      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      row[j] =
+        a[i] === b[j]
+          ? (nextRow[j + 1] ?? 0) + 1
+          : Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
     }
   }
   type Op = { type: ' ' | '-' | '+'; line: string };
@@ -540,24 +546,31 @@ export function buildUnifiedDiff(gitFilePath: string, gitContent: string, liveCo
   let i = 0;
   let j = 0;
   while (i < m && j < n) {
-    if (a[i] === b[j]) {
-      ops.push({ type: ' ', line: a[i] });
+    const aLine = a[i];
+    const bLine = b[j];
+    if (aLine === undefined || bLine === undefined) break;
+    if (aLine === bLine) {
+      ops.push({ type: ' ', line: aLine });
       i++;
       j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      ops.push({ type: '-', line: a[i] });
+    } else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) {
+      ops.push({ type: '-', line: aLine });
       i++;
     } else {
-      ops.push({ type: '+', line: b[j] });
+      ops.push({ type: '+', line: bLine });
       j++;
     }
   }
   while (i < m) {
-    ops.push({ type: '-', line: a[i] });
+    const aLine = a[i];
+    if (aLine === undefined) break;
+    ops.push({ type: '-', line: aLine });
     i++;
   }
   while (j < n) {
-    ops.push({ type: '+', line: b[j] });
+    const bLine = b[j];
+    if (bLine === undefined) break;
+    ops.push({ type: '+', line: bLine });
     j++;
   }
 

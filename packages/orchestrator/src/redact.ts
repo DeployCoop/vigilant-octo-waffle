@@ -140,6 +140,7 @@ export function redactSensitiveArgs(args: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (arg === undefined) continue;
     const eq = arg.indexOf('=');
     const flagName = eq > 0 && arg.startsWith('-') ? arg.slice(0, eq) : arg;
     if (SECRET_VALUE_FLAGS.has(flagName)) {
@@ -159,8 +160,9 @@ export function redactSensitiveArgs(args: string[]): string[] {
         out.push(`${flagName}=${scrubKeyValueEntry(arg.slice(eq + 1))}`);
       } else {
         out.push(arg);
-        if (i + 1 < args.length) {
-          out.push(scrubKeyValueEntry(args[i + 1]));
+        const next = args[i + 1];
+        if (next !== undefined) {
+          out.push(scrubKeyValueEntry(next));
           i++;
         }
       }
