@@ -386,7 +386,7 @@ export function useWafflePage() {
         vx: (Math.random() - 0.5) * 16,
         vy: (Math.random() - 0.7) * 16,
         size: Math.random() * 8 + 4,
-        color: colors[Math.floor(Math.random() * colors.length)],
+        color: colors[Math.floor(Math.random() * colors.length)] ?? '#06b6d4',
         rotation: Math.random() * 360,
         rotSpeed: (Math.random() - 0.5) * 8,
       });

@@ -400,6 +400,9 @@ async function targetedRevoke(
       return apiError(400, 'idHashPrefix is ambiguous — provide more characters');
     }
     const session = matches[0];
+    if (!session) {
+      return apiError(404, 'No session matches that id hash prefix');
+    }
     if (target.principalId && target.principalId !== session.principalId) {
       return apiError(400, 'idHashPrefix does not belong to principalId');
     }

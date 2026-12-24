@@ -32,6 +32,7 @@ import {
   resolveAuthzContext,
   rotateAuditIfNeeded,
 } from './authz';
+import { must } from '@/test-utils';
 
 const viewerToken = generatePrincipalToken();
 const operatorToken = generatePrincipalToken();
@@ -247,7 +248,7 @@ describe('audit logging', () => {
       reason: 'deny_missing_grant',
       route: '/api/test',
     });
-    expect(typeof entries[0].ts).toBe('string');
+    expect(typeof must(entries[0], 'audit entry').ts).toBe('string');
   });
 
   it('records allowed decisions for mutating permissions', async () => {

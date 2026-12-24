@@ -84,9 +84,10 @@ export default function ChaosPlaygroundPage() {
       }));
       setPods(availablePods);
 
-      if (availablePods.length > 0 && !selectedPodRef.current) {
-        setSelectedPod(availablePods[0].name);
-        setSelectedNamespace(availablePods[0].namespace);
+      const firstPod = availablePods[0];
+      if (firstPod && !selectedPodRef.current) {
+        setSelectedPod(firstPod.name);
+        setSelectedNamespace(firstPod.namespace);
       }
     } catch (err) {
       console.error(err);

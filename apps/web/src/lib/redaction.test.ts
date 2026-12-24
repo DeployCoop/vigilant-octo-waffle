@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { REDACTED_VALUE, isSecretKey, redactSecrets } from './redaction';
+import { must } from '@/test-utils';
 
 describe('isSecretKey', () => {
   it('matches secret-bearing key names', () => {
@@ -74,9 +75,9 @@ describe('redactSecrets', () => {
       profiles: [{ name: 'prod', nested: { GITHUB_TOKEN: 'ghp_x' } }],
     };
     const out = redactSecrets(input);
-    expect(out.profiles[0].nested.GITHUB_TOKEN).toBe(REDACTED_VALUE);
-    expect(out.profiles[0].name).toBe('prod');
-    expect(input.profiles[0].nested.GITHUB_TOKEN).toBe('ghp_x');
+    expect(must(out.profiles[0], 'redacted profile').nested.GITHUB_TOKEN).toBe(REDACTED_VALUE);
+    expect(must(out.profiles[0], 'redacted profile').name).toBe('prod');
+    expect(must(input.profiles[0], 'input profile').nested.GITHUB_TOKEN).toBe('ghp_x');
   });
 
   it('masks the Batch F4 key names in nested responses', () => {

@@ -11,6 +11,7 @@ import { PATCH, DELETE } from './route';
 import { GET, POST } from '../route';
 import { POST as initPOST } from '../../init/route';
 import { createSession, loadAuthzStore, saveAuthzStore } from '@vow/orchestrator';
+import { must } from '@/test-utils';
 
 /**
  * Behavior tests for PATCH/DELETE /api/authz/principals/[id] (Plan III
@@ -181,7 +182,7 @@ describe('PATCH/DELETE /api/authz/principals/[id] — session side effects (WS5)
 
     const remaining = storedSessions();
     expect(remaining).toHaveLength(1);
-    expect(remaining[0].principalId).toBe(owner.principal.id);
+    expect(must(remaining[0], 'remaining session').principalId).toBe(owner.principal.id);
   });
 
   it("DELETE removes the principal's sessions along with the principal", async () => {
@@ -199,6 +200,6 @@ describe('PATCH/DELETE /api/authz/principals/[id] — session side effects (WS5)
 
     const remaining = storedSessions();
     expect(remaining).toHaveLength(1);
-    expect(remaining[0].principalId).toBe(owner.principal.id);
+    expect(must(remaining[0], 'remaining session').principalId).toBe(owner.principal.id);
   });
 });

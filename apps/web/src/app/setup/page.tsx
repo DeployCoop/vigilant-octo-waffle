@@ -105,6 +105,10 @@ export default function SetupWizard() {
     }
   };
 
+  const currentStep = steps[currentStepIndex];
+  if (!currentStep) return null;
+  const CurrentStepIcon = currentStep.icon;
+
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 text-slate-200">
       <div className="w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col md:flex-row">
@@ -139,14 +143,11 @@ export default function SetupWizard() {
           <div>
             <div className="flex items-center space-x-3 mb-6">
               <div className="p-3 bg-sky-900/30 rounded-xl text-sky-400 border border-sky-800/50">
-                {(() => {
-                   const Icon = steps[currentStepIndex].icon;
-                   return <Icon className="w-8 h-8" />;
-                })()}
+                <CurrentStepIcon className="w-8 h-8" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold text-white">{steps[currentStepIndex].title}</h1>
-                <p className="text-sm text-slate-400">{steps[currentStepIndex].description}</p>
+                <h1 className="text-2xl font-bold text-white">{currentStep.title}</h1>
+                <p className="text-sm text-slate-400">{currentStep.description}</p>
               </div>
             </div>
 
@@ -175,12 +176,12 @@ export default function SetupWizard() {
             </div>
             
             <button
-              onClick={() => handleAction(steps[currentStepIndex].id)}
+              onClick={() => handleAction(currentStep.id)}
               disabled={actionLoading}
               className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-lg font-medium flex items-center space-x-2 transition-colors disabled:opacity-50"
             >
               {actionLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Play className="w-4 h-4" />}
-              <span>{steps[currentStepIndex].id === 'waffle' ? 'Go to Waffle Studio' : `Execute ${steps[currentStepIndex].title}`}</span>
+              <span>{currentStep.id === 'waffle' ? 'Go to Waffle Studio' : `Execute ${currentStep.title}`}</span>
             </button>
           </div>
 
