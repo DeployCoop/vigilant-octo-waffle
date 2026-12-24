@@ -195,26 +195,39 @@ const PERSISTED_STRING_CHARS = new Map(
 function persistedRecord(p: PreviewEnvironment): PreviewEnvironment {
   const clean = (v: string | undefined): string =>
     v === undefined ? '' : (rebuildFromAlphabet(v, PERSISTED_STRING_CHARS) ?? '');
+  // Enum fields via constant lookup, numbers via Number(): no
+  // request-derived value reaches the store write unrebuilt.
+  const status = (
+    { provisioning: 'provisioning', ready: 'ready', expired: 'expired', terminating: 'terminating' } as const
+  )[p.status] ?? 'expired';
+  const provisioningStage = p.provisioningStage
+    ? ({ namespace: 'namespace', deploy: 'deploy', ingress: 'ingress', verifying: 'verifying' } as const)[
+        p.provisioningStage
+      ]
+    : undefined;
+  const deployEngine = p.deployEngine
+    ? ({ argocd: 'argocd', helm: 'helm', flux: 'flux' } as const)[p.deployEngine]
+    : undefined;
   return {
     id: clean(p.id),
-    prNumber: p.prNumber,
+    prNumber: Number(p.prNumber),
     branch: clean(p.branch),
     appName: clean(p.appName),
     namespace: clean(p.namespace),
     subdomain: clean(p.subdomain),
     previewUrl: clean(p.previewUrl),
-    status: p.status,
+    status,
     createdAt: clean(p.createdAt),
     expiresAt: clean(p.expiresAt),
-    ttlMinutes: p.ttlMinutes,
-    remainingMinutes: p.remainingMinutes,
+    ttlMinutes: Number(p.ttlMinutes),
+    remainingMinutes: Number(p.remainingMinutes),
     commitSha: clean(p.commitSha),
     imageTag: clean(p.imageTag),
-    replicas: p.replicas,
+    replicas: Number(p.replicas),
     resourceLimits: { cpu: clean(p.resourceLimits.cpu), memory: clean(p.resourceLimits.memory) },
-    provisioningStage: p.provisioningStage,
+    provisioningStage,
     provisionError: p.provisionError === undefined ? undefined : clean(p.provisionError),
-    deployEngine: p.deployEngine,
+    deployEngine,
     applicationName: p.applicationName === undefined ? undefined : clean(p.applicationName),
   };
 }
