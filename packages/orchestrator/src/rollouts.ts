@@ -401,7 +401,7 @@ export async function listRollouts(
               canary: 0,
             },
             strategy: 'canary',
-            lastUpdated: dep.metadata?.creationTimestamp || '',
+            lastUpdated: dep.metadata?.creationTimestamp?.toString() || '',
           });
         }
       }

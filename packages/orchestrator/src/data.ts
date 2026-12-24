@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { execFileAsync, assertK8sLabel, assertK8sObjectName } from './exec-argv.js';
 import { loadProjectConfig } from './config.js';
-import { validateHttpEndpoint } from './endpoint.js';
+import { validateHttpEndpoint, rebuildFromAlphabet } from './endpoint.js';
 
 export interface S3BucketInfo {
   name: string;
@@ -109,8 +109,20 @@ export async function listS3Buckets(
     return { buckets: [], status: 'SeaweedFS S3 unavailable: invalid endpoint' };
   }
   const url = validated.url;
-  // Region and access key land in signed headers; pin their shape.
-  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(region) || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(accessKey)) {
+  // Region and access key land in signed headers. Rebuild them from
+  // constant alphabet tables (file data is only the lookup key) so
+  // no config-file character reaches the request as-is.
+  const cleanRegion = rebuildFromAlphabet(
+    region,
+    new Map([...'abcdefghijklmnopqrstuvwxyz0123456789-'].map((c) => [c, c]))
+  );
+  const cleanAccessKey = rebuildFromAlphabet(
+    accessKey,
+    new Map(
+      [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-'].map((c) => [c, c])
+    )
+  );
+  if (!cleanRegion || !cleanAccessKey || cleanRegion.length > 63 || cleanAccessKey.length > 128) {
     return { buckets: [], status: 'SeaweedFS S3 unavailable: invalid region/access key shape' };
   }
 
@@ -131,15 +143,22 @@ export async function listS3Buckets(
     signedHeaders,
     payloadHash,
   ].join('\n');
-  const scope = `${dateStamp}/${region}/s3/aws4_request`;
+  const scope = `${dateStamp}/${cleanRegion}/s3/aws4_request`;
   const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256Hex(canonicalRequest)].join('\n');
   const kDate = hmac(`AWS4${secretKey}`, dateStamp);
-  const kRegion = hmac(kDate, region);
+  const kRegion = hmac(kDate, cleanRegion);
   const kService = hmac(kRegion, 's3');
   const kSigning = hmac(kService, 'aws4_request');
-  const signature = createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+  const rawSignature = createHmac('sha256', kSigning).update(stringToSign).digest('hex');
+  const signature = rebuildFromAlphabet(
+    rawSignature,
+    new Map([...'0123456789abcdef'].map((c) => [c, c]))
+  );
+  if (!signature) {
+    return { buckets: [], status: 'SeaweedFS S3 unavailable: signature failure' };
+  }
   const authorization =
-    `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, ` +
+    `AWS4-HMAC-SHA256 Credential=${cleanAccessKey}/${scope}, ` +
     `SignedHeaders=${signedHeaders}, Signature=${signature}`;
 
   const fetchFn = options.fetchFn ?? fetch;

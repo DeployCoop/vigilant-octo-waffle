@@ -27,3 +27,19 @@ describe('validateHttpEndpoint (CodeQL #288/#325)', () => {
     }
   });
 });
+
+import { buildIngressUrl } from '../endpoint.js';
+
+describe('buildIngressUrl (subdomain injection, CodeQL #325)', () => {
+  it('builds catalog ingress URLs', () => {
+    assert.equal(buildIngressUrl('nextcloud', 'example.com'), 'https://nextcloud.example.com');
+    assert.equal(buildIngressUrl(undefined, 'example.com'), undefined);
+  });
+
+  it('rejects injected subdomains and domains', () => {
+    for (const bad of ['169.254.169.254#', 'evil.example/x#', 'a.b', 'x@y', 'x/y', '-bad', '']) {
+      assert.equal(buildIngressUrl(bad, 'example.com'), undefined, bad);
+    }
+    assert.equal(buildIngressUrl('app', 'evil.com#@169.254.169.254'), undefined);
+  });
+});
