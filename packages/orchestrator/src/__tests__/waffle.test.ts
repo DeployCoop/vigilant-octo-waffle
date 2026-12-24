@@ -460,8 +460,8 @@ stages:
     assert.equal((must(steps.recyclarr).keys as Record<string, string>)['recyclarr.yml'], '${RECYCLARR_YML}');
     // Seerr/Jellystat point at Supabase Postgres and create tables, never
     // the database — the operator must CREATE DATABASE first (see docs §4).
-    assert.equal(steps.seerr?.set?.['extraEnv[1]?.value'], 'supabase-postgres.supabase.svc.cluster.local');
-    assert.equal(steps.seerr?.set?.['extraEnv[2]?.value'], 'seerr');
+    assert.equal(steps.seerr?.set?.['extraEnv[1].value'], 'supabase-postgres.supabase.svc.cluster.local');
+    assert.equal(steps.seerr?.set?.['extraEnv[2].value'], 'seerr');
     assert.equal(steps.jellystat?.set?.['controllers.main.containers.main.env.POSTGRES_DB'], 'jellystat');
   });
 
@@ -532,10 +532,10 @@ stages:
     // 61 set: entries (official chart 0.11.23, app 4.39.24, vendored).
     assert.equal(Object.keys(step.set ?? {}).length, 61);
     // Domain is operator-supplied, never baked-in example.com.
-    assert.equal(step?.set?.['configMap.session.cookies[0]?.domain'], '${AUTHELIA_DOMAIN}');
-    assert.equal(step?.set?.['configMap.session.cookies[0]?.default_redirection_url'], 'https://auth.${AUTHELIA_DOMAIN}');
-    assert.equal(step?.set?.['configMap.access_control.rules[0]?.domain'], 'auth.${AUTHELIA_DOMAIN}');
-    assert.equal(step?.set?.['configMap.access_control.rules[1]?.domain'], '*.${AUTHELIA_DOMAIN}');
+    assert.equal(step?.set?.['configMap.session.cookies[0].domain'], '${AUTHELIA_DOMAIN}');
+    assert.equal(step?.set?.['configMap.session.cookies[0].default_redirection_url'], 'https://auth.${AUTHELIA_DOMAIN}');
+    assert.equal(step?.set?.['configMap.access_control.rules[0].domain'], 'auth.${AUTHELIA_DOMAIN}');
+    assert.equal(step?.set?.['configMap.access_control.rules[1].domain'], '*.${AUTHELIA_DOMAIN}');
     assert.equal(
       step.set?.['configMap.identity_providers.oidc.clients[0].redirect_uris[0]'],
       'https://media.${AUTHELIA_DOMAIN}/sso/OID/redirect/authelia'
