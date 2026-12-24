@@ -24,6 +24,7 @@ import {
 } from '../rollouts.js';
 import { ClusterUnavailableError } from '../errors.js';
 import type { CommandWaitResult } from '../executor.js';
+import { must } from './helpers.js';
 
 function okResult(stdout = ''): CommandWaitResult {
   return { code: 0, status: 'completed', logs: [], stdout, stderr: '', taskId: 'test-ok' };
@@ -74,9 +75,9 @@ class FakeKubectl {
     if (this.failAllWith !== null) return failResult(this.failAllWith);
 
     if (args[0] === 'get') {
-      const kind = args[1];
-      const name = args[2];
-      const ns = args[args.indexOf('-n') + 1];
+      const kind = args[1] ?? '';
+      const name = args[2] ?? '';
+      const ns = args[args.indexOf('-n') + 1] ?? '';
       const obj = this.get(kind, ns, name);
       if (!obj) {
         return failResult(
@@ -89,8 +90,8 @@ class FakeKubectl {
     }
 
     if (args[0] === 'rollout' && (args[1] === 'pause' || args[1] === 'resume')) {
-      const [kind, name] = args[2].split('/');
-      const ns = args[args.indexOf('-n') + 1];
+      const [kind = '', name = ''] = (args[2] ?? '').split('/');
+      const ns = args[args.indexOf('-n') + 1] ?? '';
       const obj = this.get(kind, ns, name);
       if (!obj) return failResult(`Error from server (NotFound): ${kind} "${name}" not found`);
       obj.spec.paused = args[1] === 'pause';
@@ -99,8 +100,8 @@ class FakeKubectl {
 
     if (args[0] === 'argo' && args[1] === 'rollouts') {
       const action = args[2];
-      const name = args[3];
-      const ns = args[args.indexOf('-n') + 1];
+      const name = args[3] ?? '';
+      const ns = args[args.indexOf('-n') + 1] ?? '';
       const obj = this.get('rollout', ns, name);
       if (!obj) return failResult(`Error from server (NotFound): rollouts.argoproj.io "${name}" not found`);
       if (action === 'pause') obj.spec.paused = true;
@@ -116,13 +117,13 @@ class FakeKubectl {
     }
 
     if (args[0] === 'annotate' && args[1] === 'service') {
-      const name = args[2];
-      const ns = args[args.indexOf('-n') + 1];
+      const name = args[2] ?? '';
+      const ns = args[args.indexOf('-n') + 1] ?? '';
       const obj = this.get('service', ns, name);
       if (!obj) return failResult(`Error from server (NotFound): services "${name}" not found`);
       const annotation = args.find((a) => a.startsWith('traefik.ingress.kubernetes.io/service.weights:'));
       if (!annotation) return failResult('annotate: no weights annotation in argv');
-      const [key, value] = annotation.split(': ', 2);
+      const [key = '', value] = annotation.split(': ', 2);
       (obj.metadata.annotations as Record<string, string>)[key] = (value ?? '').replace(/^"|"$/g, '');
       return okResult(`service/${name} annotated`);
     }
@@ -281,7 +282,7 @@ describe('setCanaryWeight', () => {
     assert.match(result.message, /verified by re-read/);
     const annotations = fake.get('service', 'nextcloud', 'nextcloud')?.metadata
       .annotations as Record<string, string>;
-    assert.match(annotations['traefik.ingress.kubernetes.io/service.weights'], /nextcloud-canary:30/);
+    assert.match(must(annotations['traefik.ingress.kubernetes.io/service.weights']), /nextcloud-canary:30/);
   });
 
   it('bounds the weight to 0..100', async () => {
@@ -450,11 +451,11 @@ describe('listRollouts honesty (no fabricated revisions/weights)', () => {
           : { stdout: JSON.stringify(deployments) },
     });
     assert.equal(rollouts.length, 1);
-    assert.equal(rollouts[0].status, 'Healthy');
-    assert.equal(rollouts[0].stableRevision, 'rev 7 localhost:5001/web:1.2.3');
-    assert.equal(rollouts[0].canaryRevision, 'none');
-    assert.equal(rollouts[0].canaryWeight, 0);
-    assert.deepEqual(rollouts[0].replicas, { desired: 3, stable: 3, canary: 0 });
+    assert.equal(rollouts[0]?.status, 'Healthy');
+    assert.equal(rollouts[0]?.stableRevision, 'rev 7 localhost:5001/web:1.2.3');
+    assert.equal(rollouts[0]?.canaryRevision, 'none');
+    assert.equal(rollouts[0]?.canaryWeight, 0);
+    assert.deepEqual(rollouts[0]?.replicas, { desired: 3, stable: 3, canary: 0 });
   });
 
   it('reports unknown/0 for absent Rollout CR status fields', async () => {
@@ -471,11 +472,11 @@ describe('listRollouts honesty (no fabricated revisions/weights)', () => {
       execKubectl: async () => ({ stdout: JSON.stringify(crs) }),
     });
     assert.equal(rollouts.length, 1);
-    assert.equal(rollouts[0].stableRevision, 'unknown');
-    assert.equal(rollouts[0].canaryRevision, 'unknown');
-    assert.equal(rollouts[0].canaryWeight, 0);
-    assert.equal(rollouts[0].currentStep, 0);
-    assert.equal(rollouts[0].totalSteps, 3);
-    assert.deepEqual(rollouts[0].replicas, { desired: 2, stable: 0, canary: 0 });
+    assert.equal(rollouts[0]?.stableRevision, 'unknown');
+    assert.equal(rollouts[0]?.canaryRevision, 'unknown');
+    assert.equal(rollouts[0]?.canaryWeight, 0);
+    assert.equal(rollouts[0]?.currentStep, 0);
+    assert.equal(rollouts[0]?.totalSteps, 3);
+    assert.deepEqual(rollouts[0]?.replicas, { desired: 2, stable: 0, canary: 0 });
   });
 });

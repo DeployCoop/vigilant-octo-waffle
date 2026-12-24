@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { debug } from '../waffle/shared.js';
+import { must } from './helpers.js';
 
 test('debug() is silent without VOW_DEBUG and emits to stderr with it', () => {
   const originalWrite = process.stderr.write.bind(process.stderr);
@@ -24,7 +25,7 @@ test('debug() is silent without VOW_DEBUG and emits to stderr with it', () => {
     process.env.VOW_DEBUG = '1';
     debug('must appear');
     assert.equal(captured.length, 1);
-    assert.match(captured[0], /\[waffle:debug\] must appear\n$/);
+    assert.match(must<string>(captured[0]), /\[waffle:debug\] must appear\n$/);
   } finally {
     process.stderr.write = originalWrite;
     if (originalEnv === undefined) delete process.env.VOW_DEBUG;

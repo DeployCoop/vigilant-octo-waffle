@@ -19,6 +19,7 @@ import {
 import { ClusterUnavailableError } from '../errors.js';
 import type { CommandWaitResult } from '../executor.js';
 import type { PodInfo } from '../k8s.js';
+import { must } from './helpers.js';
 
 function okResult(stdout: string): CommandWaitResult {
   return { code: 0, status: 'completed', logs: [], stdout, stderr: '', taskId: 'test-ok' };
@@ -148,8 +149,8 @@ describe('observeHubbleFlows', () => {
     };
     const flows = await observeHubbleFlows({}, deps);
     assert.equal(flows.length, 2);
-    assert.equal(flows[1].verdict, 'DROPPED');
-    assert.deepEqual(calls[0].slice(0, 7), [
+    assert.equal(flows[1]?.verdict, 'DROPPED');
+    assert.deepEqual(calls[0]?.slice(0, 7), [
       'observe',
       '--server',
       '10.96.0.50:80',
@@ -158,7 +159,7 @@ describe('observeHubbleFlows', () => {
       '--last',
       '500',
     ]);
-    assert.ok(calls[0].includes('--request-timeout'));
+    assert.ok(must(calls[0]).includes('--request-timeout'));
   });
 
   it('passes namespace and protocol filters to the CLI', async () => {
@@ -182,7 +183,7 @@ describe('observeHubbleFlows', () => {
     const deps: HubbleClientDeps = {
       ...relayPods,
       run: async (_cmd, args) => {
-        const server = args[args.indexOf('--server') + 1];
+        const server = args[args.indexOf('--server') + 1] ?? '';
         servers.push(server);
         if (server === '10.96.0.50:80') return failResult('connection refused');
         return okResult(`${flowLine()}\n`);

@@ -171,7 +171,7 @@ function makeRun(
       return okResult();
     }
     if (command === 'kubectl' && args[0] === 'get' && args[1] === 'replicaset') {
-      const owner = rsOwners.get(args[2]);
+      const owner = rsOwners.get(args[2] ?? '');
       return okResult(
         JSON.stringify({
           metadata: {

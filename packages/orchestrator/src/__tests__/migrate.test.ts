@@ -74,6 +74,15 @@ function makeFakeDb(initialRows: FakeRow[] = []) {
         /VALUES \('([^']*)', '([^']*)', (NULL|'[^']*'), (\d+), '([^']*)', '([^']*)'\)/.exec(trimmed);
       assert.ok(m, `fake db could not parse tracking upsert: ${trimmed}`);
       const [, version, name, appliedAt, durationMs, status, checksum] = m;
+      assert.ok(
+        version !== undefined &&
+          name !== undefined &&
+          appliedAt !== undefined &&
+          durationMs !== undefined &&
+          status !== undefined &&
+          checksum !== undefined,
+        `fake db could not parse tracking upsert fields: ${trimmed}`
+      );
       rows.set(version, {
         version,
         name,
@@ -149,8 +158,8 @@ describe('discoverMigrationFiles', () => {
         ['20260920_03', 'add_column'],
       ]
     );
-    assert.equal(files[0].ddlChecksum, computeDdlChecksum(CLEAN_TABLE));
-    assert.equal(files[0].sql, CLEAN_TABLE);
+    assert.equal(files[0]?.ddlChecksum, computeDdlChecksum(CLEAN_TABLE));
+    assert.equal(files[0]?.sql, CLEAN_TABLE);
   });
 
   it('returns [] for a missing directory', async () => {
@@ -173,7 +182,7 @@ describe('getMigrationStatus', () => {
         ['20260920_03', 'add_column', 'PENDING', null, 0],
       ]
     );
-    assert.equal(status[0].ddlChecksum, computeDdlChecksum(CLEAN_TABLE));
+    assert.equal(status[0]?.ddlChecksum, computeDdlChecksum(CLEAN_TABLE));
   });
 
   it('carries appliedAt/duration from the tracking row, checksum from the file', async () => {
@@ -189,9 +198,9 @@ describe('getMigrationStatus', () => {
       },
     ]);
     const [record] = await getMigrationStatus({ ...db.deps(), migrationsDir: d });
-    assert.equal(record.status, 'APPLIED');
-    assert.equal(record.appliedAt, '2026-09-02T00:00:00.000Z');
-    assert.equal(record.executionDurationMs, 123);
+    assert.equal(record?.status, 'APPLIED');
+    assert.equal(record?.appliedAt, '2026-09-02T00:00:00.000Z');
+    assert.equal(record?.executionDurationMs, 123);
   });
 
   it('keeps an orphan applied row (file gone) with its stored values', async () => {
@@ -211,7 +220,7 @@ describe('getMigrationStatus', () => {
       status.map((m) => m.version),
       ['20260801_01', '20260901_01']
     );
-    assert.equal(status[0].ddlChecksum, 'sha256:stored');
+    assert.equal(status[0]?.ddlChecksum, 'sha256:stored');
   });
 
   it('throws ClusterUnavailableError when the cluster is down', async () => {

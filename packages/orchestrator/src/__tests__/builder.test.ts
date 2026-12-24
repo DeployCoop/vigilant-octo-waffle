@@ -66,9 +66,9 @@ describe('builder local registry (localhost:5001)', () => {
       await withPath(binDir, async () => {
         const images = await listLocalImages();
         assert.equal(images.length, 2);
-        assert.equal(images[0].repository, 'localhost:5001/vigilant-octo-waffle/web');
-        assert.equal(images[0].isLocalRegistry, true);
-        assert.equal(images[1].isLocalRegistry, false);
+        assert.equal(images[0]?.repository, 'localhost:5001/vigilant-octo-waffle/web');
+        assert.equal(images[0]?.isLocalRegistry, true);
+        assert.equal(images[1]?.isLocalRegistry, false);
         for (const image of images) {
           assert.equal(
             image.repository.includes('localhost:5000'),

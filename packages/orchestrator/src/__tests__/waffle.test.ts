@@ -14,6 +14,7 @@ import {
   findProjectRoot,
 } from '../index.js';
 import { type WaffleSecretKey } from '../waffle/schema.js';
+import { must } from './helpers.js';
 
 /**
  * Recursively collects every value held under an own-key named `key`
@@ -128,11 +129,11 @@ stages:
     assert.equal(pipeline.settings?.defaultNamespace, 'test-ns');
     assert.equal(pipeline.settings?.defaultStorageClass, 'openebs-hostpath');
     assert.equal(pipeline.stages.length, 2);
-    assert.equal(pipeline.stages[0].id, '00-storage');
-    assert.equal(pipeline.stages[0].mode, 'series');
-    assert.equal(pipeline.stages[1].id, '10-apps');
-    assert.equal(pipeline.stages[1].mode, 'parallel');
-    assert.equal(pipeline.stages[1].steps[0].domain, 'test.example.com');
+    assert.equal(pipeline.stages[0]?.id, '00-storage');
+    assert.equal(pipeline.stages[0]?.mode, 'series');
+    assert.equal(pipeline.stages[1]?.id, '10-apps');
+    assert.equal(pipeline.stages[1]?.mode, 'parallel');
+    assert.equal(pipeline.stages[1]?.steps[0]?.domain, 'test.example.com');
   });
 
   it('rejects invalid or empty yaml manifest', () => {
@@ -165,11 +166,11 @@ stages:
         chart: oci://ghcr.io/bjw-s-labs/helm/app-template
         version: ${version}
 `;
-    assert.equal(parseWaffleYaml(yamlWithVersion('"5.3.0"')).stages[0].steps[0].version, '5.3.0');
-    assert.equal(parseWaffleYaml(yamlWithVersion('"v1.16.3"')).stages[0].steps[0].version, 'v1.16.3');
+    assert.equal(parseWaffleYaml(yamlWithVersion('"5.3.0"')).stages[0]?.steps[0]?.version, '5.3.0');
+    assert.equal(parseWaffleYaml(yamlWithVersion('"v1.16.3"')).stages[0]?.steps[0]?.version, 'v1.16.3');
     // No version = unset (helm resolves latest), not a default pin.
     const unpinned = parseWaffleYaml(sampleValidYaml);
-    assert.equal(unpinned.stages[0].steps[0].version, undefined);
+    assert.equal(must(must(unpinned.stages[0]).steps[0]).version, undefined);
     // Ranges, partial versions, floating tags and flag-shaped values are
     // rejected: the field is a pin, and an unquoted YAML float is not one.
     for (const bad of ['"^5.3.0"', '"5.3"', '5.3', '"latest"', '"*"', '"--post-renderer"', '""']) {
@@ -198,7 +199,7 @@ stages:
       dryRun: true,
     });
     assert.equal(runResult.status, 'failed');
-    assert.match(runResult.stages['00-apps'].steps.app.error ?? '', /not an exact semver/);
+    assert.match(must(must(runResult.stages['00-apps']).steps.app).error ?? '', /not an exact semver/);
   });
 
   it('validates stage dependencies and unique IDs', () => {
@@ -227,7 +228,7 @@ stages:
     };
     const dupResult = validateWafflePipeline(duplicateStages);
     assert.equal(dupResult.valid, false);
-    assert.match(dupResult.errors[0], /Duplicate stage ID/);
+    assert.match(must(dupResult.errors[0]), /Duplicate stage ID/);
 
     // Pipeline with non-existent dependency reference
     const brokenDep: WafflePipeline = {
@@ -243,7 +244,7 @@ stages:
     };
     const depResult = validateWafflePipeline(brokenDep);
     assert.equal(depResult.valid, false);
-    assert.match(depResult.errors[0], /references non-existent dependency stage/);
+    assert.match(must(depResult.errors[0]), /references non-existent dependency stage/);
   });
 
   it('loads and validates all 10 built-in community blueprints', () => {
@@ -305,8 +306,8 @@ stages:
     assert.equal(val.stepsCount, 3);
     assert.equal(bp.settings?.defaultStorageClass, 'openebs-hostpath');
 
-    const supabase = bp.stages[1].steps[0];
-    assert.equal(supabase.id, 'supabase');
+    const supabase = must(must(bp.stages[1]).steps[0]);
+    assert.equal(supabase?.id, 'supabase');
     // 66 set: entries (slice A rewrote the step onto the vendored chart
     // 0.8.0 schema, +11 demo-default secretRef entries for
     // analytics/s3/realtime/meta; slice F +4 for the residual minio /
@@ -316,10 +317,10 @@ stages:
     assert.equal(Object.keys(supabase.set ?? {}).length, 66);
     assert.equal(collectOwnKeys(bp, 'values').length, 0, 'Supabase blueprint must not use values:');
     assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
-    assert.equal(supabase.healthCheck?.type, 'podReady');
+    assert.equal(supabase?.healthCheck?.type, 'podReady');
     // PG15, not PG16 (docs said PG16) and not the vendored chart's PG17
     // default: the db image pin holds PostgreSQL 15.
-    assert.equal(supabase.set?.['image.db.tag'], '15.1.0.147');
+    assert.equal(supabase?.set?.['image.db.tag'], '15.1.0.147');
     // No other component image is pinned: the vendored chart 0.8.0
     // defaults are the compat set (the old overrides pinned studio
     // to Mar 2024, kong to 2.8.1, etc. against that same chart).
@@ -344,15 +345,15 @@ stages:
     assert.equal(keys.literals?.realtimeDbEncKey, '${THIS_SUPA_REALTIME_DB_ENC_KEY}');
     assert.equal(keys.literals?.metaCryptoKey, '${THIS_SUPA_META_CRYPTO_KEY}');
     for (const section of ['analytics', 's3', 'realtime', 'meta']) {
-      assert.equal(supabase.set?.[`secret.${section}.secretRef`], 'supabase-secrets');
+      assert.equal(supabase?.set?.[`secret.${section}.secretRef`], 'supabase-secrets');
     }
-    assert.equal(supabase.set?.['secret.analytics.secretRefKey.publicAccessToken'], 'analyticsPublicToken');
-    assert.equal(supabase.set?.['secret.analytics.secretRefKey.privateAccessToken'], 'analyticsPrivateToken');
-    assert.equal(supabase.set?.['secret.s3.secretRefKey.keyId'], 's3KeyId');
-    assert.equal(supabase.set?.['secret.s3.secretRefKey.accessKey'], 's3AccessKey');
-    assert.equal(supabase.set?.['secret.realtime.secretRefKey.secretKeyBase'], 'realtimeSecretKeyBase');
-    assert.equal(supabase.set?.['secret.realtime.secretRefKey.dbEncKey'], 'realtimeDbEncKey');
-    assert.equal(supabase.set?.['secret.meta.secretRefKey.cryptoKey'], 'metaCryptoKey');
+    assert.equal(supabase?.set?.['secret.analytics.secretRefKey.publicAccessToken'], 'analyticsPublicToken');
+    assert.equal(supabase?.set?.['secret.analytics.secretRefKey.privateAccessToken'], 'analyticsPrivateToken');
+    assert.equal(supabase?.set?.['secret.s3.secretRefKey.keyId'], 's3KeyId');
+    assert.equal(supabase?.set?.['secret.s3.secretRefKey.accessKey'], 's3AccessKey');
+    assert.equal(supabase?.set?.['secret.realtime.secretRefKey.secretKeyBase'], 'realtimeSecretKeyBase');
+    assert.equal(supabase?.set?.['secret.realtime.secretRefKey.dbEncKey'], 'realtimeDbEncKey');
+    assert.equal(supabase?.set?.['secret.meta.secretRefKey.cryptoKey'], 'metaCryptoKey');
     // Residual demo defaults (slice F): minio user/password and the
     // dashboard OpenAI key also come from the keys Secret. The minio
     // Secret renders even though deployment.minio is disabled, and
@@ -362,13 +363,13 @@ stages:
     assert.equal(keys.literals?.minioPassword, '${THIS_SUPA_MINIO_PASSWORD}');
     assert.equal(keys.literals?.dashboardOpenAiApiKey, '${THIS_SUPA_DASHBOARD_OPENAI_API_KEY}');
     assert.equal(Object.keys(keys.literals ?? {}).length, 19);
-    assert.equal(supabase.set?.['secret.minio.secretRef'], 'supabase-secrets');
-    assert.equal(supabase.set?.['secret.minio.secretRefKey.user'], 'minioUser');
-    assert.equal(supabase.set?.['secret.minio.secretRefKey.password'], 'minioPassword');
-    assert.equal(supabase.set?.['secret.dashboard.secretRefKey.openAiApiKey'], 'dashboardOpenAiApiKey');
+    assert.equal(supabase?.set?.['secret.minio.secretRef'], 'supabase-secrets');
+    assert.equal(supabase?.set?.['secret.minio.secretRefKey.user'], 'minioUser');
+    assert.equal(supabase?.set?.['secret.minio.secretRefKey.password'], 'minioPassword');
+    assert.equal(supabase?.set?.['secret.dashboard.secretRefKey.openAiApiKey'], 'dashboardOpenAiApiKey');
     // The Next.js blueprint keeps its chart-derived DB name: no override.
     assert.equal(supabase.set?.['deployment.db.fullnameOverride'], undefined);
-    assert.equal(supabase.namespace, 'nextjs-supabase');
+    assert.equal(supabase?.namespace, 'nextjs-supabase');
   });
 
   it('validates the standalone Supabase blueprint (slice F)', () => {
@@ -384,17 +385,17 @@ stages:
     assert.equal(collectOwnKeys(bp, 'healthChecks').length, 0, 'healthChecks (plural) is not a schema field');
     assert.deepEqual(interpolationsOutsideKeys(bp), []);
 
-    const step = bp.stages[1].steps[0];
-    const nextjsStep = nextjs.stages[1].steps[0];
+    const step = must(must(bp.stages[1]).steps[0]);
+    const nextjsStep = must(must(nextjs.stages[1]).steps[0]);
     // The contract the *arr/Authelia blueprints hardcode: release supabase
     // in namespace supabase, DB Service supabase-postgres (pod
     // supabase-postgres-0) via fullnameOverride.
-    assert.equal(step.id, 'supabase');
-    assert.equal(step.chart, 'supabase');
-    assert.equal(step.releaseName, 'supabase');
-    assert.equal(step.namespace, 'supabase');
-    assert.equal(step.set?.['deployment.db.fullnameOverride'], 'supabase-postgres');
-    assert.equal(step.healthCheck?.type, 'podReady');
+    assert.equal(step?.id, 'supabase');
+    assert.equal(step?.chart, 'supabase');
+    assert.equal(step?.releaseName, 'supabase');
+    assert.equal(step?.namespace, 'supabase');
+    assert.equal(step?.set?.['deployment.db.fullnameOverride'], 'supabase-postgres');
+    assert.equal(step?.healthCheck?.type, 'podReady');
     // 67 set: entries = the Next.js step's 66 + the fullnameOverride.
     assert.equal(Object.keys(step.set ?? {}).length, 67);
     // Keys/set parity via the shared helper: identical literals, and the
@@ -446,22 +447,22 @@ stages:
     // One shared /data tree: Prowlarr creates the RWX PVC on nfs-csi and
     // every other media app mounts it via existingClaim at the same path.
     const steps = Object.fromEntries(allSteps(bp).map((s) => [s.id, s]));
-    assert.equal(steps.prowlarr.set?.['persistence.data.storageClass'], 'nfs-csi');
-    assert.equal(steps.prowlarr.set?.['persistence.data.accessMode'], 'ReadWriteMany');
-    assert.equal(steps.prowlarr.set?.['persistence.data.size'], '500Gi');
-    assert.equal(steps.prowlarr.healthCheck?.type, 'storageClass');
-    assert.equal(steps.prowlarr.healthCheck?.name, 'nfs-csi');
+    assert.equal(steps.prowlarr?.set?.['persistence.data.storageClass'], 'nfs-csi');
+    assert.equal(steps.prowlarr?.set?.['persistence.data.accessMode'], 'ReadWriteMany');
+    assert.equal(steps.prowlarr?.set?.['persistence.data.size'], '500Gi');
+    assert.equal(steps.prowlarr?.healthCheck?.type, 'storageClass');
+    assert.equal(steps.prowlarr?.healthCheck?.name, 'nfs-csi');
     for (const id of ['sonarr', 'radarr', 'lidarr', 'jellyfin', 'bazarr', 'qbittorrent']) {
-      assert.equal(steps[id].set?.['persistence.data.existingClaim'], 'prowlarr-data', `${id} must mount the shared /data PVC`);
+      assert.equal(steps[id]?.set?.['persistence.data.existingClaim'], 'prowlarr-data', `${id} must mount the shared /data PVC`);
     }
     // Fail-closed secrets: wg.conf and recyclarr.yml come from keys: only.
-    assert.equal((steps.qbittorrent.keys as Record<string, string>)['wg.conf'], '${WG_CONF}');
-    assert.equal((steps.recyclarr.keys as Record<string, string>)['recyclarr.yml'], '${RECYCLARR_YML}');
+    assert.equal((must(steps.qbittorrent).keys as Record<string, string>)['wg.conf'], '${WG_CONF}');
+    assert.equal((must(steps.recyclarr).keys as Record<string, string>)['recyclarr.yml'], '${RECYCLARR_YML}');
     // Seerr/Jellystat point at Supabase Postgres and create tables, never
     // the database — the operator must CREATE DATABASE first (see docs §4).
-    assert.equal(steps.seerr.set?.['extraEnv[1].value'], 'supabase-postgres.supabase.svc.cluster.local');
-    assert.equal(steps.seerr.set?.['extraEnv[2].value'], 'seerr');
-    assert.equal(steps.jellystat.set?.['controllers.main.containers.main.env.POSTGRES_DB'], 'jellystat');
+    assert.equal(steps.seerr?.set?.['extraEnv[1].value'], 'supabase-postgres.supabase.svc.cluster.local');
+    assert.equal(steps.seerr?.set?.['extraEnv[2].value'], 'seerr');
+    assert.equal(steps.jellystat?.set?.['controllers.main.containers.main.env.POSTGRES_DB'], 'jellystat');
   });
 
   it('validates the *arr OpenEBS RWX blueprint (slice C)', () => {
@@ -500,8 +501,8 @@ stages:
     const prowlarr = allSteps(bp).find((s) => s.id === 'prowlarr')!;
     assert.equal(prowlarr.set?.['persistence.data.storageClass'], 'nfs-csi');
     assert.equal(prowlarr.healthCheck?.name, 'nfs-csi');
-    assert.match(bp.stages[0].description ?? '', /IN-CLUSTER NFS server/);
-    assert.match(nfs.stages[0].description ?? '', /Axonwall NFS export/);
+    assert.match(must(bp.stages[0]).description ?? '', /IN-CLUSTER NFS server/);
+    assert.match(must(nfs.stages[0]).description ?? '', /Axonwall NFS export/);
   });
 
   it('validates the Authelia blueprint (slice D)', () => {
@@ -524,24 +525,24 @@ stages:
       'https://media.${AUTHELIA_DOMAIN}/sso/OID/redirect/authelia',
     ]);
 
-    const step = bp.stages[0].steps[0];
-    assert.equal(step.id, 'authelia');
-    assert.equal(step.chart, 'authelia');
-    assert.equal(step.healthCheck?.type, 'podReady');
+    const step = must(must(bp.stages[0]).steps[0]);
+    assert.equal(step?.id, 'authelia');
+    assert.equal(step?.chart, 'authelia');
+    assert.equal(step?.healthCheck?.type, 'podReady');
     // 61 set: entries (official chart 0.11.23, app 4.39.24, vendored).
     assert.equal(Object.keys(step.set ?? {}).length, 61);
     // Domain is operator-supplied, never baked-in example.com.
-    assert.equal(step.set?.['configMap.session.cookies[0].domain'], '${AUTHELIA_DOMAIN}');
-    assert.equal(step.set?.['configMap.session.cookies[0].default_redirection_url'], 'https://auth.${AUTHELIA_DOMAIN}');
-    assert.equal(step.set?.['configMap.access_control.rules[0].domain'], 'auth.${AUTHELIA_DOMAIN}');
-    assert.equal(step.set?.['configMap.access_control.rules[1].domain'], '*.${AUTHELIA_DOMAIN}');
+    assert.equal(step?.set?.['configMap.session.cookies[0].domain'], '${AUTHELIA_DOMAIN}');
+    assert.equal(step?.set?.['configMap.session.cookies[0].default_redirection_url'], 'https://auth.${AUTHELIA_DOMAIN}');
+    assert.equal(step?.set?.['configMap.access_control.rules[0].domain'], 'auth.${AUTHELIA_DOMAIN}');
+    assert.equal(step?.set?.['configMap.access_control.rules[1].domain'], '*.${AUTHELIA_DOMAIN}');
     assert.equal(
       step.set?.['configMap.identity_providers.oidc.clients[0].redirect_uris[0]'],
       'https://media.${AUTHELIA_DOMAIN}/sso/OID/redirect/authelia'
     );
     assert.ok(!mentionsExampleHost(JSON.stringify(step.set)), 'no example.com may remain in Authelia set:');
     // Postgres storage on Supabase; the operator creates the db + role first.
-    assert.equal(step.set?.['configMap.storage.postgres.database'], 'authelia');
+    assert.equal(step?.set?.['configMap.storage.postgres.database'], 'authelia');
     assert.equal(
       step.set?.['configMap.storage.postgres.address'],
       'tcp://supabase-postgres.supabase.svc.cluster.local:5432'
@@ -575,7 +576,7 @@ stages:
       }
       const seerr = steps.filter((step) => step.chart === 'oci://ghcr.io/seerr-team/seerr/seerr-chart');
       assert.equal(seerr.length, 1, `${id} seerr step count`);
-      assert.equal(seerr[0].version, '3.11.1', `${id} seerr must pin seerr-chart 3.11.1`);
+      assert.equal(seerr[0]?.version, '3.11.1', `${id} seerr must pin seerr-chart 3.11.1`);
       // The local openebs chart is not version-pinned.
       assert.equal(steps.find((step) => step.id === 'openebs')?.version, undefined);
     }
@@ -694,7 +695,7 @@ stages:
         });
         assert.equal(runResult.status, 'failed', `AUTHELIA_DOMAIN=${String(bad)} must fail closed`);
         assert.equal(runResult.failedSteps, 1);
-        const error = runResult.stages['10-authelia'].steps.authelia.error ?? '';
+        const error = must(must(runResult.stages['10-authelia']).steps.authelia).error ?? '';
         assert.match(error, /AUTHELIA_DOMAIN|change_me|example\.com/);
       }
     } finally {
@@ -737,7 +738,7 @@ stages:
       assert.deepEqual(ok.deployedDomains, [
         { name: 'App', domain: 'app.home.arpa', url: 'https://app.home.arpa' },
       ]);
-      const logs = ok.stages['00-apps'].steps.app.logs.join('\n');
+      const logs = must(must(ok.stages['00-apps']).steps.app).logs.join('\n');
       assert.ok(logs.includes('ingress.host=app.home.arpa'));
       assert.ok(!logs.includes('${VOW_TEST_DOMAIN}'));
 
@@ -749,7 +750,7 @@ stages:
         dryRun: true,
       });
       assert.equal(missing.status, 'failed');
-      assert.match(missing.stages['00-apps'].steps.app.error ?? '', /VOW_TEST_DOMAIN/);
+      assert.match(must(must(missing.stages['00-apps']).steps.app).error ?? '', /VOW_TEST_DOMAIN/);
     } finally {
       if (previous === undefined) delete process.env.VOW_TEST_DOMAIN;
       else process.env.VOW_TEST_DOMAIN = previous;

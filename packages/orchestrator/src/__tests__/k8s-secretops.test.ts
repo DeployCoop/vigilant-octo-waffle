@@ -8,6 +8,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { K8sClient } from '../k8s.js';
+import { must } from './helpers.js';
 
 function notFoundError(): Error {
   const err = new Error('secrets "missing" not found');
@@ -58,13 +59,13 @@ describe('getSecrets / getSecret', () => {
       coreApi: { listSecretForAllNamespaces: async () => ({ items: [secret] }) },
     });
     const [info] = await client.getSecrets();
-    assert.equal(info.name, 'db-creds');
-    assert.equal(info.namespace, 'postgres');
-    assert.equal(info.type, 'Opaque');
-    assert.equal(info.creationTimestamp, CREATED.toISOString());
-    assert.deepEqual(info.dataKeys, ['password', 'username']);
-    assert.deepEqual(info.ownerKinds, ['ExternalSecret']);
-    assert.equal(info.resourceVersion, '4242');
+    assert.equal(info?.name, 'db-creds');
+    assert.equal(info?.namespace, 'postgres');
+    assert.equal(info?.type, 'Opaque');
+    assert.equal(info?.creationTimestamp, CREATED.toISOString());
+    assert.deepEqual(info?.dataKeys, ['password', 'username']);
+    assert.deepEqual(info?.ownerKinds, ['ExternalSecret']);
+    assert.equal(info?.resourceVersion, '4242');
     assert.equal('data' in info, false);
     assert.equal(JSON.stringify(info).includes('b2xkLXBhc3N3b3Jk'), false);
   });
@@ -145,24 +146,24 @@ describe('getConfigMaps / getPodSpecs', () => {
       },
     });
     const [cm] = await client.getConfigMaps();
-    assert.equal(cm.name, 'app-config');
-    assert.equal(cm.data.REDIS_PASSWORD, 'redis-secret');
+    assert.equal(cm?.name, 'app-config');
+    assert.equal(cm?.data.REDIS_PASSWORD, 'redis-secret');
 
     const [pod] = await client.getPodSpecs();
-    assert.equal(pod.ownerKind, 'ReplicaSet');
-    assert.equal(pod.ownerName, 'app-xyz');
+    assert.equal(pod?.ownerKind, 'ReplicaSet');
+    assert.equal(pod?.ownerName, 'app-xyz');
     const [container] = pod.containers;
-    assert.equal(container.env[0].value, 'plain-value');
-    assert.equal(container.env[1].valueFromKind, 'secretKeyRef');
-    assert.equal(container.env[1].valueFromName, 'db-creds');
-    assert.equal(container.env[1].valueFromKey, 'password');
-    assert.equal(container.env[2].valueFromKind, 'configMapKeyRef');
-    assert.deepEqual(container.envFromSecrets, ['db-creds']);
-    assert.deepEqual(container.envFromConfigMaps, ['app-config']);
-    assert.deepEqual(container.args, ['--flag=value', 'positional']);
-    assert.equal(pod.volumes[0].secretName, 'db-creds');
-    assert.equal(pod.volumes[1].configMapName, 'app-config');
-    assert.equal(pod.volumes[2].secretName, undefined);
+    assert.equal(container?.env[0]?.value, 'plain-value');
+    assert.equal(container?.env[1]?.valueFromKind, 'secretKeyRef');
+    assert.equal(container?.env[1]?.valueFromName, 'db-creds');
+    assert.equal(container?.env[1]?.valueFromKey, 'password');
+    assert.equal(container?.env[2]?.valueFromKind, 'configMapKeyRef');
+    assert.deepEqual(container?.envFromSecrets, ['db-creds']);
+    assert.deepEqual(container?.envFromConfigMaps, ['app-config']);
+    assert.deepEqual(container?.args, ['--flag=value', 'positional']);
+    assert.equal(pod?.volumes[0]?.secretName, 'db-creds');
+    assert.equal(pod?.volumes[1]?.configMapName, 'app-config');
+    assert.equal(must(pod?.volumes[2]).secretName, undefined);
   });
 });
 

@@ -118,10 +118,10 @@ test('detectManifestPatch stays correct and linear on adversarial whitespace', (
     'Here you go:\n\n```yaml\napiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: demo\n  namespace: argocd\nspec:\n  project: default\n```\n';
   const found = detectManifestPatch(good);
   assert.equal(found.length, 1);
-  assert.equal(found[0].kind, 'Application');
-  assert.equal(found[0].name, 'demo');
-  assert.equal(found[0].namespace, 'argocd');
-  assert.equal(found[0].isArgoApp, true);
+  assert.equal(found[0]?.kind, 'Application');
+  assert.equal(found[0]?.name, 'demo');
+  assert.equal(found[0]?.namespace, 'argocd');
+  assert.equal(found[0]?.isArgoApp, true);
 
   // Unterminated fence + whitespace runs: the pre-fix regexes backtracked
   // quadratically here (measured ~1.4s per 20KB across the regex family).

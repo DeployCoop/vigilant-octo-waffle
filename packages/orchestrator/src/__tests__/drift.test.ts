@@ -13,6 +13,7 @@ import { type ClusterTelemetry } from '../k8s.js';
 import { ClusterUnavailableError } from '../errors.js';
 import { validateCommand } from '../executor.js';
 import type { CommandWaitResult } from '../executor.js';
+import { must } from './helpers.js';
 
 /**
  * Batch C wiring, Phase 1: drift wired to real systems.
@@ -256,7 +257,7 @@ function stubRunCommand(opts: { notFoundNames?: string[]; forbidden?: boolean } 
     calls.push({ command, args });
     const joined = args.join(' ');
     if (command === 'kubectl' && args[0] === 'get' && args[1] === 'deployment') {
-      const name = args[2];
+      const name = args[2] ?? '';
       if (opts.notFoundNames?.includes(name)) {
         return result(1, '', `Error from server (NotFound): deployments.apps "${name}" not found`);
       }
@@ -346,7 +347,7 @@ describe('scanClusterDrift', () => {
         getTelemetry: async () => telemetry(),
         getArgoApplications: async () => ({
           installed: true,
-          applications: [liveApps().applications[1]],
+          applications: [must(liveApps().applications[1])],
         }),
       },
       runCommand: stub.run as DriftDeps['runCommand'],

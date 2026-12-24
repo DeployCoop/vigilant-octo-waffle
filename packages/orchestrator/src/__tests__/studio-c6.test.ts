@@ -91,15 +91,15 @@ describe('manifests as objects (C6)', () => {
     assert.equal(result.success, true);
     const docs = parseAllDocuments(result.manifest);
     assert.equal(docs.length, 2);
-    assert.equal(docs[0].kind, 'Deployment');
-    assert.equal(docs[1].kind, 'Service');
+    assert.equal(docs[0]?.kind, 'Deployment');
+    assert.equal(docs[1]?.kind, 'Service');
     const deployment = docs[0];
     const spec = deployment.spec as Record<string, unknown>;
     const template = spec.template as Record<string, unknown>;
     const podSpec = template.spec as Record<string, unknown>;
     assert.equal(podSpec.runtimeClassName, 'wasmtime-spin-v2');
     const containers = podSpec.containers as Array<Record<string, unknown>>;
-    assert.equal(containers[0].image, 'localhost:5001/wasm/wasm-rust-kv:v1.0.0');
+    assert.equal(containers[0]?.image, 'localhost:5001/wasm/wasm-rust-kv:v1.0.0');
   });
 
   it('wasm: a newline-bearing namespace cannot inject YAML fields', async () => {
