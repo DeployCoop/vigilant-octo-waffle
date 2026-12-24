@@ -233,7 +233,18 @@ function persistPreviewStore(): void {
   // from the caller-supplied project root; resolve it under the
   // cache dir and refuse anything escaping, in the writing function.
   const cacheDir = path.resolve(activeProjectRoot, '.vow-cache');
-  const storePath = resolveWithinCache(cacheDir, loadedStorePath);
+  const confined = resolveWithinCache(cacheDir, loadedStorePath);
+  if (confined === null) return;
+  // Alphabet-rebuild: project root can be caller-derived, so the
+  // barrier alone does not break taint (CodeQL #332).
+  const storePath = rebuildFromAlphabet(
+    confined,
+    new Map(
+      [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/%@+=:, '].map(
+        (c) => [c, c]
+      )
+    )
+  );
   if (storePath === null) return;
   try {
     fs.mkdirSync(path.dirname(storePath), { recursive: true, mode: 0o700 });

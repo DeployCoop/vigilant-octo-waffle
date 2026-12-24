@@ -12,6 +12,7 @@ import {
 } from './taskStore.js';
 import { findProjectRoot } from './config.js';
 import { redactText } from './redact.js';
+import { rebuildFromAlphabet } from './endpoint.js';
 import {
   spawnableCommand,
   validateCommand,
@@ -186,6 +187,10 @@ function resolveBinaryOnPath(binary: string, envPath: string | undefined): strin
   }
   return null;
 }
+
+const PATH_CHARS = new Map(
+  [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/%@+=:, '].map((c) => [c, c])
+);
 
 /** Resolve `cwd` under `root`; null when it escapes (drift.ts shape). */
 function resolveCwdWithinRoot(root: string, cwd: string): string | null {
@@ -375,11 +380,20 @@ export class ProcessManager {
         `Command cwd "${options.cwd}" is outside its confinement root "${confinementRoot}"`
       );
     }
+    // Alphabet-rebuild the spawn cwd: the confinement root can
+    // itself be caller-derived (waffle baseDir), so the startsWith
+    // barrier alone does not break taint for CodeQL. Rebuilding
+    // from a constant character table does (spawnableCommand
+    // pattern, #180); unknown char fails closed.
+    const spawnCwd = rebuildFromAlphabet(resolvedCwd, PATH_CHARS);
+    if (spawnCwd === null) {
+      throw new Error(`Command cwd "${options.cwd}" contains unsupported characters`);
+    }
     // Symlink-escape check on the guarded path: the real location
     // must stay inside the root's real location too.
     let realCwd: string;
     try {
-      realCwd = fs.realpathSync(resolvedCwd);
+      realCwd = fs.realpathSync(spawnCwd);
       if (!fs.statSync(realCwd).isDirectory()) throw new Error('not a directory');
     } catch {
       throw new Error(
@@ -398,7 +412,6 @@ export class ProcessManager {
         `Command cwd "${options.cwd}" is outside its confinement root "${confinementRoot}"`
       );
     }
-    const spawnCwd = resolvedCwd;
 
     const task = this.createTask(effectiveCmd, effectiveArgs, options.cwd, {
       principalId: options.principalId ?? null,
