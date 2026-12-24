@@ -360,28 +360,40 @@ export class ProcessManager {
     // must resolve inside its confinement root — checked here, in the
     // function that spawns, on the resolved path. This also closes
     // the symlink-escape residual lexical confinement left open.
-    const confinementRoot = (() => {
-      const rawRoot = options.cwdRoot ?? findProjectRoot(process.cwd());
-      try {
-        return fs.realpathSync(path.resolve(rawRoot));
-      } catch {
-        return path.resolve(rawRoot);
-      }
-    })();
-    let spawnCwd: string;
+    const confinementRoot = path.resolve(options.cwdRoot ?? findProjectRoot(process.cwd()));
+    const resolvedCwd = path.resolve(
+      confinementRoot,
+      path.relative(confinementRoot, effectiveCwd)
+    );
+    if (resolvedCwd !== confinementRoot && !resolvedCwd.startsWith(confinementRoot + path.sep)) {
+      throw new Error(
+        `Command cwd "${options.cwd}" is outside its confinement root "${confinementRoot}"`
+      );
+    }
+    // Symlink-escape check on the guarded path: the real location
+    // must stay inside the root's real location too.
+    let realCwd: string;
     try {
-      spawnCwd = fs.realpathSync(effectiveCwd);
-      if (!fs.statSync(spawnCwd).isDirectory()) throw new Error('not a directory');
+      realCwd = fs.realpathSync(resolvedCwd);
+      if (!fs.statSync(realCwd).isDirectory()) throw new Error('not a directory');
     } catch {
       throw new Error(
         `Command cwd "${options.cwd}" does not exist or is not a directory`
       );
     }
-    if (spawnCwd !== confinementRoot && !spawnCwd.startsWith(confinementRoot + path.sep)) {
+    const realRoot = (() => {
+      try {
+        return fs.realpathSync(confinementRoot);
+      } catch {
+        return confinementRoot;
+      }
+    })();
+    if (realCwd !== realRoot && !realCwd.startsWith(realRoot + path.sep)) {
       throw new Error(
         `Command cwd "${options.cwd}" is outside its confinement root "${confinementRoot}"`
       );
     }
+    const spawnCwd = resolvedCwd;
 
     const task = this.createTask(effectiveCmd, effectiveArgs, options.cwd, {
       principalId: options.principalId ?? null,

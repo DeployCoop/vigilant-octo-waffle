@@ -14,7 +14,7 @@
  * nothing is fabricated.
  *
  * Records persist to `<projectRoot>/.vow-cache/previews.json`
- * (atomic tmp+rename, 0600; override with VOW_PREVIEWS_STORE_PATH).
+ * (atomic tmp+rename, 0600).
  * A restart reloads them on first use, and the reaper reconciles:
  * provisioning records are re-verified against the cluster, expired
  * records are destroyed (namespace included) instead of lingering.
@@ -137,10 +137,7 @@ let loadedStorePath: string | null = null;
 let activeProjectRoot: string | null = null;
 
 function previewStorePath(projectRoot: string): string {
-  return (
-    process.env.VOW_PREVIEWS_STORE_PATH ||
-    path.join(projectRoot, '.vow-cache', 'previews.json')
-  );
+  return path.join(projectRoot, '.vow-cache', 'previews.json');
 }
 
 function isPreviewRecord(value: unknown): value is PreviewEnvironment {
@@ -223,17 +220,23 @@ function persistedRecord(p: PreviewEnvironment): PreviewEnvironment {
 }
 
 function persistPreviewStore(): void {
-  if (!loadedStorePath) return;
+  if (!loadedStorePath || !activeProjectRoot) return;
+  // Colocated confinement (CodeQL #332): the store path is derived
+  // from the caller-supplied project root; resolve it under the
+  // cache dir and refuse anything escaping, in the writing function.
+  const cacheDir = path.resolve(activeProjectRoot, '.vow-cache');
+  const storePath = path.resolve(cacheDir, path.relative(cacheDir, loadedStorePath));
+  if (!storePath.startsWith(cacheDir + path.sep)) return;
   try {
-    fs.mkdirSync(path.dirname(loadedStorePath), { recursive: true, mode: 0o700 });
-    const tmp = `${loadedStorePath}.tmp-${process.pid}`;
+    fs.mkdirSync(path.dirname(storePath), { recursive: true, mode: 0o700 });
+    const tmp = `${storePath}.tmp-${process.pid}`;
     fs.writeFileSync(tmp, JSON.stringify(previewsStore.map(persistedRecord), null, 2), {
       mode: 0o600,
     });
-    fs.renameSync(tmp, loadedStorePath);
+    fs.renameSync(tmp, storePath);
   } catch (err) {
     console.error(
-      `previews: failed to persist store to ${loadedStorePath}: ${err instanceof Error ? err.message : String(err)}`
+      `previews: failed to persist store to ${storePath}: ${err instanceof Error ? err.message : String(err)}`
     );
   }
 }
