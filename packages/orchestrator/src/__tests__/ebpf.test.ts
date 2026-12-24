@@ -83,15 +83,15 @@ describe('aggregateHubbleFlows', () => {
     const records = aggregateHubbleFlows(flows);
     assert.equal(records.length, 3);
     // Window is 10s (earliest to latest). Group of 2 → 0.2 pps; single → 0.1 pps.
-    assert.equal(records[0].packetRate, 0.2);
-    assert.equal(records[1].packetRate, 0.2);
-    assert.equal(records[2].packetRate, 0.1);
+    assert.equal(records[0]?.packetRate, 0.2);
+    assert.equal(records[1]?.packetRate, 0.2);
+    assert.equal(records[2]?.packetRate, 0.1);
   });
 
   it('reports throughput and latency as null — Hubble flow records cannot measure them', () => {
     const records = aggregateHubbleFlows([mkFlow()]);
-    assert.equal(records[0].throughputKbps, null);
-    assert.equal(records[0].latencyMs, null);
+    assert.equal(records[0]?.throughputKbps, null);
+    assert.equal(records[0]?.latencyMs, null);
   });
 
   it('maps verdicts and TCP flags to real statuses', () => {
@@ -106,10 +106,10 @@ describe('aggregateHubbleFlows', () => {
       mkFlow({ verdict: 'ERROR' }),
     ];
     const records = aggregateHubbleFlows(flows);
-    assert.equal(records[0].status, 'DROPPED');
-    assert.equal(records[0].dropReason, 'POLICY_DENIED');
-    assert.equal(records[1].status, 'SYN_SENT');
-    assert.equal(records[2].status, 'RESET');
+    assert.equal(records[0]?.status, 'DROPPED');
+    assert.equal(records[0]?.dropReason, 'POLICY_DENIED');
+    assert.equal(records[1]?.status, 'SYN_SENT');
+    assert.equal(records[2]?.status, 'RESET');
   });
 
   it('maps protocols from L7 type and well-known ports', () => {
@@ -231,8 +231,8 @@ describe('getDnsTelemetry', () => {
     assert.equal(telemetry.avgLatencyMs, 0.5);
     assert.equal(telemetry.p95LatencyMs, 1);
     assert.equal(telemetry.topDomains.length, 2);
-    assert.equal(telemetry.topDomains[0].domain, 'a.example.com');
-    assert.equal(telemetry.topDomains[0].count, 2);
+    assert.equal(telemetry.topDomains[0]?.domain, 'a.example.com');
+    assert.equal(telemetry.topDomains[0]?.count, 2);
   });
 
   it('falls back to Hubble-derived aggregates when CoreDNS metrics are unreachable', async () => {

@@ -23,6 +23,7 @@ import {
 import { ClusterUnavailableError } from '../errors.js';
 import type { CommandWaitResult } from '../executor.js';
 import type { PodInfo } from '../k8s.js';
+import { must } from './helpers.js';
 
 function okResult(stdout: string): CommandWaitResult {
   return { code: 0, status: 'completed', logs: [], stdout, stderr: '', taskId: 'test-ok' };
@@ -147,11 +148,11 @@ describe('parseClusterEvents', () => {
       events.map((e) => e.reason),
       ['CrashLoopBackOff', 'OOMKilled', 'OOMKilled', 'Evicted']
     );
-    assert.equal(events[0].podName, 'keycloak-0');
-    assert.equal(events[0].timestamp, '2026-12-03T11:00:00.000Z');
+    assert.equal(events[0]?.podName, 'keycloak-0');
+    assert.equal(events[0]?.timestamp, '2026-12-03T11:00:00.000Z');
     // The event timestamp is its first occurrence, not its last.
-    assert.equal(events[1].timestamp, '2026-12-03T10:00:00.000Z');
-    assert.equal(events[1].count, 3);
+    assert.equal(events[1]?.timestamp, '2026-12-03T10:00:00.000Z');
+    assert.equal(events[1]?.count, 3);
   });
 
   it('throws on unparseable kubectl JSON instead of returning an empty list', () => {
@@ -175,35 +176,35 @@ describe('listHistoricalPostmortems', () => {
     assert.deepEqual(seenArgs, [['get', 'events', '-A', '-o', 'json']]);
     assert.equal(reports.length, 3);
     // Newest incident first.
-    assert.equal(reports[0].incidentTitle, 'CrashLoopBackOff on keycloak-0');
-    assert.equal(reports[1].incidentTitle, 'OOMKilled on postgres-postgresql-0');
-    assert.equal(reports[2].incidentTitle, 'Evicted on redis-master-0');
+    assert.equal(reports[0]?.incidentTitle, 'CrashLoopBackOff on keycloak-0');
+    assert.equal(reports[1]?.incidentTitle, 'OOMKilled on postgres-postgresql-0');
+    assert.equal(reports[2]?.incidentTitle, 'Evicted on redis-master-0');
     // The seeded incident is gone: nothing here is invented.
     assert.ok(reports.every((r) => r.id !== 'pm-2026-09-01'));
 
     const oom = reports[1];
-    assert.equal(oom.severity, 'SEV-2');
-    assert.equal(oom.detectedAt, '2026-12-03T09:30:00.000Z');
+    assert.equal(oom?.severity, 'SEV-2');
+    assert.equal(oom?.detectedAt, '2026-12-03T09:30:00.000Z');
     // Resolution is never observed: no resolved time, no duration.
-    assert.equal(oom.resolvedAt, null);
-    assert.equal(oom.durationMinutes, null);
-    assert.equal(oom.timeline.length, 2);
+    assert.equal(oom?.resolvedAt, null);
+    assert.equal(oom?.durationMinutes, null);
+    assert.equal(oom?.timeline.length, 2);
     assert.deepEqual(
       oom.timeline.map((e) => e.timestamp),
       ['2026-12-03T09:30:00.000Z', '2026-12-03T10:00:00.000Z']
     );
-    assert.ok(oom.timeline.every((e) => e.eventType === 'OOM_KILLED'));
+    assert.ok(must(oom).timeline.every((e) => e.eventType === 'OOM_KILLED'));
     // Recurrence comes from the event's own count, not a guess.
-    assert.ok(oom.timeline[1].description.includes('(observed 3 times)'));
+    assert.ok(must(oom.timeline[1]).description.includes('(observed 3 times)'));
     // Root cause is the heuristic over the real event text.
-    assert.ok(oom.rootCause?.includes('OOMKilled'));
-    assert.ok(oom.fullReportMarkdown.includes('Heuristic'));
-    assert.ok(oom.fullReportMarkdown.includes('kubectl get events'));
+    assert.ok(must(oom).rootCause?.includes('OOMKilled'));
+    assert.ok(must(oom).fullReportMarkdown.includes('Heuristic'));
+    assert.ok(must(oom).fullReportMarkdown.includes('kubectl get events'));
 
     const crash = reports[0];
-    assert.ok(crash.rootCause?.includes('Runtime Crash'));
-    assert.equal(crash.timeline.length, 1);
-    assert.ok(crash.timeline[0].description.includes('(observed 12 times)'));
+    assert.ok(must(crash).rootCause?.includes('Runtime Crash'));
+    assert.equal(crash?.timeline.length, 1);
+    assert.ok(must(crash.timeline[0]).description.includes('(observed 12 times)'));
   });
 
   it('quotes the kubelet eviction reason instead of the generic crash heuristic', async () => {
@@ -212,10 +213,10 @@ describe('listHistoricalPostmortems', () => {
     });
     const [report] = await listHistoricalPostmortems(deps);
     assert.equal(
-      report.rootCause,
+      must(report).rootCause,
       'Pod evicted: The node was low on resource: memory. Container redis was using 123456Ki, which exceeds its request of 0.'
     );
-    assert.ok(report.fullReportMarkdown.includes("kubelet's recorded eviction reason"));
+    assert.ok(must(report).fullReportMarkdown.includes("kubelet's recorded eviction reason"));
   });
 
   it('returns an honest empty list when there are no incident events', async () => {
