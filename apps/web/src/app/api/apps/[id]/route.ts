@@ -12,7 +12,7 @@ import {
 } from '@vow/orchestrator';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { authorizeRequest, requireAuthentication } from '@/lib/authz';
+import { authorizeRequest } from '@/lib/authz';
 import { apiError, routeError } from '@/lib/route-error';
 import type { Permission } from '@vow/orchestrator';
 
@@ -161,10 +161,10 @@ export async function POST(
     //
     // The id-format check and catalog lookup above stay before auth:
     // they are side-effect-free reads, and the permission derivation
-    // needs the catalog entry. An unknown action has no permission, so
-    // it gets the authentication-only gate instead: unauthenticated
-    // callers still get 401, authenticated callers still reach the
-    // 400 'Invalid action' below, exactly as before.
+    // needs the catalog entry. An unknown/malformed action falls back
+    // to apps:deploy (fail-closed, same as flux/route.ts): every valid
+    // action here is a write, so an authenticated viewer without a
+    // write grant gets 403 instead of reaching the 400 unaudited.
     const authBody = await req
       .clone()
       .json()
@@ -179,23 +179,16 @@ export async function POST(
 
     // Per-action permissions: deploy → apps:deploy, sync → the runner's
     // sync key, override writes → apps:override. All scoped to this app.
-    const actionPermission: Permission | null =
-      authBody.action === 'deploy'
-        ? 'apps:deploy'
-        : authBody.action === 'sync'
-          ? authRunner === 'flux'
-            ? 'flux:sync'
-            : 'argo:sync'
-          : authBody.action === 'saveOverride'
-            ? 'apps:override'
-            : null;
-    if (actionPermission) {
-      const denied = await authorizeRequest(req, actionPermission, { appId: id });
-      if (denied) return denied;
-    } else {
-      const unauthenticated = await requireAuthentication(req);
-      if (unauthenticated) return unauthenticated;
-    }
+    const actionPermission: Permission =
+      authBody.action === 'sync'
+        ? authRunner === 'flux'
+          ? 'flux:sync'
+          : 'argo:sync'
+        : authBody.action === 'saveOverride'
+          ? 'apps:override'
+          : 'apps:deploy';
+    const denied = await authorizeRequest(req, actionPermission, { appId: id });
+    if (denied) return denied;
 
     const body = await req.json().catch(() => ({}));
     const runner = (body.runner || (appDef.isLocalChart ? 'helm' : config.cluster.cdRunner || 'argocd')).toLowerCase();
