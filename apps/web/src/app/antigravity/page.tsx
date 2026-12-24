@@ -725,7 +725,7 @@ export default function AntigravityPage() {
             ))}
 
             {/* Loading Indicator */}
-            {loading && (!messages[messages.length - 1] || messages[messages.length - 1].role === 'user' || !messages[messages.length - 1].content) && (
+            {loading && (!messages[messages.length - 1] || messages[messages.length - 1]?.role === 'user' || !messages[messages.length - 1]?.content) && (
               <div className="flex items-start space-x-3">
                 <div
                   className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 animate-pulse ${

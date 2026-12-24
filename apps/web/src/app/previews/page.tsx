@@ -97,7 +97,7 @@ export default function PreviewsStudioPage() {
       setCatalogError(null);
       // Default the template to the first deployable app (only when
       // the user has not picked one yet).
-      setAppName((current) => (current === '' && deployable.length > 0 ? deployable[0].id : current));
+      setAppName((current) => (current === '' && deployable.length > 0 ? (deployable[0]?.id ?? current) : current));
     } catch (err) {
       console.error('Failed to fetch app catalog:', err);
       setCatalogError(err instanceof Error ? err.message : 'Request failed');

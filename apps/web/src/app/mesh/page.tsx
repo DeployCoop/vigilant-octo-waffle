@@ -62,7 +62,7 @@ export default function MeshSecurityPage() {
     knownNamespaces.length > 0
       ? knownNamespaces.includes(enforcingNs)
         ? enforcingNs
-        : knownNamespaces[0]
+        : (knownNamespaces[0] ?? enforcingNs)
       : enforcingNs;
 
   const fetchMeshData = async () => {

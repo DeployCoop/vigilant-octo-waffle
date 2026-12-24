@@ -64,8 +64,9 @@ export default function TracesStudioPage() {
       const list: TraceWaterfall[] = data.traces || [];
       setTraces(list);
       const selectedTrace = selectedTraceRef.current;
-      if (list.length > 0 && !selectedTrace) {
-        setSelectedTrace(list[0]);
+      const firstTrace = list[0];
+      if (firstTrace && !selectedTrace) {
+        setSelectedTrace(firstTrace);
       } else if (selectedTrace) {
         const found = list.find((t) => t.traceId === selectedTrace.traceId);
         if (found) setSelectedTrace(found);

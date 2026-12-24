@@ -44,8 +44,9 @@ export default function TerminalPage() {
       setTasks(list);
 
       // Auto-select latest task if none selected or if a task is currently running
-      if (!selectedTaskId && list.length > 0) {
-        setSelectedTaskId(list[0].id);
+      const firstTask = list[0];
+      if (!selectedTaskId && firstTask) {
+        setSelectedTaskId(firstTask.id);
       } else if (list.length > 0) {
         const running = list.find((t) => t.status === 'running');
         if (running && running.id !== selectedTaskId) {
