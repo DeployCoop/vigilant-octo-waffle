@@ -225,6 +225,7 @@ export class WaffleRunner extends EventEmitter {
         if (this.aborted) break;
 
         const stageProg = runProgress.stages[stage.id];
+        if (!stageProg) throw new Error(`Missing progress record for stage "${stage.id}"`);
         stageProg.status = 'running';
         stageProg.startedAt = new Date().toISOString();
         runProgress.activeStageId = stage.id;
@@ -471,7 +472,8 @@ export class WaffleRunner extends EventEmitter {
     runProgress: WaffleRunProgress;
   }): Promise<boolean> {
     const { step, stageId, pipeline, baseDir, dryRun, runProgress } = ctx;
-    const stepProg = runProgress.stages[stageId].steps[step.id];
+    const stepProg = runProgress.stages[stageId]?.steps[step.id];
+    if (!stepProg) throw new Error(`Missing progress record for step "${step.id}" in stage "${stageId}"`);
     stepProg.status = 'running';
     stepProg.startedAt = new Date().toISOString();
     runProgress.activeStepId = step.id;
