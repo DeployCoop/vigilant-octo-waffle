@@ -642,17 +642,14 @@ export interface CommandValidationResult {
 }
 
 /**
- * Resolve a requested cwd to its canonical directory path, or null
- * when it does not exist / is not a directory (fail closed: spawn
- * would ENOENT there anyway, with a worse error).
+ * Resolve a requested cwd to an absolute path. Existence/directory
+ * verification happens at the spawn site (executor confinement
+ * guard), not here — a filesystem sink in the validator is itself
+ * a path-injection surface (CodeQL #327).
  */
 function normalizeCwd(cwd: string): string | null {
-  try {
-    const real = fs.realpathSync(path.resolve(cwd));
-    return fs.statSync(real).isDirectory() ? real : null;
-  } catch {
-    return null;
-  }
+  if (!cwd || typeof cwd !== 'string') return null;
+  return path.resolve(cwd);
 }
 
 /**
@@ -673,7 +670,7 @@ export function validateCommand(
   const trimmedCmd = rawCommand.trim();
   const normalizedCwd = normalizeCwd(cwd);
   if (normalizedCwd === null) {
-    return { allowed: false, reason: `Working directory does not exist or is not a directory: ${cwd}` };
+    return { allowed: false, reason: `Working directory must be a non-empty string: ${cwd}` };
   }
 
   // Pipe-consumer exemptions name whole command shapes.

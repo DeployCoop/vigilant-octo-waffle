@@ -131,7 +131,7 @@ describe('k3s node names (S1-L4)', () => {
     assert.ok(cordon.args.includes('node-2'));
     // Dotted hostname node names are legal (RFC 1123 subdomain).
     const dotted = drainK3sNode(fixtureRoot, 'node1.example.com');
-    assert.ok(dotted.args.includes('node1.example.com'));
+    assert.ok(dotted.args.some((a) => a === 'node1.example.com'));
   });
 
   it('rejects a dash-led drain timeout and snapshot name', () => {

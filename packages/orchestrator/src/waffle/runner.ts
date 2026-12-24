@@ -445,7 +445,7 @@ export class WaffleRunner extends EventEmitter {
             const storageResult = await processManager.runCommandAndWait(
               'bash',
               [storageScript, 'install', '--engine', 'openebs'],
-              { cwd: this.projectRoot }
+              { cwd: this.projectRoot, cwdRoot: this.projectRoot }
             );
             assertCommandSuccess(storageResult, 'bash src/k3s_storage.sh install --engine openebs');
             this.logToRun('[PREFLIGHT] OpenEBS provisioned via cluster storage script.');

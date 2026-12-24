@@ -750,6 +750,7 @@ export class WaffleWatcher extends EventEmitter {
       // this runs every poll cycle per target (see RunCommandOptions).
       const result = await processManager.runCommandAndWait('git', ['rev-parse', 'HEAD'], {
         cwd: dir,
+        cwdRoot: dir,
         persist: false,
       });
       return result.code === 0 ? result.stdout.trim() : undefined;

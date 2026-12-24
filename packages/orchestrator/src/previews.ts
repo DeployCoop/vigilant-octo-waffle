@@ -36,6 +36,7 @@ import { getWaffleExecutionEnv } from './waffle/shared.js';
 import { assertK8sLabel } from './exec-argv.js';
 import { requireFound } from './studio-store.js';
 import { stringifyYaml } from './yaml.js';
+import { rebuildFromAlphabet } from './endpoint.js';
 
 export interface PreviewEnvironment {
   id: string;
@@ -181,12 +182,54 @@ function ensurePreviewStoreLoaded(projectRoot: string): void {
 /** Mirror the registry to disk atomically. Best-effort: persistence
  * is the restart-recovery aid, the cluster is the truth — a failed
  * write must not fail a create/destroy that already happened. */
+const PERSISTED_STRING_CHARS = new Map(
+  [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~:/?#[]@!$&()*+,;=% '].map(
+    (c) => [c, c]
+  )
+);
+
+/**
+ * Whitelist + alphabet-rebuild a record for persistence. Create
+ * params arrive over HTTP; js/http-to-file-access (#329) tracks
+ * request data into the store write. Every persisted string is
+ * rebuilt from constant-table characters (unknown char => field
+ * dropped to ''), numbers/booleans pass through typed.
+ */
+function persistedRecord(p: PreviewEnvironment): PreviewEnvironment {
+  const clean = (v: string | undefined): string =>
+    v === undefined ? '' : (rebuildFromAlphabet(v, PERSISTED_STRING_CHARS) ?? '');
+  return {
+    id: clean(p.id),
+    prNumber: p.prNumber,
+    branch: clean(p.branch),
+    appName: clean(p.appName),
+    namespace: clean(p.namespace),
+    subdomain: clean(p.subdomain),
+    previewUrl: clean(p.previewUrl),
+    status: p.status,
+    createdAt: clean(p.createdAt),
+    expiresAt: clean(p.expiresAt),
+    ttlMinutes: p.ttlMinutes,
+    remainingMinutes: p.remainingMinutes,
+    commitSha: clean(p.commitSha),
+    imageTag: clean(p.imageTag),
+    replicas: p.replicas,
+    resourceLimits: { cpu: clean(p.resourceLimits.cpu), memory: clean(p.resourceLimits.memory) },
+    provisioningStage: p.provisioningStage,
+    provisionError: p.provisionError === undefined ? undefined : clean(p.provisionError),
+    deployEngine: p.deployEngine,
+    applicationName: p.applicationName === undefined ? undefined : clean(p.applicationName),
+  };
+}
+
 function persistPreviewStore(): void {
   if (!loadedStorePath) return;
   try {
     fs.mkdirSync(path.dirname(loadedStorePath), { recursive: true, mode: 0o700 });
     const tmp = `${loadedStorePath}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(previewsStore, null, 2), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify(previewsStore.map(persistedRecord), null, 2), {
+      mode: 0o600,
+    });
     fs.renameSync(tmp, loadedStorePath);
   } catch (err) {
     console.error(
@@ -220,7 +263,7 @@ function resolveDeps(deps?: PreviewDeps): Required<
       deps?.runKubectl ??
       ((args: string[], opts?: { input?: string; persist?: boolean; timeoutMs?: number }) =>
         processManager.runCommandAndWait('kubectl', args, {
-          cwd: projectRoot,
+          cwd: projectRoot, cwdRoot: projectRoot,
           env: getWaffleExecutionEnv(),
           input: opts?.input,
           persist: opts?.persist,

@@ -196,7 +196,7 @@ async function kubectlGetJson(
 ): Promise<unknown> {
   let res: CommandWaitResult;
   try {
-    res = await run(args, { cwd: projectRoot, persist: false, timeoutMs: 30000 });
+    res = await run(args, { cwd: projectRoot, cwdRoot: projectRoot, persist: false, timeoutMs: 30000 });
   } catch (err) {
     throw new Error(`kubectl ${args.join(' ')} failed to run: ${err instanceof Error ? err.message : String(err)}`, {
       cause: err,
@@ -759,7 +759,7 @@ export async function enforceStrictMtls(
   const projectRoot = deps.projectRoot ?? findProjectRoot();
 
   const applied = await run(['apply', '-f', '-'], {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
     input: manifest,
     timeoutMs: 30000,
   });

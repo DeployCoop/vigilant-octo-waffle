@@ -110,7 +110,7 @@ export async function POST(req: Request) {
       const task = processManager.runCommand(
         'kubectl',
         ['annotate', '--all', 'helmrelease', '-n', targetNs, `reconcile.fluxcd.io/requestedAt=${now}`, '--overwrite'],
-        { cwd: root, env: config.raw }
+        { cwd: root, cwdRoot: root, cwdRoot: root, env: config.raw }
       );
       return NextResponse.json({
         success: true,
@@ -124,7 +124,7 @@ export async function POST(req: Request) {
       const task = processManager.runCommand(
         'kubectl',
         ['annotate', '--overwrite', 'helmrelease', name, '-n', targetNs, `reconcile.fluxcd.io/requestedAt=${now}`],
-        { cwd: root, env: config.raw }
+        { cwd: root, cwdRoot: root, cwdRoot: root, env: config.raw }
       );
       return NextResponse.json({ success: true, taskId: task.id, app: name });
     }

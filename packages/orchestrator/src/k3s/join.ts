@@ -470,7 +470,7 @@ export function provisionK3sNodeViaSsh(projectRoot: string, options: K3sSshProvi
   }
 
   return processManager.runCommand('bash', args, {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
     principalId: options.principalId ?? null,
   });
 }
@@ -566,7 +566,7 @@ export function provisionK3sBatchNodes(projectRoot: string, options: K3sBatchPro
   }
 
   return processManager.runCommand('bash', args, {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
     principalId: options.principalId ?? null,
     env: { ...process.env, ...(serverUrlEnv ? { SERVER_URL: serverUrlEnv } : {}) }
   });

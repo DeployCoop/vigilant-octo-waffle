@@ -196,7 +196,7 @@ async function kubectlGetJsonOrNull(
   run: RunFn,
   projectRoot: string
 ): Promise<Record<string, unknown> | null> {
-  const res = await run('kubectl', args, { cwd: projectRoot });
+  const res = await run('kubectl', args, { cwd: projectRoot, cwdRoot: projectRoot });
   if (res.code !== 0) {
     const stderr = (res.stderr || res.stdout || '').trim();
     if (isClusterConnectionError(stderr)) throw new ClusterUnavailableError();
@@ -322,7 +322,7 @@ async function fetchScaledObjects(
   projectRoot: string
 ): Promise<ParsedScaledObject[]> {
   const res = await run('kubectl', ['get', 'scaledobjects', '-A', '-o', 'json'], {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
   });
   if (res.code !== 0) {
     const stderr = (res.stderr || res.stdout || '').trim();
@@ -725,7 +725,7 @@ export async function executeSyntheticLoad(
   let podCreated = false;
   try {
     const createRes = await run('kubectl', ['apply', '-f', '-'], {
-      cwd: projectRoot,
+      cwd: projectRoot, cwdRoot: projectRoot,
       input: manifest,
     });
     assertKubectlSuccess(createRes, `kubectl apply loader pod ${podName}`);
@@ -769,7 +769,7 @@ export async function executeSyntheticLoad(
     }
 
     const logsRes = await run('kubectl', ['logs', podName, '-n', target.namespace], {
-      cwd: projectRoot,
+      cwd: projectRoot, cwdRoot: projectRoot,
     });
     if (phase === 'Failed') {
       throw new Error(
@@ -842,7 +842,7 @@ export async function executeSyntheticLoad(
     if (podCreated) {
       try {
         await run('kubectl', ['delete', 'pod', podName, '-n', target.namespace, '--wait=false'], {
-          cwd: projectRoot,
+          cwd: projectRoot, cwdRoot: projectRoot,
         });
       } catch {
         // Best-effort cleanup only.

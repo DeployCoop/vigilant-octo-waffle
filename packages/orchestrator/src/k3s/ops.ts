@@ -143,7 +143,7 @@ export function runK3sHealer(
   const args = [scriptPath, action];
   if (options?.dryRun) args.push('--dry-run');
   if (options?.runbook) args.push('--runbook', assertNotFlag(options.runbook, 'runbook'));
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 // ==============================================================================
@@ -200,7 +200,7 @@ export function runK3sDrDrill(
   if (options?.dryRun) args.push('--dry-run');
   if (options?.snapshot) args.push('--snapshot', assertNotFlag(options.snapshot, 'snapshot name'));
   if (options?.namespace) args.push('--namespace', assertK8sLabel(options.namespace, 'namespace'));
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 // ==============================================================================
@@ -247,7 +247,7 @@ export async function getK3sGatewayStatus(projectRoot: string): Promise<K3sGatew
 
 export function installK3sGatewayCrds(projectRoot: string): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_gateway.sh');
-  return processManager.runCommand('bash', [scriptPath, 'install-crds'], { cwd: projectRoot });
+  return processManager.runCommand('bash', [scriptPath, 'install-crds'], { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export function deployK3sGateway(
@@ -258,7 +258,7 @@ export function deployK3sGateway(
   const args = [scriptPath, 'deploy-gateway'];
   if (options?.namespace) args.push('--namespace', assertK8sLabel(options.namespace, 'namespace'));
   if (options?.gatewayName) args.push('--gateway-name', assertK8sObjectName(options.gatewayName, 'gateway name'));
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export function createK3sCanaryRoute(
@@ -294,7 +294,7 @@ export function createK3sCanaryRoute(
   if (options.hostname) args.push('--hostname', assertNotFlag(options.hostname, 'hostname'));
   if (options.pathPrefix) args.push('--prefix', assertNotFlag(options.pathPrefix, 'path prefix'));
   if (options.dryRun) args.push('--dry-run');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 // ==============================================================================
@@ -352,7 +352,7 @@ export function provisionK3sPooledNode(
   if (options?.memGb) args.push('--mem', options.memGb.toString());
   if (options?.diskGb) args.push('--disk', options.diskGb.toString());
   if (options?.dryRun) args.push('--dry-run');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export function drainIdleK3sNodes(
@@ -363,7 +363,7 @@ export function drainIdleK3sNodes(
   const args = [scriptPath, 'drain-idle'];
   if (options?.maxIdleMinutes) args.push('--max-idle', options.maxIdleMinutes.toString());
   if (options?.dryRun) args.push('--dry-run');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 // ==============================================================================
@@ -469,5 +469,5 @@ export function applyK3sRightSizing(
   const args = [scriptPath, 'apply', '--workload', assertK8sObjectName(workload, 'workload')];
   if (options?.namespace) args.push('--namespace', assertK8sLabel(options.namespace, 'namespace'));
   if (options?.dryRun) args.push('--dry-run');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }

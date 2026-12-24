@@ -147,7 +147,7 @@ async function kubectlGetJson(
   projectRoot: string
 ): Promise<Record<string, unknown> | null> {
   const res = await run('kubectl', ['get', kind, name, '-n', namespace, '-o', 'json'], {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
   });
   if (res.code !== 0) {
     const stderr = (res.stderr || res.stdout || '').trim();
@@ -242,7 +242,7 @@ async function setPaused(
   const action = paused ? 'pause' : 'resume';
   const run = deps.run ?? defaultRun;
   const projectRoot = deps.projectRoot ?? findProjectRoot();
-  const res = await run('kubectl', pauseCommand(target, action), { cwd: projectRoot });
+  const res = await run('kubectl', pauseCommand(target, action), { cwd: projectRoot, cwdRoot: projectRoot });
   assertKubectlSuccess(res, `kubectl ${pauseCommand(target, action).join(' ')}`);
 
   const after = await getRolloutTarget(name, namespace, deps);
@@ -433,7 +433,7 @@ export async function setCanaryWeight(
   const annotateRes = await run(
     'kubectl',
     ['annotate', 'service', name, '-n', namespace, annotation, '--overwrite'],
-    { cwd: projectRoot }
+    { cwd: projectRoot, cwdRoot: projectRoot }
   );
   assertKubectlSuccess(annotateRes, `kubectl annotate service ${name}`);
 
@@ -486,7 +486,7 @@ export async function promoteRollout(
   const projectRoot = deps.projectRoot ?? findProjectRoot();
   const args = ['argo', 'rollouts', 'promote', name, '-n', namespace];
   if (full) args.push('--full');
-  const res = await run('kubectl', args, { cwd: projectRoot });
+  const res = await run('kubectl', args, { cwd: projectRoot, cwdRoot: projectRoot });
   assertKubectlSuccess(res, `kubectl argo rollouts promote ${name}`);
 
   // Step advancement is controller-async: the verified claim is that
@@ -535,7 +535,7 @@ export async function abortRollout(
   const run = deps.run ?? defaultRun;
   const projectRoot = deps.projectRoot ?? findProjectRoot();
   const res = await run('kubectl', ['argo', 'rollouts', 'abort', name, '-n', namespace], {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
   });
   assertKubectlSuccess(res, `kubectl argo rollouts abort ${name}`);
 

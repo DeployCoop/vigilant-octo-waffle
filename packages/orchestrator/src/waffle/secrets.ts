@@ -154,11 +154,11 @@ export async function provisionSecrets(
         const nsManifest = await processManager.runCommandAndWait(
           'kubectl',
           ['create', 'namespace', ns, '--dry-run=client', '-o', 'yaml'],
-          { cwd: projectRoot, env: getWaffleExecutionEnv() }
+          { cwd: projectRoot, cwdRoot: projectRoot, env: getWaffleExecutionEnv() }
         );
         assertCommandSuccess(nsManifest, `kubectl create namespace ${ns} --dry-run=client`);
         const nsApply = await processManager.runCommandAndWait('kubectl', ['apply', '-f', '-'], {
-          cwd: projectRoot,
+          cwd: projectRoot, cwdRoot: projectRoot,
           env: getWaffleExecutionEnv(),
           input: nsManifest.stdout,
         });
@@ -182,7 +182,7 @@ export async function provisionSecrets(
         };
         const manifestJson = JSON.stringify(manifestObj);
         const secretApply = await processManager.runCommandAndWait('kubectl', ['apply', '-f', '-'], {
-          cwd: projectRoot,
+          cwd: projectRoot, cwdRoot: projectRoot,
           env: getWaffleExecutionEnv(),
           input: manifestJson,
         });

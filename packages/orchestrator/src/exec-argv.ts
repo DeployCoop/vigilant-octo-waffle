@@ -25,6 +25,9 @@ function redactLabelArgs(args: string[]): string[] {
 
 export interface ExecArgvOptions {
   cwd?: string;
+  /** Confinement root for cwd; accepted for parity with
+   * RunCommandOptions (the guard itself lives in ProcessManager). */
+  cwdRoot?: string;
   env?: NodeJS.ProcessEnv;
   /** Written to the child's stdin, which is then closed. */
   input?: string | Buffer;

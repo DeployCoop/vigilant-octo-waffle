@@ -163,7 +163,7 @@ export async function executeCopilotTool(
       const args = [scriptPath, action];
       if (params.runbook) args.push('--runbook', String(params.runbook));
       if (params.dryRun) args.push('--dry-run');
-      const task = processManager.runCommand('bash', args, { cwd: root });
+      const task = processManager.runCommand('bash', args, { cwd: root, cwdRoot: root });
       return { success: true, message: `Started Autonomous Cluster Healer (${action})`, taskId: task.id };
     }
 
@@ -172,13 +172,13 @@ export async function executeCopilotTool(
       const args = [scriptPath, 'run'];
       if (params.dryRun) args.push('--dry-run');
       if (params.namespace) args.push('--namespace', String(params.namespace));
-      const task = processManager.runCommand('bash', args, { cwd: root });
+      const task = processManager.runCommand('bash', args, { cwd: root, cwdRoot: root });
       return { success: true, message: 'Initiated Disaster Recovery Game Day drill', taskId: task.id };
     }
 
     case 'inspect_finops': {
       const scriptPath = path.join(root, 'src', 'k3s_finops.sh');
-      const task = processManager.runCommand('bash', [scriptPath, 'right-size', '--json'], { cwd: root });
+      const task = processManager.runCommand('bash', [scriptPath, 'right-size', '--json'], { cwd: root, cwdRoot: root });
       return { success: true, message: 'Running FinOps right-sizing and GPU analysis', taskId: task.id };
     }
 
@@ -190,7 +190,7 @@ export async function executeCopilotTool(
       if (params.cpu) args.push('--cpu', String(params.cpu));
       if (params.memGb) args.push('--mem', String(params.memGb));
       if (params.diskGb) args.push('--disk', String(params.diskGb));
-      const task = processManager.runCommand('bash', args, { cwd: root });
+      const task = processManager.runCommand('bash', args, { cwd: root, cwdRoot: root });
       return { success: true, message: `Provisioning dynamic hybrid node via ${params.hypervisor || 'multipass'}`, taskId: task.id };
     }
 
@@ -199,7 +199,7 @@ export async function executeCopilotTool(
       const args = [scriptPath, 'drain-idle'];
       if (params.maxIdleMinutes) args.push('--max-idle', String(params.maxIdleMinutes));
       if (params.dryRun) args.push('--dry-run');
-      const task = processManager.runCommand('bash', args, { cwd: root });
+      const task = processManager.runCommand('bash', args, { cwd: root, cwdRoot: root });
       return { success: true, message: 'Draining idle pooled worker nodes', taskId: task.id };
     }
 
@@ -220,14 +220,14 @@ export async function executeCopilotTool(
         String(params.canaryWeight || 20),
       ];
       if (params.namespace) args.push('--namespace', String(params.namespace));
-      const task = processManager.runCommand('bash', args, { cwd: root });
+      const task = processManager.runCommand('bash', args, { cwd: root, cwdRoot: root });
       return { success: true, message: `Configuring Gateway API canary split (${params.stableWeight}% / ${params.canaryWeight}%)`, taskId: task.id };
     }
 
     case 'kubectl_describe_pod': {
       const podName = String(params.podName || '');
       const ns = String(params.namespace || 'default');
-      const task = processManager.runCommand('kubectl', ['describe', 'pod', podName, '-n', ns], { cwd: root });
+      const task = processManager.runCommand('kubectl', ['describe', 'pod', podName, '-n', ns], { cwd: root, cwdRoot: root });
       return { success: true, message: `Describing pod ${ns}/${podName}`, taskId: task.id };
     }
 
@@ -235,7 +235,7 @@ export async function executeCopilotTool(
       const podName = String(params.podName || '');
       const ns = String(params.namespace || 'default');
       const lines = String(params.lines || 100);
-      const task = processManager.runCommand('kubectl', ['logs', podName, '-n', ns, `--tail=${lines}`], { cwd: root });
+      const task = processManager.runCommand('kubectl', ['logs', podName, '-n', ns, `--tail=${lines}`], { cwd: root, cwdRoot: root });
       return { success: true, message: `Tailing logs for ${ns}/${podName}`, taskId: task.id };
     }
 
@@ -243,7 +243,7 @@ export async function executeCopilotTool(
       const type = String(params.resourceType || 'deployment');
       const name = String(params.resourceName || '');
       const ns = String(params.namespace || 'default');
-      const task = processManager.runCommand('kubectl', ['rollout', 'restart', `${type}/${name}`, '-n', ns], { cwd: root });
+      const task = processManager.runCommand('kubectl', ['rollout', 'restart', `${type}/${name}`, '-n', ns], { cwd: root, cwdRoot: root });
       return { success: true, message: `Rolling restart dispatched for ${type}/${name} in ${ns}`, taskId: task.id };
     }
 

@@ -427,6 +427,7 @@ spec:
     // streams to the task log, so no manual draining is needed.
     const applyResult = await processManager.runCommandAndWait('kubectl', ['apply', '-f', '-'], {
       cwd,
+      cwdRoot: cwd,
       env,
       input: manifest,
     });
@@ -434,7 +435,7 @@ spec:
     const rolloutResult = await processManager.runCommandAndWait(
       'kubectl',
       ['rollout', 'status', 'deployment/registry', '-n', 'registry', '--timeout=120s'],
-      { cwd, env }
+      { cwd, cwdRoot: cwd, env }
     );
     assertCommandSuccess(rolloutResult, 'kubectl rollout status deployment/registry');
     for (let i = 0; i < 15; i++) {
@@ -486,7 +487,7 @@ export async function importImageToCluster(
   const nodesResult = await processManager.runCommandAndWait(
     'kubectl',
     ['get', 'nodes', '-o', 'jsonpath={range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\\n"}{end}'],
-    { cwd, env }
+    { cwd, cwdRoot: cwd, env }
   );
   if (nodesResult.code === 0) {
     peers = nodesResult.stdout

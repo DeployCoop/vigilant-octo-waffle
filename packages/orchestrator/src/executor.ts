@@ -368,7 +368,16 @@ export class ProcessManager {
         return path.resolve(rawRoot);
       }
     })();
-    if (!(effectiveCwd + path.sep).startsWith(confinementRoot + path.sep)) {
+    let spawnCwd: string;
+    try {
+      spawnCwd = fs.realpathSync(effectiveCwd);
+      if (!fs.statSync(spawnCwd).isDirectory()) throw new Error('not a directory');
+    } catch {
+      throw new Error(
+        `Command cwd "${options.cwd}" does not exist or is not a directory`
+      );
+    }
+    if (spawnCwd !== confinementRoot && !spawnCwd.startsWith(confinementRoot + path.sep)) {
       throw new Error(
         `Command cwd "${options.cwd}" is outside its confinement root "${confinementRoot}"`
       );
@@ -419,7 +428,7 @@ export class ProcessManager {
 
     try {
       const child = spawn(effectiveCmd, effectiveArgs, {
-        cwd: effectiveCwd,
+        cwd: spawnCwd,
         env: spawnEnv,
         shell: false,
       });
