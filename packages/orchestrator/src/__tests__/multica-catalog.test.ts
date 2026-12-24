@@ -7,6 +7,7 @@ import { renderInitializerManifests } from '../initializer.js';
 import { APP_CATALOG, DEPLOYMENT_PRESETS } from '../registry.js';
 import { findProjectRoot } from '../config.js';
 import { parseYaml } from '../yaml.js';
+import { must } from './helpers.js';
 
 /**
  * Multica catalog app (argo/multica + init/pre-multica):
@@ -154,8 +155,8 @@ describe('Multica catalog app', () => {
       THIS_MULTICA_CLOUDFRONT_PRIVATE_KEY: '',
     });
     assert.strictEqual(rendered.length, 1);
-    assert.strictEqual(rendered[0].fileName, 'secret.yaml');
-    assert.ok(!rendered[0].content.includes('$('), 'No unevaluated shell expression may survive');
+    assert.strictEqual(rendered[0]?.fileName, 'secret.yaml');
+    assert.ok(!must(rendered[0]).content.includes('$('), 'No unevaluated shell expression may survive');
 
     const secret = parseYaml<Record<string, unknown>>(rendered[0].content);
     assert.strictEqual(secret.kind, 'Secret');

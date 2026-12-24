@@ -73,7 +73,7 @@ function fakeSession(
 
 /** Build a lookup from exact query string → value. */
 function answersFrom(map: Record<string, number>): (query: string) => number | null {
-  return (query: string) => (query in map ? map[query] : null);
+  return (query: string) => map[query] ?? null;
 }
 
 describe('getServiceSlos with Prometheus', () => {

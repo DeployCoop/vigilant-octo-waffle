@@ -38,15 +38,16 @@ describe('argo/ credential literals guard', () => {
       lines.forEach((line, idx) => {
         if (line.trim().startsWith('#')) return;
         const match = /^\s*"?([A-Za-z0-9_.-]*(?:password|passwd)[A-Za-z0-9_.-]*)"?\s*:\s*(\S.*)$/i.exec(line);
-        if (!match) return;
-        const key = match[1];
+        const key = match?.[1];
+        const rawValue = match?.[2];
+        if (key === undefined || rawValue === undefined) return;
         // Key-name references (passwordKey, secretName, ...) are not values.
         if (/(key|name)$/i.test(key)) return;
         // Only keys that END in password/passwd carry a credential
         // value (passwordEntries, passwordFilePath, AUTH_MIN_PASSWORD_LENGTH
         // and friends are config, not secrets).
         if (!/(password|passwd)$/i.test(key)) return;
-        const value = match[2].trim().replace(/^["']|["']$/g, '');
+        const value = rawValue.trim().replace(/^["']|["']$/g, '');
         if (!value || value.includes('${') || ['null', '~', '{}', '[]'].includes(value)) return;
         found.push({ file: rel, key, line: idx + 1 });
       });

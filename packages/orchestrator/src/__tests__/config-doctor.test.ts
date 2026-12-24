@@ -120,8 +120,8 @@ describe('Config Doctor & Variable Cascading Engine (Phase 1)', () => {
     // Apply reconciliation
     const reportAfter = reconcileConfig(mockDir, { applyFixes: true });
     assert.ok(reportAfter.fixesApplied);
-    assert.equal(reportAfter.fixesApplied['THIS_NAMESPACE'].to, 'acme');
-    assert.equal(reportAfter.fixesApplied['THIS_SECRETS'].to, 'acme-secrets');
+    assert.equal(reportAfter.fixesApplied['THIS_NAMESPACE']?.to, 'acme');
+    assert.equal(reportAfter.fixesApplied['THIS_SECRETS']?.to, 'acme-secrets');
 
     const fixedContent = fs.readFileSync(path.join(mockDir, '.env'), 'utf-8');
     assert.ok(fixedContent.includes('THIS_NAMESPACE="acme"'));

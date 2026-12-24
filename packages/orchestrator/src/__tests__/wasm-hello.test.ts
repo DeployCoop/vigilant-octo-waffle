@@ -230,20 +230,20 @@ describe('wasm-hello catalog entry and deploy path', () => {
 
     const docs = parseAllDocuments(result.manifest);
     assert.equal(docs.length, 2);
-    assert.equal(docs[0].kind, 'Deployment');
-    assert.equal(docs[1].kind, 'Service');
+    assert.equal(docs[0]?.kind, 'Deployment');
+    assert.equal(docs[1]?.kind, 'Service');
     const spec = docs[0].spec as Record<string, unknown>;
     const template = spec.template as Record<string, unknown>;
     const podSpec = template.spec as Record<string, unknown>;
     assert.equal(podSpec.runtimeClassName, 'wasmtime-spin-v2');
     const containers = podSpec.containers as Array<Record<string, unknown>>;
     assert.equal(containers.length, 1);
-    assert.equal(containers[0].image, 'localhost:5001/wasm/wasm-hello:v1.0.0');
+    assert.equal(containers[0]?.image, 'localhost:5001/wasm/wasm-hello:v1.0.0');
     const ports = containers[0].ports as Array<Record<string, unknown>>;
-    assert.equal(ports[0].containerPort, 8083);
+    assert.equal(ports[0]?.containerPort, 8083);
     const serviceSpec = docs[1].spec as Record<string, unknown>;
     const servicePorts = serviceSpec.ports as Array<Record<string, unknown>>;
-    assert.equal(servicePorts[0].port, 8083);
+    assert.equal(servicePorts[0]?.port, 8083);
   });
 
   it('still refuses when the module image is not in the registry', async () => {

@@ -33,6 +33,7 @@ import {
 } from '../wasm.js';
 import type { CommandWaitResult } from '../executor.js';
 import { parseYaml, parseYamlDocuments } from '../yaml.js';
+import { must } from './helpers.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..', '..');
@@ -212,12 +213,12 @@ describe('WasmEdge runtime install (wasm follow-up)', () => {
     const containers = podSpec.containers as Array<YamlDoc>;
     assert.equal(containers.length, 1);
     assert.equal(
-      str(containers[0].image),
+      str(must(containers[0]).image),
       `${WASM_IMAGE_REGISTRY}/wasm/wasm-auth-filter:v1.0.0`
     );
     // The manifest command is the spin runtime entrypoint `/` — the module
     // ships in the image's OCI wasm layer, so `/${id}.wasm` was inert.
-    assert.deepEqual(containers[0].command, ['/']);
+    assert.deepEqual(containers[0]?.command, ['/']);
   });
 
   it('installer scripts apply the Shim and label nodes wasmedge=true', () => {

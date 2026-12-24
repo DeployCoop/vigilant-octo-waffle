@@ -43,7 +43,7 @@ describe('listS3Buckets (SeaweedFS S3, no fabricated buckets)', () => {
     let seenUrl = '';
     const fetchFn = (async (url: string, init: { headers: Record<string, string> }) => {
       seenUrl = String(url);
-      seenAuth = init.headers.Authorization;
+      seenAuth = init.headers.Authorization ?? '';
       return new Response(xml, { status: 200 });
     }) as unknown as typeof fetch;
     const out = await listS3Buckets({
@@ -55,7 +55,7 @@ describe('listS3Buckets (SeaweedFS S3, no fabricated buckets)', () => {
     });
     assert.equal(out.status, 'Connected');
     assert.deepEqual(out.buckets.map((b) => b.name), ['velero-backups', 'opencti-bucket']);
-    assert.equal(out.buckets[0].creationDate, '2026-12-13T00:00:00.000Z');
+    assert.equal(out.buckets[0]?.creationDate, '2026-12-13T00:00:00.000Z');
     assert.match(seenUrl, /seaweedfs-s3\.example\.svc\.cluster\.local:8333/);
     assert.match(seenAuth, /^AWS4-HMAC-SHA256 Credential=velero\/\d{8}\/us-east-1\/s3\/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$/);
   });

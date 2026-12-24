@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { substituteVariables } from '../template.js';
 import { renderAppManifest } from '../app-deployer.js';
 import { renderInitializerManifests } from '../initializer.js';
+import { must } from './helpers.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..', '..');
@@ -129,7 +130,7 @@ describe('preserveUnknown sweep: render entry points', () => {
     const root = makeProject({ 'init/demo/app.yaml': LITERAL_DOLLAR_YAML });
     const results = renderInitializerManifests(root, 'init/demo', { THIS_NAME: 'rendered' });
     assert.equal(results.length, 1);
-    const out = results[0].content;
+    const out = must(results[0]).content;
     assert.match(out, /name: demo-rendered/);
     assert.ok(out.includes("$settings['db_host']"));
     assert.ok(out.includes('tok$Ab3xY'));
@@ -145,7 +146,9 @@ function defaultEnv(): Record<string, string> {
   const text = fs.readFileSync(path.join(tplDir, 'default.env'), 'utf-8');
   const env: Record<string, string> = {};
   for (const m of text.matchAll(/: "\$\{([A-Za-z0-9_]+):=(.*)\}"/g)) {
-    env[m[1]] = m[2];
+    const key = m[1];
+    const value = m[2];
+    if (key !== undefined && value !== undefined) env[key] = value;
   }
   env.THIS_NAME ??= 'tpltest'; // project .env supplies it in real projects
   for (let pass = 0; pass < 5; pass++) {

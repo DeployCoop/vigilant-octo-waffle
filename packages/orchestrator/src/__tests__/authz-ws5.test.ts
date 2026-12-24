@@ -17,6 +17,7 @@ import {
   type AuthzStore,
   type Principal,
 } from '../authz.js';
+import { must } from './helpers.js';
 
 const alice: Principal = { id: 'p_alice', name: 'Alice', kind: 'human', role: 'admin' };
 const bob: Principal = { id: 'p_bob', name: 'Bob', kind: 'human', role: 'viewer' };
@@ -87,8 +88,8 @@ describe('WS5 sessions (orchestrator store layer)', () => {
       ids.push(r.sessionId);
     }
     assert.equal(store.sessions?.length, 10);
-    assert.equal(findSession(store, ids[0], T0), null);
-    assert.equal(findSession(store, ids[11], T0)?.principalId, alice.id);
+    assert.equal(findSession(store, must(ids[0]), T0), null);
+    assert.equal(findSession(store, must(ids[11]), T0)?.principalId, alice.id);
   });
 
   it('upsert and remove revoke only the affected principal\u2019s sessions', () => {
@@ -120,8 +121,8 @@ describe('WS5 sessions (orchestrator store layer)', () => {
     const { store } = createSession(storeWith(withContext), alice.id, T0);
     const parsed = parseAuthzStore(serializeAuthzStore(store));
     assert.equal(parsed.sessions?.length, 1);
-    assert.equal(parsed.principals[0].grants?.[0].context?.source, 'loopback');
-    assert.equal(parsed.principals[0].grants?.[0].context?.authMethod, 'session');
+    assert.equal(parsed.principals[0]?.grants?.[0]?.context?.source, 'loopback');
+    assert.equal(parsed.principals[0]?.grants?.[0]?.context?.authMethod, 'session');
   });
 
   it('rejects malformed grant context at parse time', () => {

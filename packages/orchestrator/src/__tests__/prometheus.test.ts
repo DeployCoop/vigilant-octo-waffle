@@ -28,6 +28,7 @@ import {
 } from '../prometheus.js';
 import { ClusterUnavailableError } from '../errors.js';
 import type { PodInfo } from '../k8s.js';
+import { must } from './helpers.js';
 
 function pod(name: string, status = 'Running'): PodInfo {
   return {
@@ -181,8 +182,8 @@ describe('queryPrometheusInstant', () => {
     });
     assert.equal(value, 0.42);
     assert.equal(seen.length, 1);
-    assert.ok(seen[0].startsWith('http://10.43.1.5:9090/api/v1/query?'));
-    assert.ok(seen[0].includes('query=slo%3Asli_error%3Aratio_rate1h'));
+    assert.ok(must(seen[0]).startsWith('http://10.43.1.5:9090/api/v1/query?'));
+    assert.ok(must(seen[0]).includes('query=slo%3Asli_error%3Aratio_rate1h'));
   });
 
   it('returns null when the query matches no series — never a fabricated value', async () => {
@@ -273,7 +274,7 @@ describe('queryPrometheusRange', () => {
       { timestamp: 1700000000, value: 1 },
       { timestamp: 1700000900, value: 2 },
     ]);
-    const url = new URL(seen[0]);
+    const url = new URL(must(seen[0]));
     assert.equal(url.pathname, '/api/v1/query_range');
     assert.equal(url.searchParams.get('start'), '1700000000');
     assert.equal(url.searchParams.get('end'), '1700000900');

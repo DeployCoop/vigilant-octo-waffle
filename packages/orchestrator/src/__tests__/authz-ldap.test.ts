@@ -36,10 +36,9 @@ class MockLdapSocket extends EventEmitter implements LdapSocketLike {
     const buf = Buffer.from(data);
     const el = berDecodeElement(buf, 0);
     if (!el) return true;
-    const children = berDecodeChildren(el.value);
-    if (children.length < 2) return true;
-    const msgId = berDecodeInt(children[0].value);
-    const op = children[1];
+    const [idEl, op] = berDecodeChildren(el.value);
+    if (!idEl || !op) return true;
+    const msgId = berDecodeInt(idEl.value);
     queueMicrotask(() => {
       this.handler(msgId, op.tag, op.value, (pkt) => this.emit('data', pkt));
     });
@@ -316,7 +315,7 @@ describe('syncLdapPrincipal & store round-trip', () => {
     const yamlText = serializeAuthzStore(second.store);
     const parsed = parseAuthzStore(yamlText);
     assert.equal(parsed.ldap?.baseDn, 'dc=axonwall,dc=local');
-    assert.equal(parsed.principals[0].ldapUid, 'alice');
+    assert.equal(parsed.principals[0]?.ldapUid, 'alice');
   });
 
   it('rejects disabled principals and respects autoProvision=false', () => {
