@@ -20,6 +20,8 @@
 # Dr drills (packages/orchestrator/src/dr.ts) create real Backup/Restore
 # CRs in namespace `velero` and restore into `vow-dr-scratch`; this BSL
 # is the default location those backups land in.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata:
   name: velero-${THIS_NAMESPACE}
   namespace: argocd
@@ -34,6 +36,7 @@ spec:
       selfHeal: true
     syncOptions:
     - ServerSideApply=false
+    - CreateNamespace=true
   source:
     repoURL: https://vmware-tanzu.github.io/helm-charts
     chart: velero

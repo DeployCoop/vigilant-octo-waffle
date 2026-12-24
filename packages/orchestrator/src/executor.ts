@@ -12,6 +12,7 @@ import {
 } from './taskStore.js';
 import { findProjectRoot } from './config.js';
 import { redactText } from './redact.js';
+import { rebuildFromAlphabet } from './endpoint.js';
 import {
   spawnableCommand,
   validateCommand,
@@ -83,6 +84,13 @@ export interface TaskRun {
  */
 export interface RunCommandOptions {
   cwd: string;
+  /**
+   * Confinement root for cwd (CodeQL #321): spawn cwd must resolve
+   * inside this root. Defaults to the project root; waffle callers
+   * whose pipeline baseDir lives outside the project pass it
+   * explicitly.
+   */
+  cwdRoot?: string;
   // Record<string, string | undefined> (not Record<string, string>):
   // callers pass getWaffleExecutionEnv(), which spreads process.env and
   // therefore carries `string | undefined` values — the same type spawn
@@ -178,6 +186,18 @@ function resolveBinaryOnPath(binary: string, envPath: string | undefined): strin
     }
   }
   return null;
+}
+
+const PATH_CHARS = new Map(
+  [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/%@+=:, '].map((c) => [c, c])
+);
+
+/** Resolve `cwd` under `root`; null when it escapes (drift.ts shape). */
+function resolveCwdWithinRoot(root: string, cwd: string): string | null {
+  const resolvedRoot = path.resolve(root);
+  const resolved = path.resolve(resolvedRoot, path.relative(resolvedRoot, cwd));
+  if (resolved !== resolvedRoot && !resolved.startsWith(resolvedRoot + path.sep)) return null;
+  return resolved;
 }
 
 export class ProcessManager {
@@ -336,9 +356,60 @@ export class ProcessManager {
     // result without a spawnable normalization fails closed.
     const effectiveCmd = spawnableCommand(validation.normalizedCommand);
     const effectiveArgs = validation.normalizedArgs;
-    if (!validation.allowed || effectiveCmd === undefined || effectiveArgs === undefined) {
+    const effectiveCwd = validation.normalizedCwd;
+    if (
+      !validation.allowed ||
+      effectiveCmd === undefined ||
+      effectiveArgs === undefined ||
+      effectiveCwd === undefined
+    ) {
       throw new Error(
         `Command execution rejected by orchestrator allowlist: ${validation.reason ?? 'no spawnable normalization'}`
+      );
+    }
+
+    // Colocated confinement guard (CodeQL js/path-injection #321):
+    // the spawn cwd is the validator's realpath normalization, and it
+    // must resolve inside its confinement root — checked here, in the
+    // function that spawns, on the resolved path. This also closes
+    // the symlink-escape residual lexical confinement left open.
+    const confinementRoot = path.resolve(options.cwdRoot ?? findProjectRoot(process.cwd()));
+    const resolvedCwd = resolveCwdWithinRoot(confinementRoot, effectiveCwd);
+    if (resolvedCwd === null) {
+      throw new Error(
+        `Command cwd "${options.cwd}" is outside its confinement root "${confinementRoot}"`
+      );
+    }
+    // Alphabet-rebuild the spawn cwd: the confinement root can
+    // itself be caller-derived (waffle baseDir), so the startsWith
+    // barrier alone does not break taint for CodeQL. Rebuilding
+    // from a constant character table does (spawnableCommand
+    // pattern, #180); unknown char fails closed.
+    const spawnCwd = rebuildFromAlphabet(resolvedCwd, PATH_CHARS);
+    if (spawnCwd === null) {
+      throw new Error(`Command cwd "${options.cwd}" contains unsupported characters`);
+    }
+    // Symlink-escape check on the guarded path: the real location
+    // must stay inside the root's real location too.
+    let realCwd: string;
+    try {
+      realCwd = fs.realpathSync(spawnCwd);
+      if (!fs.statSync(realCwd).isDirectory()) throw new Error('not a directory');
+    } catch {
+      throw new Error(
+        `Command cwd "${options.cwd}" does not exist or is not a directory`
+      );
+    }
+    const realRoot = (() => {
+      try {
+        return fs.realpathSync(confinementRoot);
+      } catch {
+        return confinementRoot;
+      }
+    })();
+    if (realCwd !== realRoot && !realCwd.startsWith(realRoot + path.sep)) {
+      throw new Error(
+        `Command cwd "${options.cwd}" is outside its confinement root "${confinementRoot}"`
       );
     }
 
@@ -387,7 +458,7 @@ export class ProcessManager {
 
     try {
       const child = spawn(effectiveCmd, effectiveArgs, {
-        cwd: options.cwd,
+        cwd: spawnCwd,
         env: spawnEnv,
         shell: false,
       });

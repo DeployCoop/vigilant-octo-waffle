@@ -1,3 +1,5 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata:
   name: ar80-mosquitto-${THIS_NAMESPACE}
   namespace: argocd
@@ -12,6 +14,7 @@ spec:
       selfHeal: true
     syncOptions:
     - ServerSideApply=false
+    - CreateNamespace=true
   source:
     repoURL: https://charts.ar80.eu
     chart: mosquitto

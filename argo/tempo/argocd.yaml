@@ -1,3 +1,5 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata:
   name: tempo-${THIS_NAMESPACE}
   namespace: argocd
@@ -12,6 +14,7 @@ spec:
       selfHeal: true
     syncOptions:
     - ServerSideApply=false
+    - CreateNamespace=true
   source:
     # NOTE: the grafana.github.io copy of the `tempo` chart is marked
     # deprecated and frozen at 1.24.4 (Tempo 2.9.0). Grafana moved the

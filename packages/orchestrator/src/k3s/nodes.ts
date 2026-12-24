@@ -4,7 +4,7 @@
  */
 import * as path from 'node:path';
 import { processManager, type TaskRun } from '../executor.js';
-import { assertK8sLabel, assertNotFlag } from '../exec-argv.js';
+import { assertK8sObjectName, assertNotFlag } from '../exec-argv.js';
 import { runSilentJsonQuery } from './shared.js';
 
 export interface K3sHealthReport {
@@ -83,7 +83,7 @@ export function manageEtcdSnapshot(
     // (Batch F4 vacuous success), so reject it before spawning.
     args.push(assertNotFlag(targetOrName, 'snapshot name'));
   }
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sDrainOptions {
@@ -101,7 +101,7 @@ export function drainK3sNode(projectRoot: string, nodeName: string, options?: K3
   const scriptPath = path.join(projectRoot, 'src', 'k3s_drain.sh');
   // A dash-led node name would be parsed as a kubectl/script flag
   // (`kubectl drain --help` exits 0 → task `completed`); fail fast.
-  const args: string[] = [scriptPath, 'drain', assertK8sLabel(nodeName.trim(), 'node name')];
+  const args: string[] = [scriptPath, 'drain', assertK8sObjectName(nodeName.trim(), 'node name')];
 
   if (options?.gracePeriod !== undefined) {
     args.push('--grace-period', String(options.gracePeriod));
@@ -119,7 +119,7 @@ export function drainK3sNode(projectRoot: string, nodeName: string, options?: K3
     args.push('--force');
   }
 
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 /**
@@ -127,7 +127,7 @@ export function drainK3sNode(projectRoot: string, nodeName: string, options?: K3
  */
 export function uncordonK3sNode(projectRoot: string, nodeName: string): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_drain.sh');
-  return processManager.runCommand('bash', [scriptPath, 'uncordon', assertK8sLabel(nodeName.trim(), 'node name')], { cwd: projectRoot });
+  return processManager.runCommand('bash', [scriptPath, 'uncordon', assertK8sObjectName(nodeName.trim(), 'node name')], { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 /**
@@ -135,7 +135,7 @@ export function uncordonK3sNode(projectRoot: string, nodeName: string): TaskRun 
  */
 export function cordonK3sNode(projectRoot: string, nodeName: string): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_drain.sh');
-  return processManager.runCommand('bash', [scriptPath, 'cordon', assertK8sLabel(nodeName.trim(), 'node name')], { cwd: projectRoot });
+  return processManager.runCommand('bash', [scriptPath, 'cordon', assertK8sObjectName(nodeName.trim(), 'node name')], { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sCertificateItem {
@@ -167,7 +167,7 @@ export async function checkK3sCertificates(projectRoot: string): Promise<K3sCert
  */
 export function rotateK3sCertificates(projectRoot: string): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_certs.sh');
-  return processManager.runCommand('bash', [scriptPath, 'rotate'], { cwd: projectRoot });
+  return processManager.runCommand('bash', [scriptPath, 'rotate'], { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sCisAuditCheck {

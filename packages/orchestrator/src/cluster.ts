@@ -52,7 +52,7 @@ export class ClusterOrchestrator {
         'kind',
         ['create', 'cluster', `--config=${renderedConfigPath}`],
         {
-          cwd: this.projectRoot,
+          cwd: this.projectRoot, cwdRoot: this.projectRoot,
           env: config.raw,
         }
       );
@@ -70,7 +70,7 @@ export class ClusterOrchestrator {
         'k3d',
         ['cluster', 'create', '--config', renderedConfigPath],
         {
-          cwd: this.projectRoot,
+          cwd: this.projectRoot, cwdRoot: this.projectRoot,
           env: config.raw,
         }
       );
@@ -79,12 +79,12 @@ export class ClusterOrchestrator {
       const upScript = path.join(this.projectRoot, 'src', 'k3s_up.sh');
       if (fs.existsSync(upScript)) {
         return processManager.runCommand('bash', [upScript], {
-          cwd: this.projectRoot,
+          cwd: this.projectRoot, cwdRoot: this.projectRoot,
           env: config.raw,
         });
       }
       return processManager.runCommand('kubectl', ['get', 'nodes'], {
-        cwd: this.projectRoot,
+        cwd: this.projectRoot, cwdRoot: this.projectRoot,
         env: config.raw,
       });
     }
@@ -103,7 +103,7 @@ export class ClusterOrchestrator {
         args.push('--name', clusterName);
       }
       return processManager.runCommand('kind', args, {
-        cwd: this.projectRoot,
+        cwd: this.projectRoot, cwdRoot: this.projectRoot,
         env: config.raw,
       });
     } else if (platform === 'k3d') {
@@ -112,7 +112,7 @@ export class ClusterOrchestrator {
         args.push(clusterName);
       }
       return processManager.runCommand('k3d', args, {
-        cwd: this.projectRoot,
+        cwd: this.projectRoot, cwdRoot: this.projectRoot,
         env: config.raw,
       });
     } else {
@@ -122,12 +122,12 @@ export class ClusterOrchestrator {
         const hasTargets = fs.existsSync(path.join(this.projectRoot, 'targets'));
         const args = hasTargets ? [killScript, '--all', '-y'] : [killScript, '--local', '-y'];
         return processManager.runCommand('bash', args, {
-          cwd: this.projectRoot,
+          cwd: this.projectRoot, cwdRoot: this.projectRoot,
           env: config.raw,
         });
       }
       return processManager.runCommand('echo', ['Cannot automatically delete baremetal/k3s cluster: src/k3s_kill.sh not found'], {
-        cwd: this.projectRoot,
+        cwd: this.projectRoot, cwdRoot: this.projectRoot,
       });
     }
   }
@@ -140,7 +140,7 @@ export class ClusterOrchestrator {
     const upScript = path.join(this.projectRoot, 'up');
 
     return processManager.runCommand('bash', [upScript], {
-      cwd: this.projectRoot,
+      cwd: this.projectRoot, cwdRoot: this.projectRoot,
       env: config.raw,
     });
   }

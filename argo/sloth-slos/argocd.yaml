@@ -33,6 +33,7 @@ spec:
       selfHeal: true
     syncOptions:
     - ServerSideApply=false
+    - CreateNamespace=true
   source:
     repoURL: ${THIS_REPO_URL}
     targetRevision: HEAD

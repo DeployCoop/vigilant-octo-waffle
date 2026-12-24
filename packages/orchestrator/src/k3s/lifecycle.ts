@@ -33,7 +33,7 @@ export function tuneK3sNode(projectRoot: string, options?: K3sTuneOptions): Task
     args.push('--ssh-key', assertNotFlag(options.sshKey, 'SSH key path'));
   }
 
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sKmodOptions {
@@ -68,7 +68,7 @@ export function kmodK3sNode(projectRoot: string, options?: K3sKmodOptions): Task
     args.push(...options.modules.map((m) => assertNotFlag(m, 'kernel module')));
   }
 
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sPingOptions {
@@ -102,7 +102,7 @@ export function pingK3sNodes(projectRoot: string, options?: K3sPingOptions): Tas
     args.push('-j', String(options.parallel));
   }
 
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sKillOptions {
@@ -147,7 +147,7 @@ export function killK3sCluster(projectRoot: string, options?: K3sKillOptions): T
     args.push('-j', String(options.parallel));
   }
 
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sBuildOptions {
@@ -193,7 +193,7 @@ export function buildK3sCluster(projectRoot: string, options?: K3sBuildOptions):
     args.push('--registries-file', assertNotFlag(options.registriesFile, 'registries file'));
   }
 
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sRegistriesOptions {
@@ -231,7 +231,7 @@ export function deployK3sRegistries(projectRoot: string, options?: K3sRegistries
     args.push('--ssh-key', assertNotFlag(options.sshKey, 'SSH key path'));
   }
 
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sUpOptions {
@@ -273,7 +273,7 @@ export function upK3sCluster(projectRoot: string, options?: K3sUpOptions): TaskR
     args.push('--registries-file', assertNotFlag(options.registriesFile, 'registries file'));
   }
 
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sUpgradeOptions {
@@ -303,5 +303,5 @@ export function upgradeK3sCluster(projectRoot: string, options?: K3sUpgradeOptio
     args.push('--dry-run');
   }
 
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }

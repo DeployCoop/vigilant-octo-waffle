@@ -1,3 +1,4 @@
+import { buildIngressUrl } from './endpoint.js';
 import { APP_CATALOG } from './registry.js';
 
 export interface TopologyNode {
@@ -73,7 +74,7 @@ export function buildTopologyGraph(
     }
 
     const isEnabled = enabledSet.has(app.id);
-    const ingressUrl = app.subdomain ? `https://${app.subdomain}.${domain}` : undefined;
+    const ingressUrl = buildIngressUrl(app.subdomain, domain);
 
     nodes.push({
       id: app.id,

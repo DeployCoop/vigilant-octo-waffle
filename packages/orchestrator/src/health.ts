@@ -1,5 +1,6 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { validateHttpEndpoint } from './endpoint.js';
 
 export interface EndpointHealth {
   appId: string;
@@ -33,17 +34,16 @@ function headStatus(
   redirectsLeft: number
 ): Promise<number> {
   return new Promise((resolve, reject) => {
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch (err) {
-      reject(err instanceof Error ? err : new Error(String(err)));
+    // Reconstructed from validated components (http(s) only, plain
+    // DNS/IP hostname, no embedded credentials): the raw
+    // config-derived string never reaches http.request (CodeQL
+    // js/file-access-to-http #325).
+    const validated = validateHttpEndpoint(url);
+    if (!validated) {
+      reject(new Error('Invalid health-probe endpoint'));
       return;
     }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      reject(new Error(`Unsupported health-probe protocol: ${parsed.protocol}`));
-      return;
-    }
+    const parsed = validated.url;
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) {
       const err = new Error('Connection timed out');

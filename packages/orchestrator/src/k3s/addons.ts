@@ -35,7 +35,7 @@ export function setupK3sVip(projectRoot: string, options?: K3sVipOptions): TaskR
   if (options?.mode) args.push('--mode', options.mode);
   if (options?.version) args.push('--version', options.version.trim());
   if (options?.dryRun) args.push('--dry-run');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 /**
@@ -43,7 +43,7 @@ export function setupK3sVip(projectRoot: string, options?: K3sVipOptions): TaskR
  */
 export function teardownK3sVip(projectRoot: string): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_vip.sh');
-  return processManager.runCommand('bash', [scriptPath, 'teardown'], { cwd: projectRoot });
+  return processManager.runCommand('bash', [scriptPath, 'teardown'], { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 /**
@@ -91,7 +91,7 @@ export function syncK3sBackups(projectRoot: string, options?: K3sBackupSyncOptio
   if (options?.prefix) args.push('--prefix', options.prefix.trim());
   if (options?.key) args.push('--key', options.key.trim());
   if (options?.encrypt) args.push('--encrypt');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sAirgapOptions {
@@ -113,7 +113,7 @@ export function bundleK3sAirgap(projectRoot: string, options?: K3sAirgapOptions)
   if (options?.outputDir) args.push('--output', options.outputDir.trim());
   if (options?.dryRun) args.push('--dry-run');
   if (options?.includeCopilot) args.push('--include-copilot');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 // ==============================================================================
@@ -151,7 +151,7 @@ export function installK3sCni(projectRoot: string, options?: { withHubble?: bool
   if (options?.withHubble) args.push('--hubble');
   if (options?.withTetragon) args.push('--tetragon');
   if (options?.dryRun) args.push('--dry-run');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sSecretsStatus {
@@ -181,7 +181,7 @@ export function rotateK3sSecrets(projectRoot: string, options?: { dryRun?: boole
   const scriptPath = path.join(projectRoot, 'src', 'k3s_secrets_rotate.sh');
   const args = [scriptPath, 'rotate'];
   if (options?.dryRun) args.push('--dry-run');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sSecurityScanResult {
@@ -227,7 +227,7 @@ export function scanK3sSecurity(projectRoot: string, options?: { image?: string;
   if (options?.image) args.push('--image', options.image.trim());
   if (options?.namespace) args.push('--namespace', options.namespace.trim());
   if (options?.severity) args.push('--severity', options.severity.trim());
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 // ==============================================================================
@@ -338,20 +338,20 @@ export function installK3sStorage(projectRoot: string, options?: OpenEBSInstallO
   if (options?.enableNfs !== undefined) args.push('--enable-nfs', String(options.enableNfs));
   if (options?.setDefaultSc) args.push('--set-default-sc');
   if (options?.labelNodes) args.push('--label-nodes');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export function testK3sStorageBenchmark(projectRoot: string, storageClass: string = 'openebs-lvmpv'): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_storage.sh');
   const args = [scriptPath, 'benchmark', '--sc', storageClass];
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export function snapshotK3sVolume(projectRoot: string, pvcName: string, snapshotName?: string): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_storage.sh');
   const args = [scriptPath, 'snapshot', '--pvc', pvcName];
   if (snapshotName) args.push('--name', snapshotName);
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 // ==============================================================================
@@ -390,7 +390,7 @@ export function installK3sMonitoring(projectRoot: string, options?: { retention?
   const args = [scriptPath, 'install'];
   if (options?.retention) args.push('--retention', options.retention);
   if (options?.namespace) args.push('--namespace', options.namespace);
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export function dispatchAlert(
@@ -401,7 +401,7 @@ export function dispatchAlert(
   const args = [scriptPath, 'send', '--title', options.title, '--message', options.message];
   if (options.severity) args.push('--severity', options.severity);
   if (options.source) args.push('--source', options.source);
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 // ==============================================================================
@@ -439,7 +439,7 @@ export function setupK3sGpu(projectRoot: string, options?: { dryRun?: boolean })
   const scriptPath = path.join(projectRoot, 'src', 'k3s_gpu.sh');
   const args = [scriptPath, 'setup'];
   if (options?.dryRun) args.push('--dry-run');
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export interface K3sModelCacheStatus {
@@ -471,12 +471,12 @@ export function setupK3sModelCache(projectRoot: string, options?: { namespace?: 
   if (options?.namespace) args.push('--namespace', options.namespace);
   if (options?.size) args.push('--size', options.size);
   if (options?.storageClass) args.push('--storage-class', options.storageClass);
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }
 
 export function preloadK3sModel(projectRoot: string, modelName: string, namespace?: string): TaskRun {
   const scriptPath = path.join(projectRoot, 'src', 'k3s_model_cache.sh');
   const args = [scriptPath, 'preload', '--model', modelName];
   if (namespace) args.push('--namespace', namespace);
-  return processManager.runCommand('bash', args, { cwd: projectRoot });
+  return processManager.runCommand('bash', args, { cwd: projectRoot, cwdRoot: projectRoot });
 }

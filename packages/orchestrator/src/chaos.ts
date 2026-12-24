@@ -1,5 +1,5 @@
 import * as k8s from '@kubernetes/client-node';
-import { execFileAsync, assertK8sLabel } from './exec-argv.js';
+import { execFileAsync, assertK8sLabel, assertK8sObjectName } from './exec-argv.js';
 
 export interface ChaosExperiment {
   id: string;
@@ -51,7 +51,7 @@ export async function injectPodKill(namespace: string, podName: string): Promise
 
   try {
     // Delete target pod
-    assertK8sLabel(podName, 'pod name');
+    assertK8sObjectName(podName, 'pod name');
     assertK8sLabel(namespace, 'namespace');
     await execFileAsync('kubectl', ['delete', 'pod', podName, '-n', namespace, '--grace-period=0', '--force']).catch(
       () => execFileAsync('kubectl', ['delete', 'pod', podName, '-n', namespace])
@@ -107,7 +107,7 @@ export async function injectCpuStress(namespace: string, podName: string, durati
     // Spawn transient background CPU burner in container. argv-only: the
     // remote script is a fixed string and the duration reaches it as $0,
     // never as interpolated shell text.
-    assertK8sLabel(podName, 'pod name');
+    assertK8sObjectName(podName, 'pod name');
     assertK8sLabel(namespace, 'namespace');
     if (!Number.isInteger(durationSec) || durationSec <= 0) {
       throw new Error(`Invalid durationSec: ${durationSec}`);

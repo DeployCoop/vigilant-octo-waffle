@@ -348,7 +348,7 @@ async function listVeleroObjects(
   projectRoot: string
 ): Promise<VeleroObject[]> {
   const res = await run('kubectl', ['get', kind, '-n', DR_VELERO_NAMESPACE, '-o', 'json'], {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
   });
   if (res.code !== 0) {
     const stderr = (res.stderr || res.stdout || '').trim();
@@ -391,7 +391,7 @@ async function getVeleroObject(
   const res = await run(
     'kubectl',
     ['get', kind, name, '-n', DR_VELERO_NAMESPACE, '-o', 'json'],
-    { cwd: projectRoot }
+    { cwd: projectRoot, cwdRoot: projectRoot }
   );
   if (res.code !== 0) {
     const stderr = (res.stderr || res.stdout || '').trim();
@@ -420,7 +420,7 @@ async function applyManifest(
   label: string
 ): Promise<void> {
   const res = await run('kubectl', ['apply', '-f', '-'], {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
     input: manifest,
   });
   assertKubectlSuccess(res, label);
@@ -443,7 +443,7 @@ async function annotateVeleroObject(
     ...Object.entries(pairs).map(([key, value]) => `${key}=${value}`),
     '--overwrite',
   ];
-  const res = await run('kubectl', args, { cwd: projectRoot });
+  const res = await run('kubectl', args, { cwd: projectRoot, cwdRoot: projectRoot });
   assertKubectlSuccess(res, `kubectl annotate ${kind} ${name}`);
 }
 

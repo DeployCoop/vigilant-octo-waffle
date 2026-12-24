@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     // Null while authz is disabled (system task, visible to all).
     const { principal } = await resolveAuthzContext(req);
     const task = processManager.runCommand(command, cleanArgs, {
-      cwd: root,
+      cwd: root, cwdRoot: root,
       env: config.raw,
       principalId: principal?.id ?? null,
       // Caller-supplied command: generic read-only diagnostics policy.

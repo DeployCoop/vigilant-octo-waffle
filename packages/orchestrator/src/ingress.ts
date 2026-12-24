@@ -114,7 +114,7 @@ export async function deployCertManager(
   ];
 
   try {
-    const { stdout, stderr } = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, env: getIngressExecutionEnv(config.raw) });
+    const { stdout, stderr } = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, cwdRoot: projectRoot, env: getIngressExecutionEnv(config.raw) });
     return {
       success: true,
       output: (stdout + '\n' + stderr).trim(),
@@ -145,9 +145,9 @@ export async function setupMkcert(
       'create', 'secret', 'tls', 'mkcert-ca-key-pair',
       '--key', keyPath, '--cert', certPath,
       '-n', 'cert-manager', '--dry-run=client', '-o', 'yaml',
-    ], { cwd: projectRoot }).then((r) => r.stdout).catch(() => '');
+    ], { cwd: projectRoot, cwdRoot: projectRoot }).then((r) => r.stdout).catch(() => '');
         if (secretManifest) {
-      await execFileAsync('kubectl', ['apply', '-f', '-'], { cwd: projectRoot, input: secretManifest });
+      await execFileAsync('kubectl', ['apply', '-f', '-'], { cwd: projectRoot, cwdRoot: projectRoot, input: secretManifest });
     }
 
     // Apply init/certmanager-mkcert manifests
@@ -209,7 +209,7 @@ export async function deployIngressNginx(
   // Apply raymii mosquitto configmap if mqtt enabled
   const mosquittoCm = path.join(projectRoot, 'init/raymii-mosquitto_nginx/configmap.yaml');
   if (options.mqtt && fs.existsSync(mosquittoCm)) {
-    await execFileAsync('kubectl', ['apply', '-f', mosquittoCm], { cwd: projectRoot }).catch(() => {});
+    await execFileAsync('kubectl', ['apply', '-f', mosquittoCm], { cwd: projectRoot, cwdRoot: projectRoot }).catch(() => {});
   }
 
   // Determine values template
@@ -240,7 +240,7 @@ export async function deployIngressNginx(
   ];
 
   try {
-    const { stdout, stderr } = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, env: getIngressExecutionEnv(config.raw) });
+    const { stdout, stderr } = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, cwdRoot: projectRoot, env: getIngressExecutionEnv(config.raw) });
     return {
       provider: 'nginx',
       success: true,
@@ -323,7 +323,7 @@ export async function deployTraefik(
   ];
 
   try {
-    const { stdout, stderr } = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, env: getIngressExecutionEnv(config.raw) });
+    const { stdout, stderr } = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, cwdRoot: projectRoot, env: getIngressExecutionEnv(config.raw) });
     return {
       provider: 'traefik',
       success: true,
@@ -385,7 +385,7 @@ export async function deployHAProxy(
   ];
 
   try {
-    const { stdout, stderr } = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, env: getIngressExecutionEnv(config.raw) });
+    const { stdout, stderr } = await execFileAsync('helm', cmdArgs, { cwd: projectRoot, cwdRoot: projectRoot, env: getIngressExecutionEnv(config.raw) });
     return {
       provider: 'haproxy',
       success: true,

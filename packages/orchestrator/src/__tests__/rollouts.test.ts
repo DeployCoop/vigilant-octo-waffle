@@ -19,6 +19,7 @@ import {
   promoteRollout,
   resumeRollout,
   setCanaryWeight,
+  listRollouts,
   type RolloutsDeps,
 } from '../rollouts.js';
 import { ClusterUnavailableError } from '../errors.js';
@@ -420,5 +421,61 @@ describe('abortRollout', () => {
     const fake = new FakeKubectl();
     fake.set('deployment', 'traefik', 'traefik', makeObject({ paused: false }));
     await assert.rejects(abortRollout('traefik', 'traefik', depsFor(fake)), /not an Argo Rollout/);
+  });
+});
+
+describe('listRollouts honesty (no fabricated revisions/weights)', () => {
+  it('projects plain Deployments from real state, canaryRevision none', async () => {
+    const deployments = {
+      items: [
+        {
+          metadata: {
+            name: 'web',
+            namespace: 'prod',
+            creationTimestamp: '2026-12-01T00:00:00Z',
+            annotations: { 'deployment.kubernetes.io/revision': '7' },
+          },
+          spec: {
+            replicas: 3,
+            template: { spec: { containers: [{ image: 'localhost:5001/web:1.2.3' }] } },
+          },
+          status: { readyReplicas: 3, conditions: [] },
+        },
+      ],
+    };
+    const rollouts = await listRollouts(undefined, {
+      execKubectl: async (args) =>
+        args[1] === 'rollouts'
+          ? { stdout: JSON.stringify({ items: [] }) }
+          : { stdout: JSON.stringify(deployments) },
+    });
+    assert.equal(rollouts.length, 1);
+    assert.equal(rollouts[0].status, 'Healthy');
+    assert.equal(rollouts[0].stableRevision, 'rev 7 localhost:5001/web:1.2.3');
+    assert.equal(rollouts[0].canaryRevision, 'none');
+    assert.equal(rollouts[0].canaryWeight, 0);
+    assert.deepEqual(rollouts[0].replicas, { desired: 3, stable: 3, canary: 0 });
+  });
+
+  it('reports unknown/0 for absent Rollout CR status fields', async () => {
+    const crs = {
+      items: [
+        {
+          metadata: { name: 'api', namespace: 'prod', creationTimestamp: '2026-12-01T00:00:00Z' },
+          spec: { replicas: 2, strategy: { canary: { steps: [{}, {}, {}] } } },
+          status: {},
+        },
+      ],
+    };
+    const rollouts = await listRollouts(undefined, {
+      execKubectl: async () => ({ stdout: JSON.stringify(crs) }),
+    });
+    assert.equal(rollouts.length, 1);
+    assert.equal(rollouts[0].stableRevision, 'unknown');
+    assert.equal(rollouts[0].canaryRevision, 'unknown');
+    assert.equal(rollouts[0].canaryWeight, 0);
+    assert.equal(rollouts[0].currentStep, 0);
+    assert.equal(rollouts[0].totalSteps, 3);
+    assert.deepEqual(rollouts[0].replicas, { desired: 2, stable: 0, canary: 0 });
   });
 });

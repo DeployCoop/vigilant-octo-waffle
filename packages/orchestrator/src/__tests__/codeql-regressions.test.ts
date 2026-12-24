@@ -313,3 +313,39 @@ test('buildSingleTarget still accepts a well-formed target (dry run)', async () 
     true
   );
 });
+
+test('validateCommand normalizes cwd to an absolute path (CodeQL #321)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-cwd-'));
+  const ok = validateCommand('kubectl', ['get', 'pods'], dir, 'internal');
+  assert.equal(ok.allowed, true);
+  assert.equal(ok.normalizedCwd, path.resolve(dir));
+  // Empty cwd fails closed; existence is verified at the spawn site.
+  const empty = validateCommand('kubectl', ['get', 'pods'], '', 'internal');
+  assert.equal(empty.allowed, false);
+  assert.match(empty.reason ?? '', /Working directory/);
+});
+
+test('runCommand confines spawn cwd to its root (CodeQL #321)', async () => {
+  const { ProcessManager } = await import('../executor.js');
+  const pm = new ProcessManager();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-confine-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-outside-'));
+  // Outside the default project root and no explicit cwdRoot: throws.
+  assert.throws(
+    () => pm.runCommand('echo', ['hi'], { cwd: outside, persist: false }),
+    /outside its confinement root/
+  );
+  // Prefix collision is not confinement.
+  assert.throws(
+    () => pm.runCommand('echo', ['hi'], { cwd: outside, cwdRoot: root, persist: false }),
+    /outside its confinement root/
+  );
+  // Nonexistent cwd fails closed at the spawn site.
+  assert.throws(
+    () => pm.runCommand('echo', ['hi'], { cwd: path.join(root, 'nope'), cwdRoot: root, persist: false }),
+    /does not exist or is not a directory/
+  );
+  // Explicit root covering the cwd spawns fine.
+  const task = pm.runCommand('echo', ['hi'], { cwd: root, cwdRoot: root, persist: false });
+  assert.ok(task.id);
+});

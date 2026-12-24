@@ -25,6 +25,9 @@ function redactLabelArgs(args: string[]): string[] {
 
 export interface ExecArgvOptions {
   cwd?: string;
+  /** Confinement root for cwd; accepted for parity with
+   * RunCommandOptions (the guard itself lives in ProcessManager). */
+  cwdRoot?: string;
   env?: NodeJS.ProcessEnv;
   /** Written to the child's stdin, which is then closed. */
   input?: string | Buffer;
@@ -206,7 +209,12 @@ export function execFileAsync(
   // js/command-line-injection family #292/#313/#320 tracked the raw
   // fallback into this spawn).
   const command = spawnableCommand(validation.normalizedCommand);
-  if (!validation.allowed || command === undefined || validation.normalizedArgs === undefined) {
+  if (
+    !validation.allowed ||
+    command === undefined ||
+    validation.normalizedArgs === undefined ||
+    validation.normalizedCwd === undefined
+  ) {
     return Promise.reject(
       new ExecArgvError(
         `Command execution rejected by orchestrator allowlist: ${validation.reason ?? 'no spawnable normalization'}`,
@@ -215,7 +223,7 @@ export function execFileAsync(
     );
   }
   const child = spawn(command, validation.normalizedArgs, {
-    cwd: opts.cwd,
+    cwd: validation.normalizedCwd,
     env: opts.env,
     shell: false,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -241,7 +249,7 @@ export function pipeExecs(
   // (command from the constant spawnable table, normalized argv) —
   // never the caller's raw file/args. Same choke point as
   // execFileAsync; this path used to validate and then spawn raw.
-  const sides: { command: string; args: string[] }[] = [];
+  const sides: { command: string; args: string[]; cwd: string }[] = [];
   for (const [side, exemption] of [
     [producer, opts.producerExemption],
     [consumer, opts.consumerExemption],
@@ -254,7 +262,12 @@ export function pipeExecs(
       exemption
     );
     const command = spawnableCommand(validation.normalizedCommand);
-    if (!validation.allowed || command === undefined || validation.normalizedArgs === undefined) {
+    if (
+      !validation.allowed ||
+      command === undefined ||
+      validation.normalizedArgs === undefined ||
+      validation.normalizedCwd === undefined
+    ) {
       return Promise.reject(
         new ExecArgvError(
           `Command execution rejected by orchestrator allowlist: ${validation.reason ?? 'no spawnable normalization'}`,
@@ -262,17 +275,17 @@ export function pipeExecs(
         )
       );
     }
-    sides.push({ command, args: validation.normalizedArgs });
+    sides.push({ command, args: validation.normalizedArgs, cwd: validation.normalizedCwd });
   }
   const label = `${producer.file} ${redactLabelArgs(producer.args).join(' ')} | ${consumer.file} ${redactLabelArgs(consumer.args).join(' ')}`;
   const a = spawn(sides[0].command, sides[0].args, {
-    cwd: opts.cwd,
+    cwd: sides[0].cwd,
     env: opts.env,
     shell: false,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const b = spawn(sides[1].command, sides[1].args, {
-    cwd: opts.cwd,
+    cwd: sides[1].cwd,
     env: opts.env,
     shell: false,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -332,9 +345,15 @@ export function isK8sLabel(value: string): boolean {
   return /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(value) && value.length <= 63;
 }
 
-/** RFC 1123 subdomain (application names, release names, cluster names). */
+/** RFC 1123 subdomain (application names, release names, cluster
+ * names, node names, pod names): dot-separated labels, each label
+ * alphanumeric at both ends. Dotted hostnames (node1.example.com,
+ * ip-10-0-0-1.ec2.internal) are legal here; 'a..b' / 'a-.b' are not. */
 export function isK8sObjectName(value: string): boolean {
-  return /^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$/.test(value) && value.length <= 253;
+  return (
+    /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/.test(value) &&
+    value.length <= 253
+  );
 }
 
 export function assertK8sObjectName(value: string, what: string): string {
