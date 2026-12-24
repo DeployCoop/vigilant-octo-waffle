@@ -329,3 +329,23 @@ test('validateCommand normalizes cwd to a verified directory (CodeQL #321)', () 
   fs.writeFileSync(file, 'x');
   assert.equal(validateCommand('kubectl', ['get', 'pods'], file, 'internal').allowed, false);
 });
+
+test('runCommand confines spawn cwd to its root (CodeQL #321)', async () => {
+  const { ProcessManager } = await import('../executor.js');
+  const pm = new ProcessManager();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-confine-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'vow-outside-'));
+  // Outside the default project root and no explicit cwdRoot: throws.
+  assert.throws(
+    () => pm.runCommand('echo', ['hi'], { cwd: outside, persist: false }),
+    /outside its confinement root/
+  );
+  // Prefix collision is not confinement.
+  assert.throws(
+    () => pm.runCommand('echo', ['hi'], { cwd: outside, cwdRoot: root, persist: false }),
+    /outside its confinement root/
+  );
+  // Explicit root covering the cwd spawns fine.
+  const task = pm.runCommand('echo', ['hi'], { cwd: root, cwdRoot: root, persist: false });
+  assert.ok(task.id);
+});

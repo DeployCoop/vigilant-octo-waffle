@@ -83,6 +83,13 @@ export interface TaskRun {
  */
 export interface RunCommandOptions {
   cwd: string;
+  /**
+   * Confinement root for cwd (CodeQL #321): spawn cwd must resolve
+   * inside this root. Defaults to the project root; waffle callers
+   * whose pipeline baseDir lives outside the project pass it
+   * explicitly.
+   */
+  cwdRoot?: string;
   // Record<string, string | undefined> (not Record<string, string>):
   // callers pass getWaffleExecutionEnv(), which spreads process.env and
   // therefore carries `string | undefined` values — the same type spawn
@@ -345,6 +352,25 @@ export class ProcessManager {
     ) {
       throw new Error(
         `Command execution rejected by orchestrator allowlist: ${validation.reason ?? 'no spawnable normalization'}`
+      );
+    }
+
+    // Colocated confinement guard (CodeQL js/path-injection #321):
+    // the spawn cwd is the validator's realpath normalization, and it
+    // must resolve inside its confinement root — checked here, in the
+    // function that spawns, on the resolved path. This also closes
+    // the symlink-escape residual lexical confinement left open.
+    const confinementRoot = (() => {
+      const rawRoot = options.cwdRoot ?? findProjectRoot(process.cwd());
+      try {
+        return fs.realpathSync(path.resolve(rawRoot));
+      } catch {
+        return path.resolve(rawRoot);
+      }
+    })();
+    if (!(effectiveCwd + path.sep).startsWith(confinementRoot + path.sep)) {
+      throw new Error(
+        `Command cwd "${options.cwd}" is outside its confinement root "${confinementRoot}"`
       );
     }
 
