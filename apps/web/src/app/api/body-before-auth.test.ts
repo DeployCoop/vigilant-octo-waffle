@@ -57,11 +57,8 @@ import { DELETE as tasksDELETE } from './tasks/route';
  * (not just authentication) running before the parse, on the routes
  * whose gate the viewer lacks.
  *
- * Two routes have a different viewer outcome by design, and the table
+ * One route has a different viewer outcome by design, and the table
  * records it rather than papering over it:
- * - POST /api/apps/[id] with an unknown action has no permission, so
- *   it runs the authentication-only gate: an authenticated viewer
- *   passes the gate and reaches the 400 'Invalid action'.
  * - POST /api/guard with a malformed body derives the read gate from
  *   the (empty) clone body, which the viewer holds — so the request
  *   reaches the real parse and fails with 500 'Invalid request body'.
@@ -114,7 +111,7 @@ const routes: RouteCase[] = [
   {
     name: 'POST /api/apps/[id]', path: '/api/apps/argocd', method: 'POST',
     call: (req) => appsIdPOST(req, { params: Promise.resolve({ id: 'argocd' }) }),
-    viewerStatus: 400,
+    viewerStatus: 403,
   },
   {
     name: 'POST /api/apps/custom', path: '/api/apps/custom', method: 'POST',

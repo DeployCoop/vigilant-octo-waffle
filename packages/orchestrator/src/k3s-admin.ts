@@ -381,7 +381,7 @@ export async function drainK3sNodeLive(
   if (options.force ?? false) flags.push('--force');
 
   try {
-    const { stdout, stderr } = await execFileAsync('kubectl', ['drain', nodeName, ...flags], { cwd: projectRoot });
+    const { stdout, stderr } = await execFileAsync('kubectl', ['drain', nodeName, ...flags], { cwd: projectRoot, cwdRoot: projectRoot });
     return {
       success: true,
       output: (stdout + '\n' + stderr).trim(),
@@ -404,7 +404,7 @@ export async function cordonK3sNodeLive(
 ): Promise<{ success: boolean; message: string }> {
   const verb = uncordon ? 'uncordon' : 'cordon';
   try {
-    await execFileAsync('kubectl', [verb, nodeName], { cwd: projectRoot });
+    await execFileAsync('kubectl', [verb, nodeName], { cwd: projectRoot, cwdRoot: projectRoot });
     return {
       success: true,
       message: `Node '${nodeName}' ${verb}ed successfully`,

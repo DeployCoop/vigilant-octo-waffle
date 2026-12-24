@@ -96,7 +96,7 @@ type HandlerMethod = (typeof HANDLER_METHODS)[number];
  * alone does not count: it must reach an actual check.
  */
 const GUARD_CALL_RE =
-  /\b(authorizeRequest|withAuthz|requirePermission|checkPermission|requireAuthentication|callerCan|resolveAuthzContext|authorizeWebhookRequest|decide|findPrincipalByToken|verifyPasswordHash|webhookTokensEqual)\s*\(/;
+  /\b(authorizeRequest|withAuthz|requirePermission|checkPermission|callerCan|resolveAuthzContext|authorizeWebhookRequest|decide|findPrincipalByToken|verifyPasswordHash|webhookTokensEqual)\s*\(/;
 
 /**
  * Handlers that deliberately carry no guard, keyed `route.ts METHOD`.

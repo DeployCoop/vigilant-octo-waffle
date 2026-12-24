@@ -4,12 +4,12 @@
  * waffle/runner.ts). Behavior-preserving file motion only — WaffleRunner
  * delegates to these functions with its projectRoot and log sink.
  */
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHmac } from 'node:crypto';
 import { processManager, assertCommandSuccess } from '../executor.js';
 import { getWaffleExecutionEnv, errMessage, type WaffleLogFn } from './shared.js';
 import { type WaffleSecretKey } from './schema.js';
+import { readRegularFile } from '../config.js';
 
 /**
  * Derives Supabase ANON_KEY / SERVICE_ROLE_KEY as HS256 JWTs signed with SUPABASE_JWT_SECRET.
@@ -154,11 +154,11 @@ export async function provisionSecrets(
         const nsManifest = await processManager.runCommandAndWait(
           'kubectl',
           ['create', 'namespace', ns, '--dry-run=client', '-o', 'yaml'],
-          { cwd: projectRoot, env: getWaffleExecutionEnv() }
+          { cwd: projectRoot, cwdRoot: projectRoot, env: getWaffleExecutionEnv() }
         );
         assertCommandSuccess(nsManifest, `kubectl create namespace ${ns} --dry-run=client`);
         const nsApply = await processManager.runCommandAndWait('kubectl', ['apply', '-f', '-'], {
-          cwd: projectRoot,
+          cwd: projectRoot, cwdRoot: projectRoot,
           env: getWaffleExecutionEnv(),
           input: nsManifest.stdout,
         });
@@ -182,7 +182,7 @@ export async function provisionSecrets(
         };
         const manifestJson = JSON.stringify(manifestObj);
         const secretApply = await processManager.runCommandAndWait('kubectl', ['apply', '-f', '-'], {
-          cwd: projectRoot,
+          cwd: projectRoot, cwdRoot: projectRoot,
           env: getWaffleExecutionEnv(),
           input: manifestJson,
         });
@@ -208,8 +208,9 @@ export function loadProjectEnvFiles(projectRoot: string): Record<string, string>
   const out: Record<string, string> = {};
   for (const name of ['.env.production', '.env']) {
     const file = path.join(projectRoot, name);
-    if (!fs.existsSync(file)) continue;
-    for (const raw of fs.readFileSync(file, 'utf-8').split('\n')) {
+    const content = readRegularFile(file);
+    if (content === undefined) continue;
+    for (const raw of content.split('\n')) {
       const line = raw.trim();
       if (!line || line.startsWith('#')) continue;
       const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);

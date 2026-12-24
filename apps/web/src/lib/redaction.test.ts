@@ -20,7 +20,7 @@ describe('isSecretKey', () => {
     }
   });
 
-  it('matches the Batch F4 gaps: clientKey, tlsKey, bare key, kubeconfig, certificate', () => {
+  it('matches the Batch F4 gaps: clientKey, tlsKey, bare key, bare kubeconfig', () => {
     for (const key of [
       'clientKey',
       'client_key',
@@ -31,18 +31,19 @@ describe('isSecretKey', () => {
       'KEY',
       'kubeconfig',
       'KUBECONFIG',
-      'kubeconfigPath',
-      'certificate',
-      'clientCertificate',
-      'tlsCertificate',
-      'certificate-authority-data',
     ]) {
       expect(isSecretKey(key), key).toBe(true);
     }
   });
 
   it('does not match ordinary config keys', () => {
-    for (const key of ['THIS_DOMAIN', 'APP_NAME', 'ENABLED', 'NAMESPACE', 'monkey', 'keyboard']) {
+    for (const key of [
+      'THIS_DOMAIN', 'APP_NAME', 'ENABLED', 'NAMESPACE', 'monkey', 'keyboard',
+      // Public material / locations, not secrets:
+      'certificate', 'clientCertificate', 'tlsCertificate',
+      'certificate-authority-data', 'kubeconfigPath', 'KUBECONFIG_PATH',
+      'kubeconfig-file',
+    ]) {
       expect(isSecretKey(key), key).toBe(false);
     }
   });
@@ -91,7 +92,8 @@ describe('redactSecrets', () => {
     const out = redactSecrets(input);
     expect(out.tls.clientKey).toBe(REDACTED_VALUE);
     expect(out.tls.tlsKey).toBe(REDACTED_VALUE);
-    expect(out.tls.certificate).toBe(REDACTED_VALUE);
+    // Certificates are public material: visible.
+    expect(out.tls.certificate).toBe('-----BEGIN CERTIFICATE-----');
     expect(out.tls.kubeconfig).toBe(REDACTED_VALUE);
     expect(out.generic.key).toBe(REDACTED_VALUE);
     // Near-misses stay visible: 'keyboard'/'monkey' merely contain 'key'.

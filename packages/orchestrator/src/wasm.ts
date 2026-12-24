@@ -271,7 +271,7 @@ async function kubectlListJson(
 ): Promise<Array<Record<string, unknown>>> {
   const args = ['get', kind, '-o', 'json'];
   if (allNamespaces) args.push('-A');
-  const res = await run('kubectl', args, { cwd: projectRoot });
+  const res = await run('kubectl', args, { cwd: projectRoot, cwdRoot: projectRoot });
   if (res.code !== 0) {
     const stderr = (res.stderr || res.stdout || '').trim();
     if (isClusterConnectionError(stderr)) throw new ClusterUnavailableError();
@@ -491,7 +491,7 @@ export async function deployWasmMicroservice(
   // The manifest travels only via stdin — never in argv, so it cannot
   // reach the persisted task record (secretops apply precedent).
   const applyResult = await run('kubectl', ['apply', '-f', '-'], {
-    cwd: projectRoot,
+    cwd: projectRoot, cwdRoot: projectRoot,
     input: manifest,
   });
   assertKubectlSuccess(applyResult, `kubectl apply wasm ${service.id}`);

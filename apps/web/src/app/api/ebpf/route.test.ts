@@ -42,7 +42,7 @@ beforeEach(() => {
     port: 5432,
     canConnect: true,
     reason: 'ok',
-    latencyMs: 1.1,
+    latencyMs: null,
   });
 });
 

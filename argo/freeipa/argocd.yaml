@@ -35,6 +35,8 @@
 # only — init/pre-freeipa/secret.yaml creates freeipa-dm and
 # freeipa-admin (key: password, independently random-generated)
 # before this Application syncs.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata:
   name: freeipa-${THIS_NAMESPACE}
   namespace: argocd
@@ -49,6 +51,7 @@ spec:
       selfHeal: true
     syncOptions:
     - ServerSideApply=false
+    - CreateNamespace=true
   source:
     repoURL: https://github.com/axonwall/charts.git
     path: charts/freeipa

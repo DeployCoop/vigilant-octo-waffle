@@ -240,7 +240,7 @@ export class ArgoManager {
         tmpFile,
       ],
       {
-        cwd: this.projectRoot,
+        cwd: this.projectRoot, cwdRoot: this.projectRoot,
         env: config.raw,
       }
     );
@@ -263,7 +263,7 @@ export class ArgoManager {
     args.push('--grpc-web');
 
     return processManager.runCommand('argocd', args, {
-      cwd: this.projectRoot,
+      cwd: this.projectRoot, cwdRoot: this.projectRoot,
       env: config.raw,
     });
   }
@@ -276,7 +276,7 @@ export class ArgoManager {
   ): Promise<CommandWaitResult> {
     const config = loadProjectConfig(this.projectRoot);
     const result = await run('argocd', args, {
-      cwd: this.projectRoot,
+      cwd: this.projectRoot, cwdRoot: this.projectRoot,
       env: config.raw,
     });
     assertCommandSuccess(result, label);

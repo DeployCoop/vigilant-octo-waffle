@@ -18,6 +18,7 @@ export * from './dependencies.js';
 export * from './profiles.js';
 export * from './exec.js';
 export * from './health.js';
+export * from './endpoint.js';
 export * from './topology.js';
 export * from './scaffold.js';
 export * from './helm.js';

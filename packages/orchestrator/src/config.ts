@@ -205,7 +205,7 @@ export function findProjectRoot(startDir: string = process.cwd()): string {
  * fall back to defaults / the next enabler source instead of throwing
  * EISDIR on the read.
  */
-function readRegularFile(filePath: string): string | undefined {
+export function readRegularFile(filePath: string): string | undefined {
   // Open once and fstat the open descriptor: a statSync() + readFileSync()
   // pair is a TOCTOU race (CodeQL js/file-system-race) — the path could be
   // swapped between the check and the read. The descriptor pins the file

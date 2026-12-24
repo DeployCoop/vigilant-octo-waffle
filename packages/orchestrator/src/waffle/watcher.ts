@@ -390,7 +390,7 @@ export class WaffleWatcher extends EventEmitter {
     assertSafeGitValue(target.name, 'branch', branch);
     const git = (args: string[]) =>
       processManager.runCommandAndWait('git', args, {
-        cwd: target.context,
+        cwd: target.context, cwdRoot: target.context,
         timeoutMs: 30000,
         persist: false,
       });
@@ -469,7 +469,7 @@ export class WaffleWatcher extends EventEmitter {
       // before — runCommandAndWait resolves on non-zero exit, so the
       // old .catch(() => ({ stdout: '' })) becomes a code check.
       const statusResult = await processManager.runCommandAndWait('git', ['status', '--porcelain'], {
-        cwd: target.context,
+        cwd: target.context, cwdRoot: target.context,
         persist: false,
       });
       const statusOut = statusResult.code === 0 ? statusResult.stdout : '';
@@ -645,7 +645,7 @@ export class WaffleWatcher extends EventEmitter {
       const deployResult = await processManager.runCommandAndWait(
         'kubectl',
         ['get', 'deployments', '-n', ns, '-o', 'jsonpath={.items[*].metadata.name}'],
-        { cwd: this.baseDir, env }
+        { cwd: this.baseDir, cwdRoot: this.baseDir, env }
       );
       // A failed listing is not "no deployment matched".
       assertCommandSuccess(deployResult, `kubectl get deployments -n ${ns}`);
@@ -665,14 +665,14 @@ export class WaffleWatcher extends EventEmitter {
         const restartResult = await processManager.runCommandAndWait(
           'kubectl',
           ['rollout', 'restart', `deployment/${matched}`, '-n', ns],
-          { cwd: this.baseDir, env }
+          { cwd: this.baseDir, cwdRoot: this.baseDir, env }
         );
         assertCommandSuccess(restartResult, `kubectl rollout restart deployment/${matched}`);
         this.log(`[WATCHER] [${target.name}] Dispatched rollout restart for deployment "${matched}". Waiting for status...`);
         const statusResult = await processManager.runCommandAndWait(
           'kubectl',
           ['rollout', 'status', `deployment/${matched}`, '-n', ns, '--timeout=90s'],
-          { cwd: this.baseDir, env }
+          { cwd: this.baseDir, cwdRoot: this.baseDir, env }
         );
         assertCommandSuccess(statusResult, `kubectl rollout status deployment/${matched}`);
         this.log(`[WATCHER] [${target.name}] Deployment "${matched}" successfully rolled out.`);
@@ -702,7 +702,7 @@ export class WaffleWatcher extends EventEmitter {
         const depResult = await processManager.runCommandAndWait(
           'helm',
           ['dependency', 'update', './ecosystem'],
-          { cwd: this.baseDir }
+          { cwd: this.baseDir, cwdRoot: this.baseDir }
         );
         assertCommandSuccess(depResult, 'helm dependency update ./ecosystem');
         this.log('[WATCHER] Umbrella ecosystem dependencies updated.');
@@ -750,6 +750,7 @@ export class WaffleWatcher extends EventEmitter {
       // this runs every poll cycle per target (see RunCommandOptions).
       const result = await processManager.runCommandAndWait('git', ['rev-parse', 'HEAD'], {
         cwd: dir,
+        cwdRoot: dir,
         persist: false,
       });
       return result.code === 0 ? result.stdout.trim() : undefined;

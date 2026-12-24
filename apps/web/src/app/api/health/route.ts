@@ -7,6 +7,7 @@ import {
   loadProjectConfig,
   probeAllEndpoints,
   listCustomApps,
+  buildIngressUrl,
 } from '@vow/orchestrator';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,7 @@ export async function GET(req: Request) {
 
     const appsToProbe = allCatalog.map((app) => {
       const isEnabled = config.enablers[app.enablerVar] ?? true;
-      const ingressUrl = app.subdomain ? `https://${app.subdomain}.${domain}` : undefined;
+      const ingressUrl = buildIngressUrl(app.subdomain, domain);
       return {
         id: app.id,
         name: app.name,

@@ -381,7 +381,7 @@ async function loadHelmDesired(
     fs.writeFileSync(valuesFile, resolved.helmValues, 'utf-8');
     args.push('-f', valuesFile);
   }
-  const res = await run('helm', args, { cwd: projectRoot, env: getWaffleExecutionEnv() });
+  const res = await run('helm', args, { cwd: projectRoot, cwdRoot: projectRoot, env: getWaffleExecutionEnv() });
   if (res.code !== 0) {
     throw new Error(`helm template failed for ${resolved.appName} (exit code ${res.code})`);
   }
@@ -445,7 +445,7 @@ async function defaultGitHeadSha(
   projectRoot: string,
   run: NonNullable<DriftDeps['runCommand']>
 ): Promise<string | null> {
-  const res = await run('git', ['rev-parse', 'HEAD'], { cwd: projectRoot });
+  const res = await run('git', ['rev-parse', 'HEAD'], { cwd: projectRoot, cwdRoot: projectRoot });
   if (res.code !== 0) return null;
   const sha = res.stdout.trim();
   return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
@@ -516,7 +516,7 @@ export async function scanClusterDrift(deps: DriftDeps = {}): Promise<DriftRepor
       ? ['get', kind.toLowerCase(), name, '-o', 'json']
       : ['get', kind.toLowerCase(), name, '-n', namespace, '-o', 'json'];
     const res = await run('kubectl', args, {
-      cwd: projectRoot,
+      cwd: projectRoot, cwdRoot: projectRoot,
       env: getWaffleExecutionEnv(),
     });
     if (res.code === 0) {
@@ -546,7 +546,7 @@ export async function scanClusterDrift(deps: DriftDeps = {}): Promise<DriftRepor
   );
   for (const namespace of namespaces) {
     const res = await run('kubectl', ['get', 'all', '-n', namespace, '-o', 'json'], {
-      cwd: projectRoot,
+      cwd: projectRoot, cwdRoot: projectRoot,
       env: getWaffleExecutionEnv(),
     });
     if (res.code !== 0) {
