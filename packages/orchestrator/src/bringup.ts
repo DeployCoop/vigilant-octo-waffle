@@ -89,7 +89,7 @@ export class ClusterBringUpEngine extends EventEmitter {
 
     emitProgress();
 
-    for (let i = 0; i < steps.length; i++) {
+    for (const [i, step] of steps.entries()) {
       if (this.isAborted) {
         progress.status = 'failed';
         progress.error = 'Bring-up aborted by user.';
@@ -97,7 +97,6 @@ export class ClusterBringUpEngine extends EventEmitter {
         return progress;
       }
 
-      const step = steps[i];
       progress.currentStepIndex = i;
       progress.currentStepId = step.id;
       step.status = 'running';
