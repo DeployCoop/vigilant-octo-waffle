@@ -17,10 +17,10 @@ import { apiError, routeError } from '@/lib/route-error';
 
 /** Kubernetes label key: optional DNS-subdomain prefix + '/' + label name. */
 function isValidLabelKey(key: string): boolean {
-  const parts = key.split('/');
-  if (parts.length === 1) return isK8sLabel(parts[0]);
-  if (parts.length === 2) return isK8sObjectName(parts[0]) && isK8sLabel(parts[1]);
-  return false;
+  const [prefix, name, ...rest] = key.split('/');
+  if (prefix === undefined || rest.length > 0) return false;
+  if (name === undefined) return isK8sLabel(prefix);
+  return isK8sObjectName(prefix) && isK8sLabel(name);
 }
 
 export const dynamic = 'force-dynamic';

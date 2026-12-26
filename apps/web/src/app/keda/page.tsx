@@ -73,7 +73,7 @@ export default function KedaAutoscalerPage() {
       // workload is not among them, switch to the first listed one.
       if (list.length > 0) {
         setTargetWorkload((prev) =>
-          list.some((o) => o.targetWorkload === prev) ? prev : list[0].targetWorkload
+          list.some((o) => o.targetWorkload === prev) ? prev : (list[0]?.targetWorkload ?? prev)
         );
       }
     } catch (err) {

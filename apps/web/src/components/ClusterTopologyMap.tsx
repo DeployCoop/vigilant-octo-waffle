@@ -203,7 +203,7 @@ export const ClusterTopologyMap: React.FC<ClusterTopologyMapProps> = ({
                   ))}
                   {(podsByNode[masterNode.name] || []).length > 5 && (
                     <span className="text-[9px] font-mono text-slate-400">
-                      +{podsByNode[masterNode.name].length - 5}
+                      +{(podsByNode[masterNode.name] ?? []).length - 5}
                     </span>
                   )}
                 </div>

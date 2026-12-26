@@ -11,6 +11,7 @@ import { POST as rotatePOST } from './route';
 import { POST } from '../../route';
 import { POST as initPOST } from '../../../init/route';
 import { createSession, loadAuthzStore, saveAuthzStore } from '@vow/orchestrator';
+import { must } from '@/test-utils';
 
 /**
  * Behavior tests for POST /api/authz/principals/[id]/rotate (Plan III
@@ -95,7 +96,7 @@ describe('POST /api/authz/principals/[id]/rotate — stored state (Plan III §5.
     // Rotation revokes the rotated principal's sessions (WS5); the
     // owner's session is untouched.
     expect(after.sessions).toHaveLength(1);
-    expect(after.sessions?.[0].principalId).toBe(owner.principal.id);
+    expect(must(after.sessions?.[0], 'session after rotate').principalId).toBe(owner.principal.id);
   });
 
   it('denies a non-manager token with 403 and changes nothing', async () => {

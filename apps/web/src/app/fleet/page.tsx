@@ -90,7 +90,7 @@ export default function FleetCommanderPage() {
         // effect depending on it: if the default is not in the catalog,
         // take the first catalog app.
         setBroadcastApp((current) =>
-          apps.length > 0 && !apps.some((a) => a.id === current) ? apps[0].id : current
+          apps.length > 0 && !apps.some((a) => a.id === current) ? (apps[0]?.id ?? current) : current
         );
       } catch (err) {
         console.error('Failed to load app catalog:', err);

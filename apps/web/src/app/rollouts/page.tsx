@@ -96,9 +96,10 @@ export default function RolloutsStudioPage() {
       const list: RolloutInfo[] = data.rollouts || [];
       setRollouts(list);
       const activeRollout = activeRolloutRef.current;
-      if (list.length > 0 && !activeRollout) {
-        setActiveRollout(list[0]);
-        setSliderWeight(list[0].canaryWeight);
+      const firstRollout = list[0];
+      if (firstRollout && !activeRollout) {
+        setActiveRollout(firstRollout);
+        setSliderWeight(firstRollout.canaryWeight);
       } else if (activeRollout) {
         const updated = list.find((r) => r.name === activeRollout.name && r.namespace === activeRollout.namespace);
         if (updated) {
