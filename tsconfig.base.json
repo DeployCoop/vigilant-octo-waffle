@@ -1,1 +1,1 @@
-{"compilerOptions":{"forceConsistentCasingInFileNames":true,"skipLibCheck":true,"strict":true,"target":"ES2022"}}
+{"compilerOptions":{"forceConsistentCasingInFileNames":true,"noUncheckedIndexedAccess":true,"skipLibCheck":true,"strict":true,"target":"ES2022"}}
