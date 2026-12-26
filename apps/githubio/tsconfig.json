@@ -24,8 +24,7 @@
         "name": "next"
       }
     ],
-    "resolveJsonModule": true,
-    "noUncheckedIndexedAccess": true
+    "resolveJsonModule": true
   },
   "exclude": [
     "node_modules"

@@ -8,8 +8,7 @@
     "sourceMap": true,
     "outDir": "./dist",
     "rootDir": "./src",
-    "esModuleInterop": true,
-    "noUncheckedIndexedAccess": true
+    "esModuleInterop": true
   },
   "include": [
     "src/**/*"
