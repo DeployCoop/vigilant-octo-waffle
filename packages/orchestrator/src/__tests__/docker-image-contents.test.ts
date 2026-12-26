@@ -22,6 +22,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import YAML from 'yaml';
 import { findProjectRoot } from '../config.js';
+import { must } from './helpers.js';
 
 // The runtime data trees the orchestrator reads from the project root.
 const CATALOG_TREES = ['argo', 'charts', 'init', 'flux'] as const;
@@ -59,13 +60,13 @@ function parseDockerfile(content: string): { stages: string[]; copies: CopyInstr
     }
     const copy = line.match(/^COPY\s+(.+)$/i);
     if (!copy) continue;
-    const tokens = copy[1].trim().split(/\s+/);
+    const tokens = (copy[1] ?? '').trim().split(/\s+/);
     let fromStage: string | undefined;
     const operands: string[] = [];
     for (const token of tokens) {
       const fromFlag = token.match(/^--from=(\S+)$/i);
       if (fromFlag) {
-        fromStage = fromFlag[1].toLowerCase();
+        fromStage = fromFlag[1]?.toLowerCase();
       } else if (!token.startsWith('--')) {
         operands.push(token);
       }
@@ -75,7 +76,7 @@ function parseDockerfile(content: string): { stages: string[]; copies: CopyInstr
       stage: currentStage,
       from: fromStage,
       sources: operands.slice(0, -1),
-      dest: operands[operands.length - 1],
+      dest: must(operands[operands.length - 1]),
     });
   }
   return { stages, copies };
@@ -136,7 +137,7 @@ describe('Docker image ships the app catalog data trees (Batch E/E1)', () => {
     for (const entry of volumes) {
       if (typeof entry === 'string') {
         const [source, target] = entry.split(':');
-        mounts.set(source, target);
+        if (source !== undefined && target !== undefined) mounts.set(source, target);
         continue;
       }
       // Long-syntax mounts (Batch E/E2: .env / .env.enabler are fail-fast

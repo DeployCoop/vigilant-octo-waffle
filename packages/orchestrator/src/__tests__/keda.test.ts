@@ -32,6 +32,7 @@ import {
 import { parseYaml } from '../yaml.js';
 import { ClusterUnavailableError } from '../errors.js';
 import type { CommandWaitResult } from '../executor.js';
+import { must } from './helpers.js';
 
 function result(stdout: string, code = 0, stderr = ''): CommandWaitResult {
   return {
@@ -213,18 +214,18 @@ describe('listScaledObjects', () => {
     const objects = await listScaledObjects(stub.deps);
     assert.equal(objects.length, 1);
     const obj = objects[0];
-    assert.equal(obj.id, 'nextcloud/nextcloud-background-scaler');
-    assert.equal(obj.name, 'nextcloud-background-scaler');
-    assert.equal(obj.namespace, 'nextcloud');
-    assert.equal(obj.targetWorkload, 'nextcloud-worker');
-    assert.equal(obj.minReplicas, 0);
-    assert.equal(obj.maxReplicas, 10);
-    assert.equal(obj.currentReplicas, 2);
-    assert.equal(obj.triggerType, 'redis_queue');
-    assert.equal(obj.triggerMetadata.threshold, '5');
+    assert.equal(obj?.id, 'nextcloud/nextcloud-background-scaler');
+    assert.equal(obj?.name, 'nextcloud-background-scaler');
+    assert.equal(obj?.namespace, 'nextcloud');
+    assert.equal(obj?.targetWorkload, 'nextcloud-worker');
+    assert.equal(obj?.minReplicas, 0);
+    assert.equal(obj?.maxReplicas, 10);
+    assert.equal(obj?.currentReplicas, 2);
+    assert.equal(obj?.triggerType, 'redis_queue');
+    assert.equal(obj?.triggerMetadata.threshold, '5');
     // A ScaledObject CR carries no live metric value — null, not invented.
-    assert.equal(obj.triggerMetadata.currentValue, null);
-    assert.equal(obj.status, 'Active');
+    assert.equal(obj?.triggerMetadata.currentValue, null);
+    assert.equal(obj?.status, 'Active');
     assert.ok(
       stub.calls.some((c) => c.join(' ') === 'kubectl get scaledobjects -A -o json')
     );
@@ -312,7 +313,7 @@ describe('listScaledObjects', () => {
   it('reports currentReplicas null when the target workload is gone', async () => {
     const stub = stubKeda({ workloadMissing: true });
     const objects = await listScaledObjects(stub.deps);
-    assert.equal(objects[0].currentReplicas, null);
+    assert.equal(objects[0]?.currentReplicas, null);
   });
 
   it('maps the Paused condition to status Paused', async () => {
@@ -321,7 +322,7 @@ describe('listScaledObjects', () => {
     });
     const stub = stubKeda({ scaledObjects: [paused] });
     const objects = await listScaledObjects(stub.deps);
-    assert.equal(objects[0].status, 'Paused');
+    assert.equal(objects[0]?.status, 'Paused');
   });
 });
 
@@ -383,7 +384,7 @@ describe('executeSyntheticLoad', () => {
     // as pod environment fields; the script itself is a constant that
     // reads $VOW_*.
     assert.equal(stub.applyInputs.length, 1);
-    const pod = parseYaml<Record<string, unknown>>(stub.applyInputs[0]);
+    const pod = parseYaml<Record<string, unknown>>(must(stub.applyInputs[0]));
     assert.equal(pod.kind, 'Pod');
     assert.equal(pod.apiVersion, 'v1');
     const metadata = pod.metadata as Record<string, unknown>;
@@ -393,16 +394,16 @@ describe('executeSyntheticLoad', () => {
     assert.equal(spec.restartPolicy, 'Never');
     const containers = spec.containers as Array<Record<string, unknown>>;
     assert.equal(containers.length, 1);
-    assert.equal(containers[0].name, 'loader');
-    assert.equal(containers[0].image, KEDA_LOADER_IMAGE);
-    const command = containers[0].command as string[];
+    assert.equal(containers[0]?.name, 'loader');
+    assert.equal(containers[0]?.image, KEDA_LOADER_IMAGE);
+    const command = must(containers[0]).command as string[];
     assert.deepEqual(command.slice(0, 2), ['sh', '-c']);
-    const script = command[2];
+    const script = must(command[2]);
     assert.match(script, /"\$VOW_URL"/);
     assert.match(script, /\$i -le \$VOW_VU/);
     assert.match(script, /VOW_KEDA_SUMMARY/);
-    assert.ok(!script.includes('\n'));
-    assert.deepEqual(containers[0].env, [
+    assert.ok(!must(script).includes('\n'));
+    assert.deepEqual(containers[0]?.env, [
       { name: 'VOW_URL', value: 'http://nextcloud-worker.nextcloud.svc.cluster.local:80/' },
       { name: 'VOW_VU', value: '25' },
       { name: 'VOW_DURATION', value: '5' },
@@ -509,18 +510,18 @@ describe('executeSyntheticLoad', () => {
     assert.ok(result);
     assert.equal(result.initialReplicas, 1);
     assert.equal(stub.applyInputs.length, 1);
-    const pod = parseYaml<Record<string, unknown>>(stub.applyInputs[0]);
+    const pod = parseYaml<Record<string, unknown>>(must(stub.applyInputs[0]));
     const spec = pod.spec as Record<string, unknown>;
     const containers = spec.containers as Array<Record<string, unknown>>;
-    const env = containers[0].env as Array<Record<string, unknown>>;
+    const env = must(containers[0]).env as Array<Record<string, unknown>>;
     assert.ok(
       env.some(
         (e) => e.name === 'VOW_URL' && e.value === 'http://postgres-read-replica.postgres.svc.cluster.local:5432/'
       )
     );
-    const command = containers[0].command as string[];
+    const command = must(containers[0]).command as string[];
     assert.deepEqual(command.slice(0, 2), ['sh', '-c']);
-    assert.match(command[2], /"\$VOW_URL"/);
+    assert.match(must(command[2]), /"\$VOW_URL"/);
     assert.ok(stub.calls.some((c) => c.join(' ').includes('get statefulset postgres-read-replica')));
   });
 
@@ -598,13 +599,13 @@ describe('buildLoaderScript', () => {
     assert.equal(spec.restartPolicy, 'Never');
     const containers = spec.containers as Array<Record<string, unknown>>;
     assert.equal(containers.length, 1);
-    assert.equal(containers[0].image, KEDA_LOADER_IMAGE);
-    assert.deepEqual((containers[0].command as string[]).slice(0, 2), ['sh', '-c']);
-    assert.equal((containers[0].command as string[])[2], buildLoaderScript(
+    assert.equal(containers[0]?.image, KEDA_LOADER_IMAGE);
+    assert.deepEqual((containers[0]?.command as string[]).slice(0, 2), ['sh', '-c']);
+    assert.equal((containers[0]?.command as string[])[2], buildLoaderScript(
       { targetWorkload: 'x', virtualUsers: 25, durationSeconds: 15, targetRps: 250, pattern: 'CONSTANT' },
       VALID_URL
     ));
-    assert.deepEqual(containers[0].env, loaderEnvVars(
+    assert.deepEqual(containers[0]?.env, loaderEnvVars(
       { targetWorkload: 'x', virtualUsers: 25, durationSeconds: 15, targetRps: 250, pattern: 'CONSTANT' },
       VALID_URL
     ));

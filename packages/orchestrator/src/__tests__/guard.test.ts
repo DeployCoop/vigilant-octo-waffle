@@ -14,6 +14,7 @@ import {
 import { ClusterUnavailableError } from '../errors.js';
 import type { CommandWaitResult } from '../executor.js';
 import { parseYaml } from '../yaml.js';
+import { must } from './helpers.js';
 
 /** Batch C, C3: evaluateManifest reads parsed YAML fields, not substrings. */
 
@@ -331,7 +332,7 @@ spec:
     const podSpec = template.spec as Record<string, unknown>;
     const containers = podSpec.containers as Array<Record<string, unknown>>;
     assert.equal(
-      (containers[0].securityContext as Record<string, unknown>).readOnlyRootFilesystem,
+      (must(containers[0]).securityContext as Record<string, unknown>).readOnlyRootFilesystem,
       true
     );
   });
@@ -431,7 +432,7 @@ describe('toggle persistence (ConfigMap, Phase 1)', () => {
 
     // get (sync), apply, get (read-back verification)
     assert.equal(fake.calls.length, 3);
-    assert.deepEqual(fake.calls[0].args, [
+    assert.deepEqual(fake.calls[0]?.args, [
       'get',
       'configmap',
       GUARD_POLICIES_CONFIGMAP,
@@ -440,8 +441,8 @@ describe('toggle persistence (ConfigMap, Phase 1)', () => {
       '-o',
       'json',
     ]);
-    assert.deepEqual(fake.calls[1].args, ['apply', '-f', '-']);
-    assert.deepEqual(fake.calls[2].args, fake.calls[0].args);
+    assert.deepEqual(fake.calls[1]?.args, ['apply', '-f', '-']);
+    assert.deepEqual(must(fake.calls[2]).args, must(fake.calls[0]).args);
 
     // The applied manifest is a real ConfigMap built as YAML objects.
     const manifest = parseYaml<Record<string, unknown>>(fake.calls[1].input as string);
