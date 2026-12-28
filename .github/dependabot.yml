@@ -65,16 +65,17 @@ updates:
         patterns:
           - "*"
 
-  # Local charts under charts/ (authelia, home-assistant, sample-app,
-  # supabase). No Chart.yaml currently declares a dependencies: block
-  # (authelia's Chart.lock is empty), so this entry is inert today; it
-  # exists so a future subchart dependency gets grouped update PRs
-  # without a config change. The glob also picks up new chart
-  # directories automatically. example.charts/ is deliberately not
-  # covered — those are reference examples, not deployed charts.
+  # Explicitly list valid Helm charts under charts/.
+  # - charts/openbao-eso-templates/ holds raw ESO manifests without a Chart.yaml.
+  # - charts/supabase/ is excluded because Dependabot's Helm FileUpdater raises
+  #   RuntimeError across its 13 upstream images (see run 52211797342).
+  # - example.charts/ are reference examples, not deployed charts.
   - package-ecosystem: "helm"
     directories:
-      - "/charts/*"
+      - "/charts/authelia"
+      - "/charts/boltbooks"
+      - "/charts/home-assistant"
+      - "/charts/sample-app"
     schedule:
       interval: "weekly"
       day: "monday"
