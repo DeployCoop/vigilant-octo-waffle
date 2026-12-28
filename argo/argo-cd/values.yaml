@@ -71,6 +71,8 @@ server:
       kubernetes.io/ingress.class: ${THIS_CLUSTER_INGRESS}
       nginx.ingress.kubernetes.io/backend-protocol: HTTPS
       nginx.ingress.kubernetes.io/force-ssl-redirect: 'true'
+      # For Traefik (K3s default), use argo/argo-cd/traefik-ingressroute-tcp.yaml
+      # (IngressRouteTCP with tls.passthrough: true) or set server.insecure: true.
       nginx.ingress.kubernetes.io/ssl-passthrough: 'true'
       traefik.ingress.kubernetes.io/router.entrypoints: websecure
       traefik.ingress.kubernetes.io/router.tls: 'true'

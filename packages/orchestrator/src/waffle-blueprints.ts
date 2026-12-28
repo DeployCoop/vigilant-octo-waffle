@@ -246,7 +246,7 @@ export const BLUEPRINT_NEXTJS_SUPABASE: WafflePipeline = {
       autoInstallOpenEBS: true,
     },
     ingress: {
-      requireController: 'nginx',
+      requireController: (process.env.WAFFLE_INGRESS_CONTROLLER === 'nginx' ? 'nginx' : 'traefik'),
     },
   },
   stages: [
@@ -1214,7 +1214,7 @@ export const BLUEPRINT_AUTHELIA: WafflePipeline = {
       autoInstallOpenEBS: true,
     },
     ingress: {
-      requireController: 'nginx',
+      requireController: (process.env.WAFFLE_INGRESS_CONTROLLER === 'nginx' ? 'nginx' : 'traefik'),
     },
   },
   keys: {
@@ -1405,7 +1405,7 @@ export const BLUEPRINT_SUPABASE: WafflePipeline = {
       autoInstallOpenEBS: true,
     },
     ingress: {
-      requireController: 'nginx',
+      requireController: (process.env.WAFFLE_INGRESS_CONTROLLER === 'nginx' ? 'nginx' : 'traefik'),
     },
   },
   stages: [
