@@ -1,4 +1,4 @@
-name: RepoSpec Quality Gate
+name: RepoSpec Integrity & Quality Gate
 
 on:
   pull_request:
@@ -14,6 +14,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          path: repo
 
       - name: Checkout axonwall/repospec CLI (SHA-256 repo)
         uses: actions/checkout@v7
@@ -39,5 +41,6 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run build
 
-      - name: Lint SPEC.md readiness (strict)
-        run: node .repospec-cli/packages/repospec/dist/cli.js lint SPEC.md --strict
+      - name: Lint spec readiness (strict)
+        working-directory: repo
+        run: node ../.repospec-cli/packages/repospec/dist/cli.js lint SPEC.md --strict
