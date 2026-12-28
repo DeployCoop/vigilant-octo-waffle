@@ -1,5 +1,5 @@
 # Multi-stage Dockerfile for Vigilant Octo Waffle Next.js Web Control Plane
-FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS base
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS base
 # Audit L5: bundled CLIs below were hardcoded linux-amd64, so an arm64
 # build produced an image whose CLIs died with exec-format errors at
 # runtime. Each install now selects the artifact for TARGETARCH
