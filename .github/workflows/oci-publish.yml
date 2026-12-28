@@ -1,0 +1,66 @@
+name: OCI Helm Publish & Cosign Sign
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "charts/**"
+      - ".github/workflows/oci-publish.yml"
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+env:
+  OCI_REGISTRY: ghcr.io/deploycoop/charts
+
+jobs:
+  lint-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.17.3
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+
+      - name: Lint and package charts
+        run: |
+          mkdir -p /tmp/oci-charts
+          for chart in charts/*/; do
+            [ -f "${chart}Chart.yaml" ] || continue
+            echo "=== Linting ${chart} ==="
+            helm lint "${chart}"
+            helm template "${chart}" >/dev/null
+            helm package "${chart}" -d /tmp/oci-charts
+          done
+          ls -lh /tmp/oci-charts
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Push & Cosign-sign OCI charts
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          {
+            echo "### Published & Signed OCI Helm Charts (${TAG})"
+            echo ""
+          } >> "${GITHUB_STEP_SUMMARY}"
+          for pkg in /tmp/oci-charts/*.tgz; do
+            name=$(basename "${pkg}" | sed -E 's/-[0-9].*\.tgz$//')
+            echo "=== Pushing ${pkg} to oci://${OCI_REGISTRY} ==="
+            OUT=$(helm push "${pkg}" "oci://${OCI_REGISTRY}" 2>&1)
+            echo "${OUT}"
+            DIGEST=$(echo "${OUT}" | awk '/^Digest:/ {print $2}')
+            REF="${OCI_REGISTRY}/${name}@${DIGEST}"
+            if [ -n "${DIGEST}" ]; then
+              cosign sign --yes "${REF}"
+              echo "- \`oci://${REF}\`" >> "${GITHUB_STEP_SUMMARY}"
+            fi
+          done
