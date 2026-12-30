@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${THIS_NAMESPACE}
+  labels:
+    app.kubernetes.io/name: wifikeep
+    app.kubernetes.io/managed-by: argocd

@@ -1,0 +1,82 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: wifikeep-${THIS_NAMESPACE}
+  namespace: argocd
+spec:
+  destination:
+    namespace: ${THIS_NAMESPACE}
+    server: https://kubernetes.default.svc
+  project: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=false
+      - CreateNamespace=true
+  source:
+    repoURL: https://github.com/wifikeep/wifikeep_monorepo.git
+    path: deploy/helm/wifikeep
+    targetRevision: main
+    helm:
+      releaseName: wifikeep
+      values: |
+        # All secrets are synced from OpenBao via ExternalSecrets in init/pre-wifikeep;
+        # no plaintext secret values live in this manifest.
+        existingSecret: "wifikeep-production-secret"
+        web:
+          image:
+            repository: ghcr.io/wifikeep/web
+            # Pin to release tag or @sha256 digest after v0.1.0 is published & signed.
+            tag: "${THIS_WIFIKEEP_IMAGE_TAG}"
+            pullPolicy: IfNotPresent
+        config:
+          publicUrl: "https://${THIS_WIFIKEEP_HOST}.${THIS_DOMAIN}"
+          supabaseUrl: "${THIS_WIFIKEEP_SUPABASE_URL}"
+          freeipa:
+            url: "${THIS_WIFIKEEP_FREEIPA_URL}"
+            ldapUrl: "${THIS_WIFIKEEP_FREEIPA_LDAP_URL}"
+            baseDn: "${THIS_WIFIKEEP_FREEIPA_BASE_DN}"
+            usersGroup: "wifikeep-users"
+            adminsGroup: "wifikeep-admins"
+            tlsInsecure: false
+            caCertSecret: "wifikeep-ipa-ca"
+            caCertSecretKey: "ca.crt"
+          billama:
+            baseUrl: "https://api.billama.net"
+            orgId: "${THIS_WIFIKEEP_BILLAMA_ORG_ID}"
+            seatPriceUsd: 3
+        ingress:
+          enabled: true
+          className: "${THIS_CLUSTER_INGRESS}"
+          annotations:
+            cert-manager.io/cluster-issuer: "${THIS_CLUSTER_ISSUER}"
+            nginx.ingress.kubernetes.io/proxy-body-size: "8m"
+            nginx.ingress.kubernetes.io/ssl-redirect: "true"
+            nginx.ingress.kubernetes.io/limit-rps: "20"
+            nginx.ingress.kubernetes.io/limit-connections: "20"
+          hosts:
+            - host: "${THIS_WIFIKEEP_HOST}.${THIS_DOMAIN}"
+              paths:
+                - path: /
+                  pathType: Prefix
+          tls:
+            - secretName: wifikeep-app-tls
+              hosts:
+                - "${THIS_WIFIKEEP_HOST}.${THIS_DOMAIN}"
+        networkPolicy:
+          enabled: true
+          allowAllIngress: false
+          ingressNamespaces:
+            - ingress-nginx
+          supabaseNamespace: "supabase"
+          freeipaNamespace: "freeipa"
+        freeipa:
+          enabled: false
+        supabase:
+          mode: external
+          bundled:
+            enabled: false
+        opensnowcat:
+          enabled: false

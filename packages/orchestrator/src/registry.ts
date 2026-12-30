@@ -640,6 +640,20 @@ export const APP_CATALOG: AppDefinition[] = [
     icon: 'Bot',
     estimatedMemoryMb: 1024,
   },
+  {
+    id: 'wifikeep',
+    name: 'WiFiKeep',
+    category: 'Security & Identity',
+    description: 'Cross-platform Wi-Fi credential sync & sharing (Next.js app + API, FreeIPA auth, Supabase Postgres, Billama billing)',
+    enablerVar: 'THIS_WIFIKEEP_ENABLED',
+    argoPath: 'argo/wifikeep',
+    initPath: 'init/pre-wifikeep',
+    subdomain: 'app',
+    port: 3000,
+    docsUrl: 'https://wifikeep.com',
+    icon: 'Wifi',
+    estimatedMemoryMb: 512,
+  },
 
   // Messaging & IoT
   {
