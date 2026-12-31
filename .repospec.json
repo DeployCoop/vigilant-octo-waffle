@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "projectName": "vigilant-octo-waffle",
+  "strategy": "local",
+  "specRepoPath": "spec",
+  "codeRepoPath": ".",
+  "speckit": {
+    "enabled": false,
+    "specsLink": "specs",
+    "constitutionLink": ".specify/memory/constitution.md",
+    "rootSpecLink": "SPEC.md",
+    "agentIntegration": "generic"
+  },
+  "lock": {
+    "readOnlyInCodeMode": true,
+    "manifestFile": ".repospec.lock.json"
+  },
+  "eluvix": {
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:3588",
+    "defaultTier": "auto",
+    "scrubBeforeCloud": true,
+    "useMemory": false
+  }
+}
