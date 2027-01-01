@@ -7,7 +7,7 @@ spec:
   destination:
     namespace: ${THIS_NAMESPACE}
     server: https://kubernetes.default.svc
-  project: default
+  project: waffle # M6
   syncPolicy:
     automated:
       prune: true
@@ -405,7 +405,7 @@ spec:
                 port 9200
                 path ""
                 user elastic
-                password changeme
+                password ${THIS_FLUENTD_ELASTIC_PASSWORD} # L3: was demo changeme
                 # Don't wait for elastic to start up.
                 verify_es_version_at_startup false
               </match>

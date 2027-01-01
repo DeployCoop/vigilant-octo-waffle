@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readJsonBodyWithLimit } from '@/lib/request-body';
 import { createPairingSession, validatePairingToken } from '@vow/orchestrator';
 import { authorizeRequest } from '@/lib/authz';
 import { routeError } from '@/lib/route-error';
@@ -28,7 +29,9 @@ export async function POST(req: Request) {
   // the one handler on the coverage test's per-handler allowlist
   // (api/coverage.test.ts, M9) — do not add other open handlers here.
   try {
-    const body = await req.json().catch(() => ({}));
+    const parsed = await readJsonBodyWithLimit(req, 4 * 1024, { allowInvalidJson: true });
+    if (parsed.response) return parsed.response;
+    const body = parsed.body as Record<string, any>;
     const { token } = body ?? {};
 
     if (typeof token !== 'string' || token.trim() === '') {

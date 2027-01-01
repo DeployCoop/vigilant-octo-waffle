@@ -12,10 +12,10 @@ metadata:
 data:
   raymii-mosquitto.conf: |
     listener 1883
-    allow_anonymous true  
+    allow_anonymous false # H2: operator must provision password_file/ACL + bridge creds  
     protocol websockets
     listener 2883
-    allow_anonymous true  
+    allow_anonymous false # H2: operator must provision password_file/ACL + bridge creds  
     listener 9090
     protocol websockets
 ---
@@ -27,9 +27,9 @@ metadata:
 data:
   raymii-mosquitto.conf: |
     listener 1883
-    allow_anonymous true
+    allow_anonymous false # H2: operator must provision password_file/ACL + bridge creds
     listener 3883
-    allow_anonymous true
+    allow_anonymous false # H2: operator must provision password_file/ACL + bridge creds
     listener 9090
     protocol websockets
     connection bridge-to-primary
@@ -170,7 +170,7 @@ metadata:
   name: raymii-mosquitto-svc
   namespace: raymii-mosquitto-dev
 spec:
-  type: LoadBalancer
+  type: ClusterIP # H2: was LB anonymous plaintext MQTT
   selector:
     app: raymii-mosquitto
     role: primary
@@ -185,7 +185,7 @@ metadata:
   name: raymii-mosquitto-primary-svc
   namespace: raymii-mosquitto-dev
 spec:
-  type: LoadBalancer
+  type: ClusterIP # H2: was LB anonymous plaintext MQTT
   selector:
     app: raymii-mosquitto
     role: primary
@@ -200,7 +200,7 @@ metadata:
   name: raymii-mosquitto-secondary-svc
   namespace: raymii-mosquitto-dev
 spec:
-  type: LoadBalancer
+  type: ClusterIP # H2: was LB anonymous plaintext MQTT
   selector:
     app: raymii-mosquitto
     role: secondary

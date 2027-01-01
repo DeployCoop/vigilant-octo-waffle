@@ -16,6 +16,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: repo
+          persist-credentials: false
 
       - name: Checkout axonwall/repospec CLI (SHA-256 repo)
         uses: actions/checkout@v7
@@ -23,7 +24,9 @@ jobs:
           GIT_DEFAULT_HASH: sha256
         with:
           repository: axonwall/repospec
+          ref: da68dddf44dc122111d173a1ec9407ee2515292ca1f1e49e80b7b0562cb2069c
           path: .repospec-cli
+          persist-credentials: false
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6

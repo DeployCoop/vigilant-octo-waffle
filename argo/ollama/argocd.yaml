@@ -7,7 +7,7 @@ spec:
   destination:
     namespace: ${THIS_NAMESPACE}
     server: https://kubernetes.default.svc
-  project: default
+  project: waffle # M6
   syncPolicy:
     automated:
       prune: true
@@ -36,7 +36,7 @@ spec:
           type: ClusterIP
           port: 11434
         ingress:
-          enabled: true
+          enabled: false # M3: Ollama API unauthenticated
           className: ${THIS_CLUSTER_INGRESS}
           hosts:
             - host: ${THIS_OLLAMA_HOST}.${THIS_DOMAIN}

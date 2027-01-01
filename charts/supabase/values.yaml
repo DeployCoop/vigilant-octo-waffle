@@ -1,3 +1,4 @@
+# M1: demo credentials blanked; supply real secrets (secretRef preferred).
 ## Supabase Helm Chart Configuration
 ##
 ## Supabase is composed of multiple services running together
@@ -45,9 +46,9 @@ secret:
   ## Docs: https://supabase.com/docs/guides/self-hosting/docker#generate-and-configure-api-keys
   ##
   jwt:
-    anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJhbm9uIiwKICAgICJpc3MiOiAic3VwYWJhc2UtZGVtbyIsCiAgICAiaWF0IjogMTY0MTc2OTIwMCwKICAgICJleHAiOiAxNzk5NTM1NjAwCn0.dc_X5iR_VP_qT0zsiyj_I_OZ2T9FtRU2BBNWN8Bu4GE"
-    serviceKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJzZXJ2aWNlX3JvbGUiLAogICAgImlzcyI6ICJzdXBhYmFzZS1kZW1vIiwKICAgICJpYXQiOiAxNjQxNzY5MjAwLAogICAgImV4cCI6IDE3OTk1MzU2MDAKfQ.DaYlNEoUrrEn2Ig7tqibS-PHK5vgusbcbo7X36XVt4Q"
-    secret: "your-super-secret-jwt-token-with-at-least-32-characters-long"
+    anonKey: "" # M1 demo cred removed; supply via secretRef
+    serviceKey: "" # M1 demo cred removed; supply via secretRef
+    secret: "" # M1 demo cred removed; supply via secretRef
 
     ## Reference to existing secret
     # secretRef: ""
@@ -85,7 +86,7 @@ secret:
   ## Required even when using an external database
   ##
   db:
-    password: "your-super-secret-and-long-postgres-password"
+    password: "" # M1 demo cred removed; supply via secretRef
     database: "postgres"
 
     ## External database host/port (used when deployment.db.enabled is false).
@@ -111,8 +112,8 @@ secret:
   ## Logflare credentials
   ##
   analytics:
-    publicAccessToken: "your-super-secret-and-long-logflare-key-public"
-    privateAccessToken: "your-super-secret-and-long-logflare-key-private"
+    publicAccessToken: "" # M1 demo cred removed; supply via secretRef
+    privateAccessToken: "" # M1 demo cred removed; supply via secretRef
 
     ## Reference to existing secret
     # secretRef: ""
@@ -153,8 +154,8 @@ secret:
   ##
   dashboard:
     username: "supabase"
-    password: "this_password_is_insecure_and_should_be_updated"
-    openAiApiKey: "key_super_secret"
+    password: "" # M1 demo cred removed; supply via secretRef
+    openAiApiKey: "" # M1 demo cred removed; supply via secretRef
 
     ## Reference to existing secret
     # secretRef: ""
@@ -168,8 +169,8 @@ secret:
   ## S3-compatible credentials
   ##
   s3:
-    keyId: "625729a08b95bf1b7ff351a663f3a23c"
-    accessKey: "850181e4652dd023b7a98c58ae0d2d34bd487ee0cc3254aed6eda37307425907"
+    keyId: "" # M1 demo cred removed; supply via secretRef
+    accessKey: "" # M1 demo cred removed; supply via secretRef
 
     ## Reference to existing secret
     # secretRef: ""
@@ -186,11 +187,11 @@ secret:
     ## Used by Supabase Realtime (Phoenix) to sign and encrypt internal data,
     ## sessions and tokens. Equivalent to Phoenix SECRET_KEY_BASE.
     ## Generate with: openssl rand -base64 64
-    secretKeyBase: "UpNVntn3cDxHJpq99YMc1T1AQgQpc8kfYTuRgBiYa15BLrx8etQoXz3gZv1/u2oq"
+    secretKeyBase: "" # M1 demo cred removed; supply via secretRef
 
     ## Encryption key used by Realtime for sensitive fields in the _realtime schema.
     ## Must be exactly 16 characters. Generate with: openssl rand -hex 8
-    dbEncKey: "supabaserealtime"
+    dbEncKey: "" # M1 demo cred removed; supply via secretRef
 
     ## Reference to existing secret
     # secretRef: ""
@@ -206,7 +207,7 @@ secret:
   meta:
     ## Used to encrypt sensitive metadata at rest.
     ## Generate with: openssl rand -hex 32
-    cryptoKey: "your-encryption-key-32-chars-min"
+    cryptoKey: "" # M1 demo cred removed; supply via secretRef
 
     ## Reference to existing secret
     # secretRef: ""
@@ -217,7 +218,7 @@ secret:
 
   minio:
     user: supa-storage
-    password: secret1234
+    password: "" # M1 demo cred removed; supply via secretRef
 
     ## Reference to existing secret
     # secretRef: ""

@@ -29,7 +29,7 @@ spec:
   destination:
     namespace: velero
     server: https://kubernetes.default.svc
-  project: default
+  project: waffle # M6
   syncPolicy:
     automated:
       prune: true
