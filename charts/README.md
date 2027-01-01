@@ -25,6 +25,18 @@ For a full reference and examples, see [`example.charts/README.md`](../example.c
   `supabase.existingSecret`) for hosted accounts, after applying the
   BoltBooks Supabase migration. See `boltbooks/README.md`.
 
+- `sabnzbd/`, `flaresolverr/`, `readarr/`, `calibre-web/`, `traktarr/`,
+  `flemar/` (unverified stub — see its README), `emby/` — media / *arr /
+  download apps.
+- `homarr/`, `heimdall/`, `nextcloud/`, `kitchenowl/`, `zoneminder/` —
+  dashboards and user apps.
+- `traefik/`, `openldap/`, `phpldapadmin/`, `postgresql/`,
+  `cloudnative-pg/`, `prometheus-operator/` — infrastructure, opt-in
+  only: VOW defaults replace these (ingress-nginx, blueprint-authelia
+  with file users, blueprint-supabase). Operator charts
+  (cloudnative-pg, prometheus-operator) and traefik are minimal
+  deployments without CRDs/RBAC; use upstream charts for production.
+
 ## Vendored charts
 
 - `supabase/` — vendored copy of the `supabase` chart from

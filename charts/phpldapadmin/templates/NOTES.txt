@@ -1,0 +1,15 @@
+Thank you for deploying {{ .Chart.Name }} {{ .Chart.AppVersion }}!
+Release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+{{- if .Values.ingress.enabled }}
+Access via Ingress: https://{{ .Values.ingress.host }}
+{{- else }}
+Access via port-forward:
+  kubectl port-forward svc/{{ include "phpldapadmin.fullname" . }} 80:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+{{- end }}
+{{- if and .Values.ingress.enabled (eq .Values.ingress.host "phpldapadmin.example.com") }}
+WARNING: ingress.host is still the example "phpldapadmin.example.com". Set a
+real hostname/issuer or disable the ingress.
+{{- end }}
+
+Pair with the openldap chart (set PHPLDAPADMIN_LDAP_HOSTS to its service name).

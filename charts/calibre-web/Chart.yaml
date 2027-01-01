@@ -1,0 +1,18 @@
+apiVersion: v2
+
+name: calibre-web
+
+version: 0.1.0
+
+appVersion: "0.6.28"
+
+description: "Calibre-Web ebook reader web UI — vigilant-octo-waffle catalog chart"
+
+type: application
+
+keywords:
+  - calibre-web
+
+maintainers:
+  - name: "Vigilant Octo Waffle Team"
+    email: "team@webhosting.coop"

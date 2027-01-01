@@ -1,0 +1,11 @@
+Thank you for deploying {{ .Chart.Name }} {{ .Chart.AppVersion }}!
+Release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+Cluster-internal service: {{ include "postgresql.fullname" . }}:{{ .Values.service.port }}
+
+{{- if not .Values.persistence.enabled }}
+WARNING: persistence.enabled=false — /var/lib/postgresql/data is on an emptyDir and
+data will be LOST when the pod restarts.
+{{- end }}
+
+OPT-IN ONLY: vigilant-octo-waffle defaults to blueprint-supabase. No ingress: PostgreSQL is not HTTP. Single instance, no HA/backups — use cloudnative-pg for managed clusters.

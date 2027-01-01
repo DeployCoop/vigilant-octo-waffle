@@ -1,0 +1,18 @@
+apiVersion: v2
+
+name: traktarr
+
+version: 0.1.0
+
+appVersion: "latest-1ab84df7"
+
+description: "Traktarr Trakt list automation worker — vigilant-octo-waffle catalog chart"
+
+type: application
+
+keywords:
+  - traktarr
+
+maintainers:
+  - name: "Vigilant Octo Waffle Team"
+    email: "team@webhosting.coop"

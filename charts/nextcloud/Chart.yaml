@@ -1,0 +1,18 @@
+apiVersion: v2
+
+name: nextcloud
+
+version: 0.1.0
+
+appVersion: "35.0.4"
+
+description: "Nextcloud file sync and share — vigilant-octo-waffle catalog chart"
+
+type: application
+
+keywords:
+  - nextcloud
+
+maintainers:
+  - name: "Vigilant Octo Waffle Team"
+    email: "team@webhosting.coop"

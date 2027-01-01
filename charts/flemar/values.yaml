@@ -1,0 +1,104 @@
+# Default values for flemar.
+# Flemar (unverified stub — see README).
+# Image tag pin: UNVERIFIED: no identifiable upstream image found 2026-12-31; placeholder only. Bump together with Chart.yaml appVersion.
+
+# Single-instance by default (ReadWriteOnce persistence; the Deployment template fails rendering above 1).
+replicaCount: 1
+
+strategy:
+  type: Recreate
+
+image:
+  repository: flemar/flemar
+  pullPolicy: IfNotPresent
+  tag: "latest"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # Needs no Kubernetes API access, so do not automount a token (audit L4).
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels:
+  app.kubernetes.io/part-of: vigilant-octo-waffle
+
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+  # runAsNonRoot is not defaulted: many upstream images run as root and
+  # expect to own their config volume. Opt in after chowning the volume.
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: false
+
+timezone: "America/Chicago"
+
+service:
+  type: ClusterIP
+  port: 8080
+  targetPort: 8080
+
+ingress:
+  # Host and issuer below are EXAMPLES: change ingress.host (and the
+  # cert-manager issuer annotation) to your real hostname/issuer before
+  # installing, or disable the ingress. NOTES.txt warns at install time
+  # if the example host is still set.
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "mkcert-issuer"
+  host: "flemar.example.com"
+  tls:
+    enabled: true
+    secretName: "flemar-tls"
+
+persistence:
+  # WARNING: enabled: false puts /config on an emptyDir — data is
+  # LOST on every pod restart. Only for throwaway evaluation installs.
+  enabled: true
+  existingClaim: ""
+  accessMode: ReadWriteOnce
+  size: 1Gi
+  # Default storage class for this cluster (local-path, openebs-hostpath,
+  # or openebs-lvmpv). Leave empty ("") to use the cluster default.
+  storageClass: "local-path"
+  mountPath: /config
+
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1024Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+livenessProbe:
+  tcpSocket:
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  failureThreshold: 5
+
+readinessProbe:
+  tcpSocket:
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 10
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []

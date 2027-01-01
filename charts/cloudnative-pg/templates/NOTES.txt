@@ -1,0 +1,4 @@
+Thank you for deploying {{ .Chart.Name }} {{ .Chart.AppVersion }}!
+Release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+MINIMAL/OPT-IN: operator deployment only. It does NOT include the CRDs, RBAC, webhook, or config the real CloudNativePG install needs — use the upstream cloudnative-pg chart/manifests for production. Added so the catalog lists it and the image pin is recorded.
