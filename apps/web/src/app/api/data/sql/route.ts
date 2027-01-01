@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readJsonBodyWithLimit } from '@/lib/request-body';
 import { executePostgresQuery } from '@vow/orchestrator';
 import { authorizeRequest } from '@/lib/authz';
 import { apiError, routeError } from '@/lib/route-error';
@@ -11,10 +12,7 @@ export async function POST(req: Request) {
   // falls back to {}) and authorize before the handler's own body
   // parse. An unauthenticated caller with a malformed body gets
   // 401/403, never 400.
-  const { namespace: authNamespace } = await req
-    .clone()
-    .json()
-    .catch(() => ({}));
+  const { namespace: authNamespace } = (await readJsonBodyWithLimit(req.clone(), 64 * 1024, { allowInvalidJson: true })).body as Record<string, any>;
 
   // Critical permission: arbitrary SQL against cluster databases.
   const denied = await authorizeRequest(req, 'data:query', {

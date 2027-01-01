@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readJsonBodyWithLimit } from '@/lib/request-body';
 import { execSessionManager } from '@vow/orchestrator';
 import { AuthzError, authzErrorResponse, checkPermission } from '@/lib/authz';
 import { apiError, routeError } from '@/lib/route-error';
@@ -94,10 +95,7 @@ export async function POST(req: Request) {
   // a clone (a malformed body falls back to {}) and authorize before
   // the handler's own body parse. An unauthenticated caller with a
   // malformed body gets 401/403, never 400.
-  const { action: authAction, namespace: authNamespace } = await req
-    .clone()
-    .json()
-    .catch(() => ({}));
+  const { action: authAction, namespace: authNamespace } = (await readJsonBodyWithLimit(req.clone(), 64 * 1024, { allowInvalidJson: true })).body as Record<string, any>;
 
   // Critical permission: pod exec. Authorized before any session is
   // touched; the 'start' action is checked against its namespace scope.

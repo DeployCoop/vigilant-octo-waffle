@@ -6,7 +6,7 @@ metadata:
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: default
+  project: waffle # M6
   source:
     repoURL: https://fluxcd-community.github.io/helm-charts
     chart: flux2

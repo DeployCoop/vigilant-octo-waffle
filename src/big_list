@@ -10,7 +10,7 @@ src/gpu-operator.sh
 src/harbor.sh
 src/istio.sh
 src/kube-prometheus-stack.sh
-src/kubeshark.sh
+# H1: kubeshark out of default set (unauth ingress to capture stack); opt in explicitly
 src/mariadb-operator-crds.sh
 src/mariadb-operator.sh
 src/nextcloud.sh

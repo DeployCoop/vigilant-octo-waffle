@@ -7,7 +7,7 @@ spec:
   destination:
     namespace: ${THIS_OPENEBS_NAMESPACE}
     server: https://kubernetes.default.svc
-  project: default
+  project: waffle # M6
   syncPolicy:
     automated:
       prune: true
@@ -68,8 +68,7 @@ spec:
         
           prometheus:
             service:
-              type: NodePort
-              nodePort: 32514
+              type: ClusterIP # M2: monitoring was NodePort unauthenticated
         
             prometheusSpec:
               ## If true, a nil or {} value for prometheus.prometheusSpec.serviceMonitorSelector will cause the
@@ -136,8 +135,7 @@ spec:
                 - /etc/alertmanager/config/*.tmpl
         
             service:
-              type: NodePort
-              nodePort: 30903
+              type: ClusterIP # M2: monitoring was NodePort unauthenticated
         
             alertmanagerSpec:
               ## Size is the expected size of the alertmanager cluster. The controller will eventually make the size of the
@@ -182,8 +180,7 @@ spec:
                 disable_sanitize_html: true
         
             service:
-              type: NodePort
-              nodePort: 32515
+              type: ClusterIP # M2: monitoring was NodePort unauthenticated
         
             ## Deploy default dashboards.
             ##

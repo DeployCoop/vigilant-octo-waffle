@@ -1,0 +1,14 @@
+# M6 partial: apply BEFORE syncing migrated apps. Wildcard dest/repos
+# (52 apps span namespaces/charts); tighten per environment.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: waffle
+  namespace: argocd
+spec:
+  description: Waffle managed applications
+  sourceRepos: ["*"]
+  destinations:
+    - { server: "https://kubernetes.default.svc", namespace: "*" }
+  clusterResourceWhitelist:
+    - { group: "*", kind: "*" }

@@ -4,7 +4,7 @@ metadata:
   name: openbao
   namespace: argocd
 spec:
-  project: default
+  project: waffle # M6
   destination:
     server: "https://kubernetes.default.svc"
     namespace: ${THIS_NAMESPACE}
@@ -28,7 +28,7 @@ spec:
         global:
           enabled: true
           namespace: ${THIS_NAMESPACE}
-          tlsDisable: true
+          tlsDisable: true # M4 PARTIAL: needs cert-manager listener certs; do not expose beyond cluster
           serverTelemetry:
             prometheusOperator: true
         injector:
