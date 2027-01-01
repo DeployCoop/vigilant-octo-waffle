@@ -1,0 +1,20 @@
+Thank you for deploying {{ .Chart.Name }} {{ .Chart.AppVersion }}!
+Release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+{{- if .Values.ingress.enabled }}
+Access via Ingress: https://{{ .Values.ingress.host }}
+{{- else }}
+Access via port-forward:
+  kubectl port-forward svc/{{ include "calibre-web.fullname" . }} 8083:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+{{- end }}
+{{- if and .Values.ingress.enabled (eq .Values.ingress.host "calibre-web.example.com") }}
+WARNING: ingress.host is still the example "calibre-web.example.com". Set a
+real hostname/issuer or disable the ingress.
+{{- end }}
+
+{{- if not .Values.persistence.enabled }}
+WARNING: persistence.enabled=false — /config is on an emptyDir and
+data will be LOST when the pod restarts.
+{{- end }}
+
+Mount your Calibre library via extraVolumes/extraVolumeMounts (e.g. at /books) and point Calibre-Web at it on first setup.

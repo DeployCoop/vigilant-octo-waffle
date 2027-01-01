@@ -1,0 +1,20 @@
+Thank you for deploying {{ .Chart.Name }} {{ .Chart.AppVersion }}!
+Release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+{{- if .Values.ingress.enabled }}
+Access via Ingress: https://{{ .Values.ingress.host }}
+{{- else }}
+Access via port-forward:
+  kubectl port-forward svc/{{ include "emby.fullname" . }} 8096:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+{{- end }}
+{{- if and .Values.ingress.enabled (eq .Values.ingress.host "emby.example.com") }}
+WARNING: ingress.host is still the example "emby.example.com". Set a
+real hostname/issuer or disable the ingress.
+{{- end }}
+
+{{- if not .Values.persistence.enabled }}
+WARNING: persistence.enabled=false — /config is on an emptyDir and
+data will be LOST when the pod restarts.
+{{- end }}
+
+Mount media libraries via extraVolumes/extraVolumeMounts. If you are switching to Jellyfin you may not need this chart.

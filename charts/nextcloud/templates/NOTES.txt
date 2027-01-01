@@ -1,0 +1,20 @@
+Thank you for deploying {{ .Chart.Name }} {{ .Chart.AppVersion }}!
+Release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+{{- if .Values.ingress.enabled }}
+Access via Ingress: https://{{ .Values.ingress.host }}
+{{- else }}
+Access via port-forward:
+  kubectl port-forward svc/{{ include "nextcloud.fullname" . }} 80:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+{{- end }}
+{{- if and .Values.ingress.enabled (eq .Values.ingress.host "nextcloud.example.com") }}
+WARNING: ingress.host is still the example "nextcloud.example.com". Set a
+real hostname/issuer or disable the ingress.
+{{- end }}
+
+{{- if not .Values.persistence.enabled }}
+WARNING: persistence.enabled=false — /var/www/html is on an emptyDir and
+data will be LOST when the pod restarts.
+{{- end }}
+
+Single-container Nextcloud with the bundled SQLite default is for evaluation/small installs; for real use point it at an external database (see upstream docs).

@@ -1,0 +1,18 @@
+apiVersion: v2
+
+name: flemar
+
+version: 0.1.0
+
+appVersion: "latest"
+
+description: "Flemar (unverified stub — see README) — vigilant-octo-waffle catalog chart"
+
+type: application
+
+keywords:
+  - flemar
+
+maintainers:
+  - name: "Vigilant Octo Waffle Team"
+    email: "team@webhosting.coop"

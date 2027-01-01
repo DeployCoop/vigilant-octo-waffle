@@ -1,0 +1,75 @@
+# Default values for traktarr.
+# Traktarr Trakt list automation worker.
+# Image tag pin: Docker Hub eafxx/traktarr publishes only latest/dev style tags; pinned to the current latest-<sha>, verified 2026-12-31. Bump together with Chart.yaml appVersion.
+
+# Single-instance by default (ReadWriteOnce persistence; the Deployment template fails rendering above 1).
+replicaCount: 1
+
+strategy:
+  type: Recreate
+
+image:
+  repository: eafxx/traktarr
+  pullPolicy: IfNotPresent
+  tag: "latest-1ab84df7"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # Needs no Kubernetes API access, so do not automount a token (audit L4).
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels:
+  app.kubernetes.io/part-of: vigilant-octo-waffle
+
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+  # runAsNonRoot is not defaulted: many upstream images run as root and
+  # expect to own their config volume. Opt in after chowning the volume.
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: false
+
+timezone: "America/Chicago"
+
+persistence:
+  # WARNING: enabled: false puts /config on an emptyDir — data is
+  # LOST on every pod restart. Only for throwaway evaluation installs.
+  enabled: true
+  existingClaim: ""
+  accessMode: ReadWriteOnce
+  size: 1Gi
+  # Default storage class for this cluster (local-path, openebs-hostpath,
+  # or openebs-lvmpv). Leave empty ("") to use the cluster default.
+  storageClass: "local-path"
+  mountPath: /config
+
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1024Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+livenessProbe: {}
+readinessProbe: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []

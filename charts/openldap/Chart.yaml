@@ -1,0 +1,18 @@
+apiVersion: v2
+
+name: openldap
+
+version: 0.1.0
+
+appVersion: "1.5.0"
+
+description: "OpenLDAP directory server (opt-in; VOW defaults to blueprint-authelia) — vigilant-octo-waffle catalog chart"
+
+type: application
+
+keywords:
+  - openldap
+
+maintainers:
+  - name: "Vigilant Octo Waffle Team"
+    email: "team@webhosting.coop"
