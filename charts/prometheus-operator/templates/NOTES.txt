@@ -1,0 +1,6 @@
+Thank you for deploying {{ .Chart.Name }} {{ .Chart.AppVersion }}!
+Release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+Cluster-internal service: {{ include "prometheus-operator.fullname" . }}:{{ .Values.service.port }}
+
+MINIMAL/OPT-IN: operator deployment only, separate monitoring stack. It does NOT include CRDs/RBAC/admission webhook — use the upstream kube-prometheus-stack chart for production.

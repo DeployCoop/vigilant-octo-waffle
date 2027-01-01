@@ -1,0 +1,18 @@
+apiVersion: v2
+
+name: prometheus-operator
+
+version: 0.1.0
+
+appVersion: "0.95.1"
+
+description: "Prometheus Operator (minimal, opt-in) — vigilant-octo-waffle catalog chart"
+
+type: application
+
+keywords:
+  - prometheus-operator
+
+maintainers:
+  - name: "Vigilant Octo Waffle Team"
+    email: "team@webhosting.coop"

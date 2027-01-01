@@ -1,0 +1,18 @@
+apiVersion: v2
+
+name: homarr
+
+version: 0.1.0
+
+appVersion: "2.17.1"
+
+description: "Homarr dashboard — vigilant-octo-waffle catalog chart"
+
+type: application
+
+keywords:
+  - homarr
+
+maintainers:
+  - name: "Vigilant Octo Waffle Team"
+    email: "team@webhosting.coop"

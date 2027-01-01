@@ -1,0 +1,68 @@
+# Default values for cloudnative-pg.
+# CloudNativePG operator (minimal, opt-in).
+# Image tag pin: GHCR cloudnative-pg/cloudnative-pg, verified 2026-12-31. Bump together with Chart.yaml appVersion.
+
+# Single-instance by default.
+replicaCount: 1
+
+strategy:
+  type: Recreate
+
+image:
+  repository: ghcr.io/cloudnative-pg/cloudnative-pg
+  pullPolicy: IfNotPresent
+  tag: "1.31.0"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # Operator/controller: needs Kubernetes API access (RBAC itself is NOT included in this minimal chart).
+  automount: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels:
+  app.kubernetes.io/part-of: vigilant-octo-waffle
+
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+  # runAsNonRoot is not defaulted: many upstream images run as root and
+  # expect to own their config volume. Opt in after chowning the volume.
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: false
+
+timezone: "America/Chicago"
+
+args:
+  - "manager"
+  - "--config-map-name=cnpg-controller-manager-config"
+  - "--secret-name=cnpg-controller-manager-config"
+
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1024Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+livenessProbe: {}
+readinessProbe: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []

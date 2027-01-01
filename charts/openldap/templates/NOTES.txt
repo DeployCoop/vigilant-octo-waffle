@@ -1,0 +1,11 @@
+Thank you for deploying {{ .Chart.Name }} {{ .Chart.AppVersion }}!
+Release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+Cluster-internal service: {{ include "openldap.fullname" . }}:{{ .Values.service.port }}
+
+{{- if not .Values.persistence.enabled }}
+WARNING: persistence.enabled=false — /var/lib/ldap is on an emptyDir and
+data will be LOST when the pod restarts.
+{{- end }}
+
+OPT-IN ONLY: vigilant-octo-waffle defaults to blueprint-authelia with file users. No ingress: LDAP is not HTTP. The osixia image is unmaintained upstream.

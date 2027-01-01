@@ -1,0 +1,114 @@
+# Default values for heimdall.
+# Heimdall application dashboard.
+# Image tag pin: Docker Hub linuxserver/heimdall, verified 2026-12-31. Bump together with Chart.yaml appVersion.
+
+# Single-instance by default (ReadWriteOnce persistence; the Deployment template fails rendering above 1).
+replicaCount: 1
+
+strategy:
+  type: Recreate
+
+image:
+  repository: linuxserver/heimdall
+  pullPolicy: IfNotPresent
+  tag: "2.8.10"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # Needs no Kubernetes API access, so do not automount a token (audit L4).
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels:
+  app.kubernetes.io/part-of: vigilant-octo-waffle
+
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+  # runAsNonRoot is not defaulted: many upstream images run as root and
+  # expect to own their config volume. Opt in after chowning the volume.
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: false
+
+timezone: "America/Chicago"
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 80
+
+ingress:
+  # Host and issuer below are EXAMPLES: change ingress.host (and the
+  # cert-manager issuer annotation) to your real hostname/issuer before
+  # installing, or disable the ingress. NOTES.txt warns at install time
+  # if the example host is still set.
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "mkcert-issuer"
+  host: "heimdall.example.com"
+  tls:
+    enabled: true
+    secretName: "heimdall-tls"
+
+persistence:
+  # WARNING: enabled: false puts /config on an emptyDir — data is
+  # LOST on every pod restart. Only for throwaway evaluation installs.
+  enabled: true
+  existingClaim: ""
+  accessMode: ReadWriteOnce
+  size: 1Gi
+  # Default storage class for this cluster (local-path, openebs-hostpath,
+  # or openebs-lvmpv). Leave empty ("") to use the cluster default.
+  storageClass: "local-path"
+  mountPath: /config
+
+# App environment. Empty values marked REQUIRED must be supplied
+# (prefer extraEnv with valueFrom.secretKeyRef) before first boot.
+env:
+  - name: PUID
+    value: "1000"
+  - name: PGID
+    value: "1000"
+
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1024Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 60
+  periodSeconds: 30
+  failureThreshold: 5
+
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []
