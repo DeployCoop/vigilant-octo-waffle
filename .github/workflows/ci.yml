@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly full-history secrets scan (audit L6) — see secrets-scan job.
+  # Note: this also runs the other CI jobs on schedule; they are
+  # read-only checks, so that is wasteful at worst, not unsafe.
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
@@ -35,19 +40,21 @@ jobs:
           tar -xz -C /tmp -f /tmp/gitleaks.tar.gz gitleaks
           sudo install -m 0755 /tmp/gitleaks /usr/local/bin/gitleaks
 
-      # Scan only the change range (PR commits, or the pushed range), not
-      # all of history: history carries audited example content that
-      # .gitleaks.toml documents. Config is auto-loaded from the repo root.
-      - name: Scan the change range for secrets
+      # Audit L6: PRs scan only their change range (fast, and history
+      # carries audited example content that .gitleaks.toml documents),
+      # but pushes to main and the weekly schedule scan FULL history
+      # (checkout above already uses fetch-depth: 0), so a secret merged
+      # before this scan existed — or in a range no PR scan covered —
+      # is eventually re-flagged instead of never. Known-example
+      # findings belong in .gitleaks.toml's allowlist, not in narrowing
+      # this scan. Config is auto-loaded from the repo root.
+      - name: Scan for secrets (PR range; full history on main/schedule)
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            RANGE="${{ github.event.pull_request.base.sha }}..${{ github.sha }}"
-          elif [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
-            RANGE="${{ github.event.before }}..${{ github.sha }}"
+            gitleaks git --redact --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.sha }}" .
           else
-            RANGE="-n 1"
+            gitleaks git --redact .
           fi
-          gitleaks git --redact --log-opts="$RANGE" .
 
   test:
     name: Tests & typecheck
