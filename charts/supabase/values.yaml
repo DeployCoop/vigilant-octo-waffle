@@ -86,7 +86,7 @@ secret:
   ## Required even when using an external database
   ##
   db:
-    password: "" # M1 demo cred removed; supply via secretRef
+    password: null # M1 demo cred removed; supply via secretRef
     database: "postgres"
 
     ## External database host/port (used when deployment.db.enabled is false).
@@ -154,7 +154,7 @@ secret:
   ##
   dashboard:
     username: "supabase"
-    password: "" # M1 demo cred removed; supply via secretRef
+    password: null # M1 demo cred removed; supply via secretRef
     openAiApiKey: "" # M1 demo cred removed; supply via secretRef
 
     ## Reference to existing secret
@@ -218,7 +218,7 @@ secret:
 
   minio:
     user: supa-storage
-    password: "" # M1 demo cred removed; supply via secretRef
+    password: null # M1 demo cred removed; supply via secretRef
 
     ## Reference to existing secret
     # secretRef: ""
