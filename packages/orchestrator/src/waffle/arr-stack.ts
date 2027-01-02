@@ -235,6 +235,24 @@ export const ARR_IMAGE_PINS = {
     digest: 'sha256:ccddd8e5c5b026790b447f4c97937751083227584c793864db218b460def7959',
     verifiedVia: 'GHCR manifest 200 (= seerr-chart 3.11.1 appVersion)',
   },
+  flaresolverr: {
+    repository: 'flaresolverr/flaresolverr',
+    tag: 'v3.5.2',
+    digest: 'pinned-by-tag',
+    verifiedVia: 'Local chart charts/flaresolverr/values.yaml (verified 2026-12-31)',
+  },
+  sabnzbd: {
+    repository: 'linuxserver/sabnzbd',
+    tag: '5.2.1',
+    digest: 'pinned-by-tag',
+    verifiedVia: 'Local chart charts/sabnzbd/values.yaml (verified 2026-12-31)',
+  },
+  readarr: {
+    repository: 'linuxserver/readarr',
+    tag: '0.4.19-nightly',
+    digest: 'pinned-by-tag',
+    verifiedVia: 'Local chart charts/readarr/values.yaml (verified 2026-12-31)',
+  },
 } as const satisfies Record<string, ArrImagePin>;
 
 // ============================================================================
@@ -243,6 +261,18 @@ export const ARR_IMAGE_PINS = {
 
 /** Which backing store holds the shared /data tree. */
 export type ArrStorageVariant = 'nfs' | 'openebs-rwx';
+
+/** Optional Ingress + Authelia AuthRequest configuration for *arr apps. */
+export interface ArrIngressOptions {
+  /** Base domain for `<app>.<domain>` hosts (e.g. `media.internal`). */
+  domain: string;
+  /** Ingress class name. Default: `'nginx'`. */
+  className?: string;
+  /** Optional cert-manager ClusterIssuer annotation value. */
+  clusterIssuer?: string;
+  /** Attach Authelia nginx AuthRequest annotations (skipped for Jellyfin and Seerr). */
+  autheliaAuthRequest?: boolean;
+}
 
 export interface ArrStackOptions {
   /** Storage variant. Slice B: 'nfs'. Slice C: 'openebs-rwx'. */
@@ -272,6 +302,18 @@ export interface ArrStackOptions {
   wgConfEnvVar?: string;
   /** Env var holding the full recyclarr.yml file contents (runner `keys:` source). */
   recyclarrConfigEnvVar?: string;
+  /** Run qBittorrent behind the gluetun WireGuard sidecar. Default: true. */
+  vpnEnabled?: boolean;
+  /** Optional comma-separated CIDRs for gluetun `FIREWALL_OUTBOUND_SUBNETS`. */
+  gluetunOutboundSubnets?: string;
+  /** Include optional FlareSolverr proxy step in stage 20. Default: false. */
+  includeFlaresolverr?: boolean;
+  /** Include optional SABnzbd Usenet client step in stage 20. Default: false. */
+  includeSabnzbd?: boolean;
+  /** Include optional Readarr books manager step in stage 30. Default: false. */
+  includeReadarr?: boolean;
+  /** Optional Ingress settings applied to user-facing *arr apps. */
+  ingress?: ArrIngressOptions;
 }
 
 // ============================================================================
@@ -338,46 +380,36 @@ export function buildArrStackStages(options: ArrStackOptions): WaffleStage[] {
     'helm call; a wholly absent Supabase fails at app start (helm --wait), not at preflight — ' +
     'there is no cross-blueprint preflight in the schema.';
 
+  const vpnEnabled = options.vpnEnabled ?? true;
+  const ingress = options.ingress;
+
+  const indexersSteps: WaffleStep[] = [
+    prowlarrStep(ns, configSc, dataSc, dataSize, tz, ingress),
+    qbittorrentStep(ns, configSc, tz, wgVar, vpnEnabled, options.gluetunOutboundSubnets, ingress),
+  ];
+  if (options.includeFlaresolverr) indexersSteps.push(flaresolverrStep(ns, tz));
+  if (options.includeSabnzbd) indexersSteps.push(sabnzbdStep(ns, configSc, tz, ingress));
+
+  const managerSteps: WaffleStep[] = [
+    servarrStep('sonarr', 'SONARR', 8989, ns, configSc, tz, ingress),
+    servarrStep('radarr', 'RADARR', 7878, ns, configSc, tz, ingress),
+    servarrStep('lidarr', 'LIDARR', 8686, ns, configSc, tz, ingress),
+    recyclarrStep(ns, configSc, tz, recyclarrVar),
+  ];
+  if (options.includeReadarr) managerSteps.push(readarrStep(ns, configSc, tz, ingress));
+
   return [
-    {
-      id: '00-storage-foundation',
-      name: 'Storage Foundation',
-      description:
-        'Provision OpenEBS Dynamic LocalPV for per-app config PVCs and assert the shared-/data ' +
-        `StorageClass (${dataSc}) exists. ${dataStoreNote}${storageFoundationExtra}`,
-      mode: 'series',
-      steps: [
-        {
-          id: 'openebs',
-          name: 'OpenEBS LocalPV Provisioner',
-          chart: 'openebs',
-          releaseName: 'openebs',
-          namespace: 'openebs',
-          createNamespace: true,
-          wait: true,
-          timeout: '5m',
-          healthCheck: {
-            type: 'storageClass',
-            name: 'openebs-hostpath',
-            timeout: '3m',
-            expectedStatus: 200,
-          },
-        },
-      ],
-    },
+    storageFoundationStage(dataSc, dataStoreNote, storageFoundationExtra),
     {
       id: '20-indexers-download',
       name: 'Indexers & Download Client',
       description:
         'Prowlarr indexer plus qBittorrent behind a gluetun WireGuard sidecar. ' +
-        'Prowlarr creates the single shared /data PVC; qBittorrent mounts it via existingClaim. ' +
+        'Runs in series so Prowlarr creates the namespace and shared /data PVC before qBittorrent mounts it. ' +
         'gluetun needs the WG_CONF env var (full wg.conf contents): unset = hard failure, no silent no-VPN deploy.',
-      mode: 'parallel',
+      mode: 'series',
       dependsOn: ['00-storage-foundation'],
-      steps: [
-        prowlarrStep(ns, configSc, dataSc, dataSize, tz),
-        qbittorrentStep(ns, configSc, tz, wgVar),
-      ],
+      steps: indexersSteps,
     },
     {
       id: '30-managers',
@@ -387,12 +419,7 @@ export function buildArrStackStages(options: ArrStackOptions): WaffleStage[] {
         'at /data. Recyclarr needs the RECYCLARR_YML env var (full recyclarr.yml contents): unset = hard failure.',
       mode: 'parallel',
       dependsOn: ['20-indexers-download'],
-      steps: [
-        servarrStep('sonarr', 'SONARR', 8989, ns, configSc, tz),
-        servarrStep('radarr', 'RADARR', 7878, ns, configSc, tz),
-        servarrStep('lidarr', 'LIDARR', 8686, ns, configSc, tz),
-        recyclarrStep(ns, configSc, tz, recyclarrVar),
-      ],
+      steps: managerSteps,
     },
     {
       id: '40-requests-playback',
@@ -401,9 +428,9 @@ export function buildArrStackStages(options: ArrStackOptions): WaffleStage[] {
       mode: 'parallel',
       dependsOn: ['30-managers'],
       steps: [
-        seerrStep(ns, configSc, supabaseHost, dbUserVar, dbPassVar),
-        jellyfinStep(ns, configSc, tz),
-        bazarrStep(ns, configSc, tz),
+        seerrStep(ns, configSc, supabaseHost, dbUserVar, dbPassVar, ingress),
+        jellyfinStep(ns, configSc, tz, ingress),
+        bazarrStep(ns, configSc, tz, ingress),
       ],
     },
     {
@@ -412,9 +439,122 @@ export function buildArrStackStages(options: ArrStackOptions): WaffleStage[] {
       description: `Jellystat viewing statistics, backed by Supabase Postgres (not a local DB). ${supabaseNote}`,
       mode: 'series',
       dependsOn: ['40-requests-playback'],
-      steps: [jellystatStep(ns, configSc, tz, supabaseHost, dbUserVar, dbPassVar, jwtVar)],
+      steps: [jellystatStep(ns, configSc, tz, supabaseHost, dbUserVar, dbPassVar, jwtVar, ingress)],
     },
   ];
+}
+
+// ============================================================================
+// Stage & security helpers
+// ============================================================================
+
+type SetMap = Record<string, string | number | boolean>;
+
+function storageFoundationStage(
+  dataSc: string,
+  dataStoreNote: string,
+  storageFoundationExtra: string,
+): WaffleStage {
+  return {
+    id: '00-storage-foundation',
+    name: 'Storage Foundation',
+    description:
+      'Provision OpenEBS Dynamic LocalPV for per-app config PVCs and assert the shared-/data ' +
+      `StorageClass (${dataSc}) exists. ${dataStoreNote}${storageFoundationExtra}`,
+    mode: 'series',
+    steps: [
+      {
+        id: 'openebs',
+        name: 'OpenEBS LocalPV Provisioner',
+        chart: 'openebs',
+        releaseName: 'openebs',
+        namespace: 'openebs',
+        createNamespace: true,
+        wait: true,
+        timeout: '5m',
+        healthCheck: {
+          type: 'storageClass',
+          name: 'openebs-hostpath',
+          timeout: '3m',
+          expectedStatus: 200,
+        },
+      },
+    ],
+  };
+}
+
+function podSecuritySet(): SetMap {
+  return {
+    'defaultPodOptions.securityContext.fsGroup': 1000,
+    'defaultPodOptions.securityContext.fsGroupChangePolicy': 'OnRootMismatch',
+    'defaultPodOptions.securityContext.seccompProfile.type': 'RuntimeDefault',
+  };
+}
+
+function nonRootContainerSecuritySet(container = 'main'): SetMap {
+  const prefix = `controllers.main.containers.${container}.securityContext`;
+  return {
+    [`${prefix}.runAsNonRoot`]: true,
+    [`${prefix}.runAsUser`]: 1000,
+    [`${prefix}.runAsGroup`]: 1000,
+    [`${prefix}.allowPrivilegeEscalation`]: false,
+    [`${prefix}.capabilities.drop[0]`]: 'ALL',
+  };
+}
+
+function autheliaAnnotations(domain: string, prefix: string): SetMap {
+  return {
+    [`${prefix}.nginx\\.ingress\\.kubernetes\\.io/auth-method`]: 'GET',
+    [`${prefix}.nginx\\.ingress\\.kubernetes\\.io/auth-url`]:
+      'http://authelia.authelia.svc.cluster.local/api/authz/auth-request',
+    [`${prefix}.nginx\\.ingress\\.kubernetes\\.io/auth-signin`]: `https://auth.${domain}?rm=$request_method`,
+    [`${prefix}.nginx\\.ingress\\.kubernetes\\.io/auth-response-headers`]:
+      'Remote-User,Remote-Name,Remote-Groups,Remote-Email',
+  };
+}
+
+function appTemplateIngressSet(
+  subdomain: string,
+  ingress?: ArrIngressOptions,
+  skipAuthelia = false,
+): SetMap {
+  if (!ingress) return {};
+  const host = `${subdomain}.${ingress.domain}`;
+  const annotations: SetMap = {
+    ...(ingress.clusterIssuer
+      ? { 'ingress.main.annotations.cert-manager\\.io/cluster-issuer': ingress.clusterIssuer }
+      : {}),
+    ...(ingress.autheliaAuthRequest && !skipAuthelia
+      ? autheliaAnnotations(ingress.domain, 'ingress.main.annotations')
+      : {}),
+  };
+  return {
+    'ingress.main.className': ingress.className ?? 'nginx',
+    ...annotations,
+    'ingress.main.hosts[0].host': host,
+    'ingress.main.hosts[0].paths[0].path': '/',
+    'ingress.main.hosts[0].paths[0].service.identifier': 'main',
+    'ingress.main.hosts[0].paths[0].service.port': 'http',
+    'ingress.main.tls[0].secretName': `${subdomain}-tls`,
+    'ingress.main.tls[0].hosts[0]': host,
+  };
+}
+
+function seerrIngressSet(ingress?: ArrIngressOptions): SetMap {
+  if (!ingress) return {};
+  const host = `seerr.${ingress.domain}`;
+  return {
+    'ingress.enabled': true,
+    'ingress.className': ingress.className ?? 'nginx',
+    ...(ingress.clusterIssuer
+      ? { 'ingress.annotations.cert-manager\\.io/cluster-issuer': ingress.clusterIssuer }
+      : {}),
+    'ingress.hosts[0].host': host,
+    'ingress.hosts[0].paths[0].path': '/',
+    'ingress.hosts[0].paths[0].pathType': 'Prefix',
+    'ingress.tls[0].secretName': 'seerr-tls',
+    'ingress.tls[0].hosts[0]': host,
+  };
 }
 
 // ============================================================================
@@ -432,6 +572,7 @@ function prowlarrStep(
   dataSc: string,
   dataSize: string,
   tz: string,
+  ingress?: ArrIngressOptions,
 ): WaffleStep {
   const pin = ARR_IMAGE_PINS.prowlarr;
   return {
@@ -445,6 +586,8 @@ function prowlarrStep(
     wait: true,
     timeout: '8m',
     set: {
+      ...podSecuritySet(),
+      ...nonRootContainerSecuritySet('main'),
       'controllers.main.containers.main.image.repository': pin.repository,
       'controllers.main.containers.main.image.tag': pin.tag,
       'controllers.main.containers.main.env.TZ': tz,
@@ -455,16 +598,12 @@ function prowlarrStep(
       'persistence.config.size': '2Gi',
       'persistence.config.storageClass': configSc,
       'persistence.config.accessMode': 'ReadWriteOnce',
-      // The single shared /data PVC. retain=true so uninstalling Prowlarr
-      // never deletes the media tree; other apps mount it via existingClaim.
       'persistence.data.size': dataSize,
       'persistence.data.storageClass': dataSc,
       'persistence.data.accessMode': 'ReadWriteMany',
       'persistence.data.retain': true,
+      ...appTemplateIngressSet('prowlarr', ingress),
     },
-    // Asserts the variant data StorageClass exists before any media app runs.
-    // (Replaces the default podReady check for this one step; helm --wait
-    // still gates on the Deployment itself.)
     healthCheck: {
       type: 'storageClass',
       name: dataSc,
@@ -474,13 +613,46 @@ function prowlarrStep(
   };
 }
 
-/** qBittorrent + gluetun WireGuard sidecar (same pod = shared network namespace). */
-function qbittorrentStep(ns: string, configSc: string, tz: string, wgVar: string): WaffleStep {
+/** qBittorrent + optional gluetun WireGuard sidecar (same pod = shared network namespace). */
+function qbittorrentStep(
+  ns: string,
+  configSc: string,
+  tz: string,
+  wgVar: string,
+  vpnEnabled = true,
+  gluetunOutboundSubnets?: string,
+  ingress?: ArrIngressOptions,
+): WaffleStep {
   const pin = ARR_IMAGE_PINS.qbittorrent;
   const gluetun = ARR_IMAGE_PINS.gluetun;
+  const vpnSet: SetMap = vpnEnabled
+    ? {
+        'controllers.main.containers.gluetun.image.repository': gluetun.repository,
+        'controllers.main.containers.gluetun.image.tag': gluetun.tag,
+        'controllers.main.containers.gluetun.env.TZ': tz,
+        'controllers.main.containers.gluetun.env.VPN_SERVICE_PROVIDER': 'custom',
+        'controllers.main.containers.gluetun.env.VPN_TYPE': 'wireguard',
+        'controllers.main.containers.gluetun.env.FIREWALL_INPUT_PORTS': '8080',
+        ...(gluetunOutboundSubnets
+          ? { 'controllers.main.containers.gluetun.env.FIREWALL_OUTBOUND_SUBNETS': gluetunOutboundSubnets }
+          : {}),
+        'controllers.main.containers.gluetun.securityContext.allowPrivilegeEscalation': false,
+        'controllers.main.containers.gluetun.securityContext.capabilities.drop[0]': 'ALL',
+        'controllers.main.containers.gluetun.securityContext.capabilities.add[0]': 'NET_ADMIN',
+        'persistence.wgconf.type': 'secret',
+        'persistence.wgconf.name': 'qbittorrent-secrets',
+        'persistence.wgconf.items[0].key': 'wg.conf',
+        'persistence.wgconf.items[0].path': 'wg0.conf',
+        'persistence.wgconf.advancedMounts.main.gluetun[0].path': '/gluetun/wireguard',
+        'persistence.tun.type': 'hostPath',
+        'persistence.tun.hostPath': '/dev/net/tun',
+        'persistence.tun.hostPathType': 'CharDevice',
+        'persistence.tun.advancedMounts.main.gluetun[0].path': '/dev/net/tun',
+      }
+    : {};
   return {
     id: 'qbittorrent',
-    name: 'qBittorrent + gluetun VPN',
+    name: vpnEnabled ? 'qBittorrent + gluetun VPN' : 'qBittorrent',
     chart: ARR_APP_TEMPLATE_CHART,
     version: ARR_APP_TEMPLATE_VERSION,
     releaseName: 'qbittorrent',
@@ -488,39 +660,23 @@ function qbittorrentStep(ns: string, configSc: string, tz: string, wgVar: string
     createNamespace: false,
     wait: true,
     timeout: '8m',
-    // Fail-closed: WG_CONF unset (or a change_me placeholder) throws in the
-    // runner before helm runs. vpn:none escape (manual): remove the gluetun
-    // container below AND this keys entry.
-    keys: { 'wg.conf': `\${${wgVar}}` },
+    ...(vpnEnabled ? { keys: { 'wg.conf': `\${${wgVar}}` } } : {}),
     set: {
+      ...podSecuritySet(),
+      ...nonRootContainerSecuritySet('main'),
       'controllers.main.containers.main.image.repository': pin.repository,
       'controllers.main.containers.main.image.tag': pin.tag,
       'controllers.main.containers.main.env.TZ': tz,
-      'controllers.main.containers.gluetun.image.repository': gluetun.repository,
-      'controllers.main.containers.gluetun.image.tag': gluetun.tag,
-      'controllers.main.containers.gluetun.env.TZ': tz,
-      'controllers.main.containers.gluetun.env.VPN_SERVICE_PROVIDER': 'custom',
-      'controllers.main.containers.gluetun.env.VPN_TYPE': 'wireguard',
-      'controllers.main.containers.gluetun.securityContext.capabilities.add[0]': 'NET_ADMIN',
       'service.main.ports.http.port': 8080,
       'service.main.ports.http.protocol': 'HTTP',
       'persistence.config.size': '2Gi',
       'persistence.config.storageClass': configSc,
       'persistence.config.accessMode': 'ReadWriteOnce',
-      // Scope the config PVC to the main container only (default would also
-      // mount it into gluetun).
       'persistence.config.advancedMounts.main.main[0].path': '/config',
       'persistence.data.existingClaim': ARR_DATA_CLAIM_NAME,
-      // wg.conf secret -> /gluetun/wireguard/wg0.conf in the gluetun container.
-      'persistence.wgconf.type': 'secret',
-      'persistence.wgconf.name': 'qbittorrent-secrets',
-      'persistence.wgconf.items[0].key': 'wg.conf',
-      'persistence.wgconf.items[0].path': 'wg0.conf',
-      'persistence.wgconf.advancedMounts.main.gluetun[0].path': '/gluetun/wireguard',
-      // /dev/net/tun device node for the WireGuard tunnel.
-      'persistence.tun.type': 'hostPath',
-      'persistence.tun.hostPath': '/dev/net/tun',
-      'persistence.tun.hostPathType': 'CharDevice',
+      'persistence.data.advancedMounts.main.main[0].path': '/data',
+      ...vpnSet,
+      ...appTemplateIngressSet('qbittorrent', ingress),
     },
     healthCheck: podReady(),
   };
@@ -534,6 +690,7 @@ function servarrStep(
   ns: string,
   configSc: string,
   tz: string,
+  ingress?: ArrIngressOptions,
 ): WaffleStep {
   const pin = ARR_IMAGE_PINS[id];
   const names: Record<'sonarr' | 'radarr' | 'lidarr', string> = {
@@ -552,6 +709,8 @@ function servarrStep(
     wait: true,
     timeout: '8m',
     set: {
+      ...podSecuritySet(),
+      ...nonRootContainerSecuritySet('main'),
       'controllers.main.containers.main.image.repository': pin.repository,
       'controllers.main.containers.main.image.tag': pin.tag,
       'controllers.main.containers.main.env.TZ': tz,
@@ -563,13 +722,19 @@ function servarrStep(
       'persistence.config.storageClass': configSc,
       'persistence.config.accessMode': 'ReadWriteOnce',
       'persistence.data.existingClaim': ARR_DATA_CLAIM_NAME,
+      ...appTemplateIngressSet(id, ingress),
     },
     healthCheck: podReady(),
   };
 }
 
 /** Bazarr — Python, so the Servarr `__AUTH__` env pattern does not apply. */
-function bazarrStep(ns: string, configSc: string, tz: string): WaffleStep {
+function bazarrStep(
+  ns: string,
+  configSc: string,
+  tz: string,
+  ingress?: ArrIngressOptions,
+): WaffleStep {
   const pin = ARR_IMAGE_PINS.bazarr;
   return {
     id: 'bazarr',
@@ -582,11 +747,10 @@ function bazarrStep(ns: string, configSc: string, tz: string): WaffleStep {
     wait: true,
     timeout: '8m',
     set: {
+      ...podSecuritySet(),
+      ...nonRootContainerSecuritySet('main'),
       'controllers.main.containers.main.image.repository': pin.repository,
       'controllers.main.containers.main.image.tag': pin.tag,
-      // No <APP>__AUTH__* vars: Bazarr auth is auth.type in config.yaml /
-      // the UI (none/basic/form/OIDC), set at first run — there is no
-      // equivalent env-var override.
       'controllers.main.containers.main.env.TZ': tz,
       'service.main.ports.http.port': 6767,
       'service.main.ports.http.protocol': 'HTTP',
@@ -594,13 +758,19 @@ function bazarrStep(ns: string, configSc: string, tz: string): WaffleStep {
       'persistence.config.storageClass': configSc,
       'persistence.config.accessMode': 'ReadWriteOnce',
       'persistence.data.existingClaim': ARR_DATA_CLAIM_NAME,
+      ...appTemplateIngressSet('bazarr', ingress),
     },
     healthCheck: podReady(),
   };
 }
 
 /** Jellyfin — official image (home-operations publishes no jellyfin build). */
-function jellyfinStep(ns: string, configSc: string, tz: string): WaffleStep {
+function jellyfinStep(
+  ns: string,
+  configSc: string,
+  tz: string,
+  ingress?: ArrIngressOptions,
+): WaffleStep {
   const pin = ARR_IMAGE_PINS.jellyfin;
   return {
     id: 'jellyfin',
@@ -613,6 +783,8 @@ function jellyfinStep(ns: string, configSc: string, tz: string): WaffleStep {
     wait: true,
     timeout: '8m',
     set: {
+      ...podSecuritySet(),
+      'controllers.main.containers.main.securityContext.allowPrivilegeEscalation': false,
       'controllers.main.containers.main.image.repository': pin.repository,
       'controllers.main.containers.main.image.tag': pin.tag,
       'controllers.main.containers.main.env.TZ': tz,
@@ -622,6 +794,7 @@ function jellyfinStep(ns: string, configSc: string, tz: string): WaffleStep {
       'persistence.config.storageClass': configSc,
       'persistence.config.accessMode': 'ReadWriteOnce',
       'persistence.data.existingClaim': ARR_DATA_CLAIM_NAME,
+      ...appTemplateIngressSet('jellyfin', ingress, true),
     },
     healthCheck: podReady(),
   };
@@ -640,20 +813,20 @@ function recyclarrStep(ns: string, configSc: string, tz: string, configVar: stri
     createNamespace: false,
     wait: true,
     timeout: '5m',
-    // Fail-closed: RECYCLARR_YML unset throws before helm runs.
     keys: { 'recyclarr.yml': `\${${configVar}}` },
     set: {
+      ...podSecuritySet(),
+      ...nonRootContainerSecuritySet('main'),
       'controllers.main.type': 'cronjob',
       'controllers.main.cronjob.schedule': '0 3 * * *',
       'controllers.main.cronjob.timeZone': 'UTC',
       'controllers.main.containers.main.image.repository': pin.repository,
       'controllers.main.containers.main.image.tag': pin.tag,
+      'controllers.main.containers.main.args[0]': 'sync',
       'controllers.main.containers.main.env.TZ': tz,
       'persistence.config.size': '1Gi',
       'persistence.config.storageClass': configSc,
       'persistence.config.accessMode': 'ReadWriteOnce',
-      // recyclarr.yml as a single file inside /config (subPath so the
-      // secret volume does not shadow the config PVC mount).
       'persistence.recyclarr-config.type': 'secret',
       'persistence.recyclarr-config.name': 'recyclarr-secrets',
       'persistence.recyclarr-config.items[0].key': 'recyclarr.yml',
@@ -661,9 +834,6 @@ function recyclarrStep(ns: string, configSc: string, tz: string, configVar: stri
       'persistence.recyclarr-config.advancedMounts.main.main[0].path': '/config/recyclarr.yml',
       'persistence.recyclarr-config.advancedMounts.main.main[0].subPath': 'recyclarr.yml',
     },
-    // No healthCheck: a CronJob has no Deployment for the default rollout
-    // check and no long-lived pods for podReady; the runner logs a debug
-    // trace for the rollout miss and continues.
   };
 }
 
@@ -674,6 +844,7 @@ function seerrStep(
   supabaseHost: string,
   dbUserVar: string,
   dbPassVar: string,
+  ingress?: ArrIngressOptions,
 ): WaffleStep {
   const pin = ARR_IMAGE_PINS.seerr;
   return {
@@ -686,18 +857,15 @@ function seerrStep(
     createNamespace: false,
     wait: true,
     timeout: '8m',
-    // Fail-closed: Supabase DB credentials unset throws before helm runs.
     keys: {
       DB_USER: `\${${dbUserVar}}`,
       DB_PASS: `\${${dbPassVar}}`,
     },
     set: {
-      // seerr-chart splits the image into image.registry (default ghcr.io)
-      // + image.repository: setting the full ghcr.io/... path here renders
-      // a doubled registry (ghcr.io/ghcr.io/...). Repository only.
+      fullnameOverride: 'seerr',
+      'serviceAccount.automount': false,
       'image.repository': 'seerr-team/seerr',
       'image.tag': pin.tag,
-      // DB_PORT omitted: Seerr defaults it to 5432 (docs.seerr.dev).
       'extraEnv[0].name': 'DB_TYPE',
       'extraEnv[0].value': 'postgres',
       'extraEnv[1].name': 'DB_HOST',
@@ -709,6 +877,7 @@ function seerrStep(
       'config.persistence.storageClass': configSc,
       'config.persistence.accessModes[0]': 'ReadWriteOnce',
       'service.port': 80,
+      ...seerrIngressSet(ingress),
     },
     healthCheck: podReady(),
   };
@@ -723,6 +892,7 @@ function jellystatStep(
   dbUserVar: string,
   dbPassVar: string,
   jwtVar: string,
+  ingress?: ArrIngressOptions,
 ): WaffleStep {
   const pin = ARR_IMAGE_PINS.jellystat;
   return {
@@ -735,14 +905,14 @@ function jellystatStep(
     createNamespace: false,
     wait: true,
     timeout: '8m',
-    // Fail-closed: Supabase DB credentials / JWT secret unset throws before
-    // helm runs. POSTGRES_IP/PORT/DB are non-secret and set below.
     keys: {
       POSTGRES_USER: `\${${dbUserVar}}`,
       POSTGRES_PASSWORD: `\${${dbPassVar}}`,
       JWT_SECRET: `\${${jwtVar}}`,
     },
     set: {
+      ...podSecuritySet(),
+      'controllers.main.containers.main.securityContext.allowPrivilegeEscalation': false,
       'controllers.main.containers.main.image.repository': pin.repository,
       'controllers.main.containers.main.image.tag': pin.tag,
       'controllers.main.containers.main.env.TZ': tz,
@@ -752,12 +922,112 @@ function jellystatStep(
       'controllers.main.containers.main.envFrom[0].secretRef.name': 'jellystat-secrets',
       'service.main.ports.http.port': 3000,
       'service.main.ports.http.protocol': 'HTTP',
-      // Jellystat keeps only backups on disk (/app/backend/backup-data);
-      // all state lives in Supabase Postgres.
       'persistence.backup.size': '1Gi',
       'persistence.backup.storageClass': configSc,
       'persistence.backup.accessMode': 'ReadWriteOnce',
       'persistence.backup.advancedMounts.main.main[0].path': '/app/backend/backup-data',
+      ...appTemplateIngressSet('jellystat', ingress),
+    },
+    healthCheck: podReady(),
+  };
+}
+
+/** Optional FlareSolverr proxy for Prowlarr (internal-only, no ingress). */
+function flaresolverrStep(ns: string, tz: string): WaffleStep {
+  const pin = ARR_IMAGE_PINS.flaresolverr;
+  return {
+    id: 'flaresolverr',
+    name: 'FlareSolverr Proxy',
+    chart: ARR_APP_TEMPLATE_CHART,
+    version: ARR_APP_TEMPLATE_VERSION,
+    releaseName: 'flaresolverr',
+    namespace: ns,
+    createNamespace: false,
+    wait: true,
+    timeout: '5m',
+    set: {
+      ...podSecuritySet(),
+      'controllers.main.containers.main.securityContext.allowPrivilegeEscalation': false,
+      'controllers.main.containers.main.image.repository': pin.repository,
+      'controllers.main.containers.main.image.tag': pin.tag,
+      'controllers.main.containers.main.env.TZ': tz,
+      'controllers.main.containers.main.env.LOG_LEVEL': 'info',
+      'service.main.ports.http.port': 8191,
+      'service.main.ports.http.protocol': 'HTTP',
+    },
+    healthCheck: podReady(),
+  };
+}
+
+/** Optional SABnzbd Usenet download client on the shared /data tree. */
+function sabnzbdStep(
+  ns: string,
+  configSc: string,
+  tz: string,
+  ingress?: ArrIngressOptions,
+): WaffleStep {
+  const pin = ARR_IMAGE_PINS.sabnzbd;
+  return {
+    id: 'sabnzbd',
+    name: 'SABnzbd Usenet Client',
+    chart: ARR_APP_TEMPLATE_CHART,
+    version: ARR_APP_TEMPLATE_VERSION,
+    releaseName: 'sabnzbd',
+    namespace: ns,
+    createNamespace: false,
+    wait: true,
+    timeout: '8m',
+    set: {
+      ...podSecuritySet(),
+      'controllers.main.containers.main.image.repository': pin.repository,
+      'controllers.main.containers.main.image.tag': pin.tag,
+      'controllers.main.containers.main.env.TZ': tz,
+      'controllers.main.containers.main.env.PUID': '1000',
+      'controllers.main.containers.main.env.PGID': '1000',
+      'service.main.ports.http.port': 8080,
+      'service.main.ports.http.protocol': 'HTTP',
+      'persistence.config.size': '2Gi',
+      'persistence.config.storageClass': configSc,
+      'persistence.config.accessMode': 'ReadWriteOnce',
+      'persistence.data.existingClaim': ARR_DATA_CLAIM_NAME,
+      ...appTemplateIngressSet('sabnzbd', ingress),
+    },
+    healthCheck: podReady(),
+  };
+}
+
+/** Optional Readarr books manager on the shared /data tree. */
+function readarrStep(
+  ns: string,
+  configSc: string,
+  tz: string,
+  ingress?: ArrIngressOptions,
+): WaffleStep {
+  const pin = ARR_IMAGE_PINS.readarr;
+  return {
+    id: 'readarr',
+    name: 'Readarr Books Manager',
+    chart: ARR_APP_TEMPLATE_CHART,
+    version: ARR_APP_TEMPLATE_VERSION,
+    releaseName: 'readarr',
+    namespace: ns,
+    createNamespace: false,
+    wait: true,
+    timeout: '8m',
+    set: {
+      ...podSecuritySet(),
+      'controllers.main.containers.main.image.repository': pin.repository,
+      'controllers.main.containers.main.image.tag': pin.tag,
+      'controllers.main.containers.main.env.TZ': tz,
+      'controllers.main.containers.main.env.PUID': '1000',
+      'controllers.main.containers.main.env.PGID': '1000',
+      'service.main.ports.http.port': 8787,
+      'service.main.ports.http.protocol': 'HTTP',
+      'persistence.config.size': '2Gi',
+      'persistence.config.storageClass': configSc,
+      'persistence.config.accessMode': 'ReadWriteOnce',
+      'persistence.data.existingClaim': ARR_DATA_CLAIM_NAME,
+      ...appTemplateIngressSet('readarr', ingress),
     },
     healthCheck: podReady(),
   };

@@ -1,0 +1,9 @@
+existingSecret: paperclip-test-secrets
+postgres:
+  bundled:
+    enabled: true
+networkPolicy:
+  enabled: true
+ingress:
+  enabled: true
+  host: paperclip.local.test

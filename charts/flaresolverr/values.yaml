@@ -77,14 +77,16 @@ resources:
     memory: 128Mi
 
 livenessProbe:
-  tcpSocket:
+  httpGet:
+    path: /health
     port: http
   initialDelaySeconds: 30
   periodSeconds: 30
   failureThreshold: 5
 
 readinessProbe:
-  tcpSocket:
+  httpGet:
+    path: /health
     port: http
   initialDelaySeconds: 15
   periodSeconds: 10
@@ -94,5 +96,6 @@ tolerations: []
 affinity: {}
 
 extraEnv: []
+extraEnvFrom: []
 extraVolumes: []
 extraVolumeMounts: []

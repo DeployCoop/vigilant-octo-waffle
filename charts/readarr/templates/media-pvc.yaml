@@ -1,0 +1,17 @@
+{{- if and .Values.mediaPersistence.enabled (not .Values.mediaPersistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "readarr.fullname" . }}-media
+  labels:
+    {{- include "readarr.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.mediaPersistence.accessMode }}
+  {{- if .Values.mediaPersistence.storageClass }}
+  storageClassName: {{ .Values.mediaPersistence.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.mediaPersistence.size }}
+{{- end }}

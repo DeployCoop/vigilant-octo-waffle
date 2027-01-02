@@ -109,6 +109,16 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 
+mediaPersistence:
+  # Optional shared RWX media tree (e.g. existingClaim: "prowlarr-data" from the *arr stack).
+  enabled: false
+  existingClaim: ""
+  accessMode: ReadWriteMany
+  size: 100Gi
+  storageClass: "nfs-csi"
+  mountPath: /data
+
 extraEnv: []
+extraEnvFrom: []
 extraVolumes: []
 extraVolumeMounts: []

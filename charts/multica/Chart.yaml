@@ -1,0 +1,15 @@
+apiVersion: v2
+appVersion: v0.19.2
+description: 'AI-native task management — like Linear, but with AI agents as first-class
+  citizens. Self-host the backend, frontend, and PostgreSQL on a Kubernetes cluster. '
+home: https://multica.ai
+keywords:
+- multica
+- issue-tracker
+- ai-agents
+- self-host
+name: multica
+sources:
+- https://github.com/multica-ai/multica
+type: application
+version: 0.19.2

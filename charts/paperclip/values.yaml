@@ -1,0 +1,162 @@
+# Default values for paperclip.
+# Image pin verified 2026-12-31 from upstream v2026.1221.0 (commit f5ed6c430eaae358e0312eaaebfc5c9ea036c9d7).
+# Digest: sha256:44a97d91f39f463c365e251a331a5a0f31e69c098ecebaeda621f3494bb52470
+# Upstream GHCR publishes sha-<short> and latest tags (no v* semver tags).
+
+replicaCount: 1
+
+strategy:
+  type: Recreate
+
+terminationGracePeriodSeconds: 90
+
+image:
+  repository: ghcr.io/paperclipai/paperclip
+  pullPolicy: IfNotPresent
+  tag: "sha-f5ed6c4"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  automount: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels:
+  app.kubernetes.io/part-of: vigilant-octo-waffle
+
+# Upstream docker-entrypoint.sh skips usermod/gosu when running as uid != 0.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: false
+
+timezone: "UTC"
+
+service:
+  type: ClusterIP
+  port: 3100
+  targetPort: 3100
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "mkcert-issuer"
+  host: "paperclip.example.com"
+  tls:
+    enabled: true
+    secretName: "paperclip-tls"
+
+# Paperclip home/data directory (embedded DB, workspace state, local uploads).
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessMode: ReadWriteOnce
+  size: 5Gi
+  storageClass: "openebs-hostpath"
+  mountPath: /paperclip
+
+# Non-secret application configuration.
+config:
+  deploymentMode: "authenticated"
+  deploymentExposure: "private"
+  publicUrl: ""
+  allowedHostnames: ""
+  serveUi: true
+  heartbeatSchedulerEnabled: true
+  heartbeatSchedulerIntervalMs: 30000
+
+# Existing Kubernetes Secret containing BETTER_AUTH_SECRET,
+# PAPERCLIP_AGENT_JWT_SECRET, optional provider API keys, and (when either
+# postgres.bundled.enabled or postgres.external.enabled is true) DB credentials.
+# Never commit plaintext secrets here.
+existingSecret: ""
+
+postgres:
+  # Optional bundled PostgreSQL 17 StatefulSet (mutually exclusive with external).
+  bundled:
+    enabled: false
+    image:
+      repository: postgres
+      tag: "17-alpine"
+      pullPolicy: IfNotPresent
+    database: paperclip
+    user: paperclip
+    passwordKey: POSTGRES_PASSWORD
+    fsGroup: 70
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    persistence:
+      enabled: true
+      existingClaim: ""
+      accessMode: ReadWriteOnce
+      size: 10Gi
+      storageClass: "openebs-hostpath"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 1024Mi
+  # Optional external PostgreSQL database (reads DATABASE_URL from existingSecret).
+  external:
+    enabled: false
+    databaseUrlKey: DATABASE_URL
+
+networkPolicy:
+  enabled: false
+  allowSameNamespaceIngress: true
+  allowIngressController: true
+  ingressControllerNamespace: "ingress-nginx"
+  allowEgress: true
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 2048Mi
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 30
+  failureThreshold: 5
+
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 10
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+env: []
+extraEnv: []
+extraEnvFrom: []
+extraVolumes: []
+extraVolumeMounts: []
