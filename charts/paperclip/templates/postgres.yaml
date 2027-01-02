@@ -41,7 +41,7 @@ spec:
       serviceAccountName: {{ include "paperclip.serviceAccountName" . }}
       automountServiceAccountToken: false
       securityContext:
-        fsGroup: 999
+        fsGroup: {{ .Values.postgres.bundled.fsGroup | default 70 }}
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -81,6 +81,18 @@ spec:
             periodSeconds: 30
           resources:
             {{- toYaml .Values.postgres.bundled.resources | nindent 12 }}
+      {{- with (.Values.postgres.bundled.nodeSelector | default .Values.nodeSelector) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (.Values.postgres.bundled.affinity | default .Values.affinity) }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (.Values.postgres.bundled.tolerations | default .Values.tolerations) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- if or (not .Values.postgres.bundled.persistence.enabled) .Values.postgres.bundled.persistence.existingClaim }}
       volumes:
         - name: data

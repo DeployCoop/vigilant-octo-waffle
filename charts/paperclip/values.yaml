@@ -99,6 +99,10 @@ postgres:
     database: paperclip
     user: paperclip
     passwordKey: POSTGRES_PASSWORD
+    fsGroup: 70
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
     persistence:
       enabled: true
       existingClaim: ""
