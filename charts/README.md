@@ -28,8 +28,8 @@ For a full reference and examples, see [`example.charts/README.md`](../example.c
 - `sabnzbd/`, `flaresolverr/`, `readarr/`, `calibre-web/`, `traktarr/`,
   `flemar/` (unverified stub — see its README), `emby/` — media / *arr /
   download apps.
-- `homarr/`, `heimdall/`, `nextcloud/`, `kitchenowl/`, `zoneminder/` —
-  dashboards and user apps.
+- `homarr/`, `heimdall/`, `nextcloud/`, `kitchenowl/`, `zoneminder/`,
+  `paperclip/` — dashboards, AI agent control plane, and user apps.
 - `traefik/`, `openldap/`, `phpldapadmin/`, `postgresql/`,
   `cloudnative-pg/`, `prometheus-operator/` — infrastructure, opt-in
   only: VOW defaults replace these (ingress-nginx, blueprint-authelia
@@ -39,6 +39,9 @@ For a full reference and examples, see [`example.charts/README.md`](../example.c
 
 ## Vendored charts
 
+- `multica/` — vendored copy of `oci://ghcr.io/multica-ai/charts/multica`
+  version `0.19.2` (`appVersion: v0.19.2`), matching `argo/multica/argocd.yaml`.
+  See `multica/README.md` and `argo/multica/README.md`.
 - `supabase/` — vendored copy of the `supabase` chart from
   [supabase-community/supabase-kubernetes](https://github.com/supabase-community/supabase-kubernetes),
   commit `c78acffdaf6f9cab5f50a4557ddfffac15059a90` (chart version 0.8.0).

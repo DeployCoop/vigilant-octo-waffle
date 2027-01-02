@@ -1,0 +1,46 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: paperclip-${THIS_NAMESPACE}
+  namespace: argocd
+spec:
+  destination:
+    namespace: ${THIS_NAMESPACE}
+    server: https://kubernetes.default.svc
+  project: waffle # M6
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=false
+      - CreateNamespace=true
+  source:
+    repoURL: ${THIS_GIT_REPO}
+    targetRevision: ${THIS_GIT_BRANCH}
+    path: charts/paperclip
+    helm:
+      releaseName: paperclip
+      values: |
+        # The chart reads all credentials from the pre-created Secret
+        # (init/pre-paperclip/secret.yaml); no credential value lives here.
+        existingSecret: paperclip-secrets
+        persistence:
+          storageClass: "${THIS_STORAGECLASS}"
+        postgres:
+          bundled:
+            enabled: true
+            persistence:
+              storageClass: "${THIS_STORAGECLASS}"
+        config:
+          publicUrl: https://${THIS_PAPERCLIP_HOST}.${THIS_DOMAIN}
+          allowedHostnames: ${THIS_PAPERCLIP_HOST}.${THIS_DOMAIN}
+        ingress:
+          enabled: true
+          className: ${THIS_CLUSTER_INGRESS}
+          annotations:
+            cert-manager.io/cluster-issuer: ${THIS_CLUSTER_ISSUER}
+          host: ${THIS_PAPERCLIP_HOST}.${THIS_DOMAIN}
+          tls:
+            enabled: true
+            secretName: paperclip-tls

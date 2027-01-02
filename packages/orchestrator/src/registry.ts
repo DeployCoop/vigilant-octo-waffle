@@ -640,6 +640,20 @@ export const APP_CATALOG: AppDefinition[] = [
     icon: 'Bot',
     estimatedMemoryMb: 1024,
   },
+  {
+    id: 'paperclip',
+    name: 'Paperclip',
+    category: 'AI, ML & GPU',
+    description: 'Open-source orchestration control plane for zero-human AI agent companies with optional bundled or external Postgres',
+    enablerVar: 'THIS_PAPERCLIP_ENABLED',
+    argoPath: 'argo/paperclip',
+    initPath: 'init/pre-paperclip',
+    subdomain: 'paperclip',
+    port: 3100,
+    docsUrl: 'https://github.com/paperclipai/paperclip',
+    icon: 'Bot',
+    estimatedMemoryMb: 1024,
+  },
 
   // Messaging & IoT
   {
@@ -832,9 +846,9 @@ export const DEPLOYMENT_PRESETS: DeploymentPreset[] = [
   {
     id: 'ai',
     name: 'AI & Machine Learning',
-    description: 'Core + CVAT, NVIDIA GPU Operator, Node Feature Discovery, Ollama, vLLM, Multica',
-    estimatedMemoryMb: 13312,
-    apps: ['argocd', 'certmanager', 'kubegres', 'cvat', 'gpu-operator', 'node-feature-discovery', 'ollama', 'vllm', 'multica'],
+    description: 'Core + CVAT, NVIDIA GPU Operator, Node Feature Discovery, Ollama, vLLM, Multica, Paperclip',
+    estimatedMemoryMb: 14336,
+    apps: ['argocd', 'certmanager', 'kubegres', 'cvat', 'gpu-operator', 'node-feature-discovery', 'ollama', 'vllm', 'multica', 'paperclip'],
   },
   {
     id: 'collaboration',

@@ -74,11 +74,13 @@ persistence:
   storageClass: "local-path"
   mountPath: /app/data
 
-# App environment. Empty values marked REQUIRED must be supplied
-# (prefer extraEnv with valueFrom.secretKeyRef) before first boot.
-env:
-  - name: SECRET_ENCRYPTION_KEY
-    value: ""  # REQUIRED: set via extraEnv from a Secret, or replace with a generated 64-char hex key; never commit a real key
+# Existing Kubernetes Secret holding SECRET_ENCRYPTION_KEY (64-char hex key).
+# When set, SECRET_ENCRYPTION_KEY is injected via valueFrom.secretKeyRef.
+existingSecret: ""
+existingSecretEncryptionKeyKey: "SECRET_ENCRYPTION_KEY"
+
+# Additional non-secret environment variables.
+env: []
 
 resources:
   limits:
@@ -108,5 +110,6 @@ tolerations: []
 affinity: {}
 
 extraEnv: []
+extraEnvFrom: []
 extraVolumes: []
 extraVolumeMounts: []

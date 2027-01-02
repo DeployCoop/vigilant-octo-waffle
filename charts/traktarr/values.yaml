@@ -71,5 +71,6 @@ tolerations: []
 affinity: {}
 
 extraEnv: []
+extraEnvFrom: []
 extraVolumes: []
 extraVolumeMounts: []

@@ -1,0 +1,14 @@
+apiVersion: v2
+name: paperclip
+description: Paperclip — open-source orchestration control plane for zero-human AI agent companies
+type: application
+version: 0.1.0
+appVersion: "2026.1221.0"
+home: https://github.com/paperclipai/paperclip
+sources:
+  - https://github.com/paperclipai/paperclip
+keywords:
+  - paperclip
+  - ai-agents
+  - orchestration
+  - self-host

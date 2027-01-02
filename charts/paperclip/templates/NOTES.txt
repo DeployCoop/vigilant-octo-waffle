@@ -1,0 +1,32 @@
+Paperclip has been deployed to namespace {{ .Release.Namespace }}.
+
+Service:
+  http://{{ include "paperclip.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}
+{{- if .Values.ingress.enabled }}
+
+Ingress:
+  http{{ if .Values.ingress.tls.enabled }}s{{ end }}://{{ .Values.ingress.host }}
+{{- if eq .Values.ingress.host "paperclip.example.com" }}
+
+WARNING: ingress.host is still the example placeholder "paperclip.example.com".
+Set ingress.host to your real hostname before exposing this service.
+{{- end }}
+{{- end }}
+{{- if not .Values.existingSecret }}
+
+NOTE: existingSecret is empty. For production deployments, supply
+BETTER_AUTH_SECRET and PAPERCLIP_AGENT_JWT_SECRET via existingSecret.
+{{- end }}
+{{- if .Values.postgres.bundled.enabled }}
+
+Database:
+  Bundled PostgreSQL 17 StatefulSet: {{ include "paperclip.postgresFullname" . }}:5432
+{{- else if .Values.postgres.external.enabled }}
+
+Database:
+  External PostgreSQL via {{ .Values.existingSecret }} key {{ .Values.postgres.external.databaseUrlKey }}
+{{- else }}
+
+Database:
+  Embedded PostgreSQL stored under {{ .Values.persistence.mountPath }}
+{{- end }}

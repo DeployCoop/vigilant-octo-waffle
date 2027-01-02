@@ -75,29 +75,31 @@ is never sent) in the same environment that launches Studio (§4), with
 DNS + TLS for `auth.<domain>`. Whether Authelia cookies work at all on
 the localhost-only + mkcert setup is still **UNVERIFIED**.
 
-### 0.3 Chart versions float
+### 0.3 Chart versions are pinned per step
 
-The runner passes no `--version` to Helm and Helm rejects `:tag` in OCI
-refs, so the bjw-s app-template (intended 5.3.0, already resolves to 5.4.0)
-and seerr-chart (intended 3.11.1) resolve to the highest semver tag at run
-time. Every `set:` key was validated against the intended versions.
-**Gate:** record the actually-resolved chart versions from the run log /
-`helm list -n arr-stack` so a later failure can be attributed. Supabase and
-Authelia charts are vendored (`charts/supabase/`, `charts/authelia/`), so
-their versions *are* pinned.
+Every *arr step carries an explicit `version:` field that the runner passes
+to Helm as `--version` (`app-template` pinned to `5.3.0`, `seerr-chart`
+pinned to `3.11.1`). Every `set:` key was validated against those pinned
+versions with `helm template`. Supabase and Authelia charts are vendored
+(`charts/supabase/`, `charts/authelia/`), so their versions *are* pinned
+by content. **Gate:** confirm the deployed versions with
+`helm list -n arr-stack` after the first live run.
 
-### 0.4 The *arr apps get no Ingress
+### 0.4 Default *arr blueprints create no Ingress (opt-in via `options.ingress`)
 
-`packages/orchestrator/src/waffle/arr-stack.ts` sets no `domain:` and no
-ingress values for any *arr app, and the Servarr apps run with
+The default `blueprint-arr-stack-nfs` and `blueprint-arr-stack-openebs-rwx`
+blueprints set no `ingress` option, and the Servarr apps run with
 `<APP>__AUTH__METHOD=External` +
 `<APP>__AUTH__REQUIRED=DisabledForLocalAddresses` (Bazarr auth is left to
-first-run UI config). So after the blueprint run the apps are reachable
-only via `kubectl port-forward` / ClusterIP until the operator adds
-ingresses — and the Authelia AuthRequest annotations (§7.4) have nothing
-to attach to until then. Do not expose the apps beyond the cluster before
-Authelia (or equivalent) is in front: `DisabledForLocalAddresses` means
-anything that can reach the Service from a local address skips app auth.
+first-run UI config). So after the default run the apps are reachable
+only via `kubectl port-forward` / ClusterIP until the operator either
+passes `ingress: { domain, autheliaAuthRequest: true }` to
+`buildArrStackStages(...)` or adds ingresses manually (§7.4). Do not expose
+the apps beyond the cluster before Authelia (or equivalent) is in front:
+`DisabledForLocalAddresses` means anything that can reach the Service from
+a local address skips app auth. When `ingress.autheliaAuthRequest` is
+enabled, AuthRequest annotations are attached to the Servarr/download/stats
+apps and skipped for Jellyfin (OIDC) and Seerr (built-in auth).
 
 ---
 
@@ -528,9 +530,11 @@ uninstall already-deployed releases (see §8).
 4. **One** *arr variant: `blueprint-arr-stack-nfs` **or**
    `blueprint-arr-stack-openebs-rwx`. Stages run in array order:
    `00-storage-foundation` (OpenEBS) → `20-indexers-download`
-   (prowlarr + qbittorrent/gluetun, parallel) → `30-managers`
-   (sonarr/radarr/lidarr/recyclarr CronJob, parallel) →
-   `40-requests-playback` (seerr/jellyfin/bazarr, parallel) →
+   (prowlarr, then qbittorrent/gluetun, **series** so the namespace and
+   shared `prowlarr-data` PVC exist before qBittorrent mounts it) →
+   `30-managers` (sonarr/radarr/lidarr/recyclarr CronJob running
+   `args: ["sync"]`, parallel) → `40-requests-playback`
+   (seerr with `fullnameOverride: seerr` / jellyfin / bazarr, parallel) →
    `50-stats` (jellystat). `dependsOn` documents the DAG; execution is
    stage-array order. `rollbackOnFailure: true` halts the pipeline on a
    failed stage — it does not roll back Helm releases.
@@ -634,9 +638,13 @@ kubectl exec -n "$NS" "$RADARR_POD" -- sh -c \
 The blueprint configures no gluetun control API (no
 `HTTP_CONTROL_SERVER_*` values in `arr-stack.ts`), so there is no
 `:8000` endpoint to probe; check from inside the shared network
-namespace instead. qBittorrent and gluetun are containers `main` and
-`gluetun` in the same pod — egress from either must show the VPN exit
-IP, never the cluster's.
+namespace instead. gluetun sets `FIREWALL_INPUT_PORTS=8080` so cluster
+access to qBittorrent's WebUI still works through the tunnel (and
+`gluetunOutboundSubnets` may be passed via `ArrStackOptions` when
+cross-subnet LAN access is required). qBittorrent and gluetun are
+containers `main` and `gluetun` in the same pod, with `advancedMounts`
+scoping `/data` to `main` and `/dev/net/tun` to `gluetun` — egress from
+either must show the VPN exit IP, never the cluster's.
 
 ```bash
 #!/usr/bin/env bash
@@ -677,9 +685,10 @@ both containers report the VPN exit IP and neither reports
 
 ### 7.3 Seerr first login (port-forward, before ingress)
 
-Seerr has no ingress from the blueprint; do first-run setup over a
+Seerr has no ingress from the default blueprint; do first-run setup over a
 port-forward so the setup wizard is never exposed unauthenticated.
-Service `seerr` port 80 in `arr-stack`:
+The step sets `fullnameOverride: seerr` and `serviceAccount.automount: false`,
+so the Service name is `seerr` port 80 in `arr-stack`:
 
 ```bash
 kubectl port-forward -n arr-stack svc/seerr 18080:80
@@ -772,7 +781,9 @@ order; stop at the first failure.
 
 ### 7.5 Recyclarr first sync
 
-Recyclarr is a CronJob (`0 3 * * *` UTC) with no healthCheck; do not
+Recyclarr is a CronJob (`0 3 * * *` UTC) running `args: ["sync"]` (without
+that explicit arg, the container entrypoint starts an infinite `supercronic`
+daemon instead of exiting) with no healthCheck; do not
 wait for 03:00 to learn the config is wrong. Trigger one job manually
 from the CronJob and watch it:
 

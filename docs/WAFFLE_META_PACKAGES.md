@@ -235,10 +235,11 @@ Vigilant Octo Waffle bundles 10 generic, open-source community blueprints ready 
 
 ### 7. *arr Media Stack — Axonwall NFS variant
 - **Stage 0**: OpenEBS Dynamic LocalPV provisioner for per-app config PVCs; asserts the shared-`/data` StorageClass (`nfs-csi`) exists.
-- **Stage 1**: Prowlarr indexer plus qBittorrent behind a gluetun WireGuard sidecar (one pod, one network namespace). Prowlarr creates the single shared `/data` PVC (500Gi, RWX); every other media app mounts it via `existingClaim: prowlarr-data` at the same path `/data`.
-- **Stage 2**: Sonarr / Radarr / Lidarr media managers plus Recyclarr as a daily CronJob (03:00 UTC).
-- **Stage 3**: Seerr request UI, Jellyfin media server, and Bazarr subtitles — all on the shared `/data` tree.
+- **Stage 1**: Prowlarr indexer plus qBittorrent behind a gluetun WireGuard sidecar (one pod, one network namespace, run in **series** so Prowlarr creates the namespace and `prowlarr-data` before qBittorrent mounts it). Prowlarr creates the single shared `/data` PVC (500Gi, RWX); every other media app mounts it via `existingClaim: prowlarr-data` at the same path `/data`. `advancedMounts` scopes `/data` to qBittorrent and `/dev/net/tun` to gluetun (`FIREWALL_INPUT_PORTS=8080`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `add: [NET_ADMIN]`). Optional steps (`includeFlaresolverr`, `includeSabnzbd`, `includeReadarr`), `vpnEnabled`, `gluetunOutboundSubnets`, and opt-in `ingress` (with optional Authelia AuthRequest annotations, skipping Jellyfin and Seerr) are available through `ArrStackOptions`.
+- **Stage 2**: Sonarr / Radarr / Lidarr media managers plus Recyclarr as a daily CronJob (03:00 UTC, `args: ["sync"]` so it executes once and exits).
+- **Stage 3**: Seerr request UI (`fullnameOverride: seerr`, `serviceAccount.automount: false`), Jellyfin media server, and Bazarr subtitles — all on the shared `/data` tree.
 - **Stage 4**: Jellystat viewing statistics, backed by Supabase Postgres.
+- All app-template pods apply `fsGroup: 1000`, `fsGroupChangePolicy: OnRootMismatch`, and `seccompProfile: RuntimeDefault`; rootless `home-operations` images and Recyclarr additionally enforce `runAsNonRoot: true`, `runAsUser/Group: 1000`, `allowPrivilegeEscalation: false`, and `capabilities.drop: [ALL]`.
 - All ten apps run on bjw-s app-template (pinned 5.3.0) except Seerr (official seerr-chart, pinned 3.11.1) — each step's `version:` is passed to Helm as `--version`; config PVCs are small `openebs-hostpath` RWO volumes. `WG_CONF` (full `wg.conf`) and `RECYCLARR_YML` (full `recyclarr.yml`) come from `keys:` — unset means a hard failure, never a silent no-VPN / no-config deploy.
 
 ### 8. *arr Media Stack — OpenEBS RWX variant

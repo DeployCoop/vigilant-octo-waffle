@@ -9,20 +9,25 @@ and others) and executes tasks when agents are assigned work.
 ## What VOW deploys
 
 The published Helm chart (`oci://ghcr.io/multica-ai/charts/multica`,
-pinned to chart version **0.11.1** — released chart versions strip the
+pinned to chart version **0.19.2** and also vendored under `charts/multica/`
+for offline linting/template inspection — released chart versions strip the
 leading `v` from the Git tag) in `argo/multica/argocd.yaml`:
 
 - `multica-backend` — Go REST API + WebSocket server
 - `multica-frontend` — Next.js standalone server
 - `multica-postgres` — bundled `pgvector/pgvector:pg17` with a 10 Gi PVC
   (the backend runs its own migrations on startup; a cold start can sit
-  `Running` but not `Ready` for a few minutes)
+  `Running` but not `Ready` for a few minutes). Set
+  `postgres.external.enabled=true` and add `DATABASE_URL` to
+  `multica-secrets` to use an external Postgres cluster instead.
 - a 5 Gi uploads PVC for the backend (used only when no S3 bucket is
   configured)
 
-Live doc co-editing is **not shipped**: the 0.11.1 chart has no collab
-service and no `featureFlags` values, so there is nothing to enable here.
-If a later chart release adds it, that is a separate decision.
+Optional live doc co-editing (`collab.enabled=true`) is available in the
+0.19.2 chart. It is **disabled by default**; before enabling it, set
+`THIS_MULTICA_COLLAB_SECRET` (for example `openssl rand -hex 32`) so
+`init/pre-multica/secret.yaml` populates `COLLAB_SECRET`. Chart 0.19.2 also
+supports `backend.extraCACerts` and `trustedProxies`.
 
 ## Before deploying: the secret
 
@@ -36,8 +41,10 @@ values come from `src/default.env`:
   the shell; the operator's `.env` carries the real values into the web
   deploy path). Never commit real values.
 - `THIS_MULTICA_RESEND_API_KEY` / `THIS_MULTICA_GOOGLE_CLIENT_SECRET` /
-  `THIS_MULTICA_CLOUDFRONT_PRIVATE_KEY` — empty by default; fill in only
-  if the operator configures that integration.
+  `THIS_MULTICA_CLOUDFRONT_PRIVATE_KEY` / `THIS_MULTICA_COLLAB_SECRET` —
+  empty by default; fill in only if the operator configures that
+  integration (set `THIS_MULTICA_COLLAB_SECRET` before enabling
+  `collab.enabled=true`).
 
 If the Secret is missing or the two required keys are empty, the backend
 cannot start — that is a fail-closed upstream requirement, not a VOW bug.
