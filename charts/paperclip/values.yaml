@@ -94,7 +94,7 @@ postgres:
     enabled: false
     image:
       repository: postgres
-      tag: "17-alpine"
+      tag: "19-alpine"
       pullPolicy: IfNotPresent
     database: paperclip
     user: paperclip

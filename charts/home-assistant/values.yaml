@@ -17,7 +17,7 @@ image:
   pullPolicy: IfNotPresent
   # Pinned on purpose — "stable" would move a whole monthly release on a
   # plain pull. Bump together with Chart.yaml appVersion.
-  tag: "2026.12.3"
+  tag: "2026.12.4"
 
 imagePullSecrets: []
 nameOverride: ""
